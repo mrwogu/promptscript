@@ -1,9 +1,9 @@
 import { basename } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
+import { stringify } from 'yaml';
 import type { TargetEntry } from '@promptscript/core';
 import type { CliServices } from '../services.js';
 import { parseFrontmatter } from './frontmatter.js';
-import { frontmatterSecretNotes } from './frontmatter-secrets.js';
 import { parseJsonc } from './jsonc.js';
 import {
   errorPlace,
@@ -28,7 +28,8 @@ import {
 import { writesKind } from './foreign-targets.js';
 import { targetsWithoutLimits } from './agent-limits.js';
 import { NO_FACTS, type ProjectFacts } from './project-facts.js';
-import { readSkillCopies, skillFolders } from './skill-copies.js';
+import { readSkillCopies, skillFolders, takenBy, type TakenNames } from './skill-copies.js';
+import { readSource } from './source-files.js';
 
 const RULER_DIR = '.ruler';
 const CONFIG_FILE = `${RULER_DIR}/ruler.toml`;
@@ -102,7 +103,7 @@ async function originReader(
   if (await isOwnFile(ROOT_FILE, services)) sources.push(ROOT_FILE);
   const parts: string[] = [];
   for (const file of sources) {
-    const text = await services.fs.readFile(file, 'utf-8');
+    const text = await readSource(file, services);
     parts.push(`<!-- Source: ${file} -->\n\n${text.trim()}`);
   }
   return (content) => {
@@ -133,6 +134,12 @@ export async function readRulerProject(services: CliServices): Promise<ForeignSo
   if (links.length > 0) {
     notes.push(`Symbolic links were not followed: ${links.join(', ')}.`);
   }
+  const outputs = ownOutputs(files, config);
+  const originOf = await originReader(
+    files.filter((file) => !outputs.includes(file)),
+    services
+  );
+  const written = await writtenOutputs(outputs, originOf, services, notes);
   const selected = selectedAgents(config, notes);
   const targets = readTargets(selected, config, notes);
   noteSettings(config, notes);
@@ -140,8 +147,8 @@ export async function readRulerProject(services: CliServices): Promise<ForeignSo
 
   return {
     toolName: 'Ruler',
-    ruleFiles: ruleFilesOf(files, config),
-    originOf: await originReader(files, services),
+    ruleFiles: ruleFilesOf(files, written),
+    originOf,
     targets,
     offTargets: offTargets(selected, config),
     notes,
@@ -198,8 +205,9 @@ async function readParts(
 
 async function readConfig(files: string[], services: CliServices, notes: string[]): Promise<Table> {
   if (!files.includes(CONFIG_FILE)) return {};
+  const text = await readSource(CONFIG_FILE, services);
   try {
-    return parseToml(await services.fs.readFile(CONFIG_FILE, 'utf-8'));
+    return parseToml(text);
   } catch (error) {
     notes.push(`${CONFIG_FILE} is no valid TOML${errorPlace(error)}, so its settings are missing.`);
     return {};
@@ -219,15 +227,42 @@ function outputOf(settings: Table): string | undefined {
   return typeof path === 'string' ? path.replaceAll('\\', '/').replace(/^\.\//, '') : undefined;
 }
 
-/** `AGENTS.md` first, else the older `instructions.md`, then the rest by path. */
-function ruleFilesOf(files: string[], config: Table): string[] {
+/** The files among the rules into which Ruler writes, as its config says. */
+function ownOutputs(files: string[], config: Table): string[] {
   const outputs = new Set(AGENTS.map(({ id }) => outputOf(agentTable(config, id))));
+  return files.filter((file) => outputs.has(file));
+}
+
+/** The output files which hold nothing but the sources. The user can have written any other one. */
+async function writtenOutputs(
+  outputs: string[],
+  originOf: ForeignSource['originOf'],
+  services: CliServices,
+  notes: string[]
+): Promise<string[]> {
+  const written: string[] = [];
+  const kept: string[] = [];
+  for (const file of outputs) {
+    const isOutput = originOf(await readSource(file, services)) === 'tool';
+    (isOutput ? written : kept).push(file);
+  }
+  if (kept.length > 0) {
+    notes.push(
+      `ruler.toml has these files as an output path, but they have text which is not in the ` +
+        `sources, so they were imported: ${kept.join(', ')}. The same rules can be there twice now.`
+    );
+  }
+  return written;
+}
+
+/** `AGENTS.md` first, else the older `instructions.md`, then the rest by path. */
+function ruleFilesOf(files: string[], written: string[]): string[] {
   const rules = files.filter(
     (file) =>
       file.endsWith('.md') &&
       !file.startsWith(`${SKILLS_DIR}/`) &&
       !file.startsWith(`${AGENTS_DIR}/`) &&
-      !outputs.has(file)
+      !written.includes(file)
   );
   const first = [`${RULER_DIR}/AGENTS.md`, `${RULER_DIR}/instructions.md`].find((file) =>
     rules.includes(file)
@@ -251,10 +286,16 @@ function offTargets(selected: RulerAgent[], config: Table): string[] {
 /** The agents which `default_agents` and `enabled` select, as Ruler reads them. */
 function selectedAgents(config: Table, notes: string[]): RulerAgent[] {
   const names = defaultAgents(config);
-  const matches = ({ id, label }: RulerAgent): boolean =>
-    names.some((name) =>
-      AGENTS.some((known) => known.id === name) ? id === name : label.includes(name)
+  const isNamed = ({ id, label }: RulerAgent, name: string): boolean =>
+    AGENTS.some((known) => known.id === name) ? id === name : label.includes(name);
+  const matches = (entry: RulerAgent): boolean => names.some((name) => isNamed(entry, name));
+  const unknown = names.filter((name) => !AGENTS.some((entry) => isNamed(entry, name)));
+  if (unknown.length > 0) {
+    notes.push(
+      `PromptScript does not know these agents of ruler.toml, so they were left out: ` +
+        `${unknown.join(', ')}.`
     );
+  }
   const selected = AGENTS.filter((entry) => {
     const { enabled } = agentTable(config, entry.id);
     return typeof enabled === 'boolean' ? enabled : matches(entry);
@@ -285,6 +326,11 @@ function readTargets(selected: RulerAgent[], config: Table, notes: string[]): Ta
     if (output === undefined) return [target];
     if (/^(?:\/|[A-Za-z]:)/.test(output) || output.split('/').includes('..')) {
       notes.push(`The output path of ${id} is outside of the project and was left out: ${output}`);
+      return [target];
+    }
+    // A variable in promptscript.yaml gets its value from the environment
+    if (output.includes('${')) {
+      notes.push(`The output path of ${id} has "\${" and was left out: ${output}`);
       return [target];
     }
     outputs.push(`${target} to ${output}`);
@@ -338,21 +384,20 @@ async function readAgents(
     );
     return { files: [], limits: {} };
   }
-  const taken = new Map<string, string>();
+  const taken: TakenNames = new Map();
   const copies: ForeignProject['files'] = [];
   const limits: ForeignProject['agentLimits'] = {};
   for (const file of sources) {
     const name = basename(file, '.md');
-    const text = await services.fs.readFile(file, 'utf-8');
-    const problem = agentProblem(name, text) ?? sameName(taken.get(name));
+    const text = await readSource(file, services);
+    const problem = agentProblem(name, text) ?? takenBy(name, taken);
     if (problem) {
       notes.push(`Agent ${file} was left out: ${problem}.`);
       continue;
     }
-    taken.set(name, file);
+    taken.set(name.toLowerCase(), { name, file });
     const path = `.promptscript/agents/${name}.md`;
     copies.push({ path, content: agentFile(file, text, notes) });
-    notes.push(...frontmatterSecretNotes(file, text, path));
     const without = limitedIn(parseFrontmatter(text)!.fields);
     if (without.length > 0) limits[name] = without;
   }
@@ -371,10 +416,6 @@ function limitedIn(fields: Table): string[] {
   ];
 }
 
-function sameName(other: string | undefined): string | undefined {
-  return other === undefined ? undefined : `${other} has the same name`;
-}
-
 /** Why Ruler or PromptScript cannot use an agent file, if they cannot. */
 function agentProblem(name: string, text: string): string | undefined {
   const fields = parseFrontmatter(text)?.fields;
@@ -386,8 +427,33 @@ function agentProblem(name: string, text: string): string | undefined {
   return isSafeName(name) ? undefined : 'its name is no valid file name';
 }
 
-/** The file as it is, with the PromptScript name of the background field. */
+/** What Ruler reads in the header of an agent, and a limit which only takes tools away. */
+const AGENT_FIELDS = new Set([
+  'name',
+  'description',
+  'tools',
+  'disallowedTools',
+  'model',
+  'readonly',
+  'is_background',
+  'targets',
+]);
+
+/** The file without the fields which Ruler does not write, so that none of them gets active. */
 function agentFile(file: string, text: string, notes: string[]): string {
+  const { fields, start, end } = parseFrontmatter(text)!;
+  const left = Object.keys(fields).filter((field) => !AGENT_FIELDS.has(field));
+  if (left.length === 0) return withPromptScriptNames(file, text, notes);
+  notes.push(
+    `Agent ${file}: Ruler does not write these fields, so they were left out: ${left.join(', ')}.`
+  );
+  const kept = Object.entries(fields).filter(([field]) => AGENT_FIELDS.has(field));
+  const header = stringify(Object.fromEntries(kept));
+  return withPromptScriptNames(file, text.slice(0, start) + header + text.slice(end), notes);
+}
+
+/** The file as it is, with the PromptScript name of the background field. */
+function withPromptScriptNames(file: string, text: string, notes: string[]): string {
   const { fields, start, end } = parseFrontmatter(text)!;
   const lost = [
     ...(fields['readonly'] === true ? ['readonly'] : []),
@@ -477,8 +543,8 @@ function serversTurnedOff(
 }
 
 async function readMcpJson(services: CliServices, notes: string[]): Promise<Table> {
+  const text = await readSource(LEGACY_MCP_FILE, services);
   try {
-    const text = await services.fs.readFile(LEGACY_MCP_FILE, 'utf-8');
     const json = tableOf(parseJsonc(text));
     return tableOf(json['mcpServers'] ?? json['servers']);
   } catch {
@@ -523,13 +589,20 @@ function isOnlyEnabled(key: string, config: Table): boolean {
 }
 
 /** Folders below the root with an own `.ruler`, each a project of its own. */
-async function nestedRoots(dir: string, services: CliServices): Promise<string[]> {
+async function nestedRoots(
+  dir: string,
+  services: CliServices,
+  unreadable: string[]
+): Promise<string[]> {
   const found: string[] = [];
-  for (const entry of await services.fs.readdir(dir, { withFileTypes: true })) {
+  const entries = await services.fs.readdir(dir, { withFileTypes: true }).catch(() => undefined);
+  if (entries === undefined) unreadable.push(dir);
+  for (const entry of entries ?? []) {
     if (!entry.isDirectory() || entry.name === 'node_modules') continue;
     if (entry.name === RULER_DIR && dir !== '.') found.push(dir);
     if (entry.name.startsWith('.')) continue;
-    found.push(...(await nestedRoots(dir === '.' ? entry.name : `${dir}/${entry.name}`, services)));
+    const below = dir === '.' ? entry.name : `${dir}/${entry.name}`;
+    found.push(...(await nestedRoots(below, services, unreadable)));
   }
   return found.sort((a, b) => a.localeCompare(b));
 }
@@ -539,7 +612,14 @@ async function noteNested(
   services: CliServices,
   notes: string[]
 ): Promise<void> {
-  const roots = await nestedRoots('.', services);
+  const unreadable: string[] = [];
+  const roots = await nestedRoots('.', services, unreadable);
+  if (unreadable.length > 0) {
+    notes.push(
+      `These folders cannot be read, so it is not known whether they have an own .ruler: ` +
+        `${unreadable.join(', ')}.`
+    );
+  }
   if (roots.length === 0) return;
   const names = targets.map((entry) =>
     typeof entry === 'string' ? entry : Object.keys(entry)[0]!

@@ -149,9 +149,14 @@ function ruleProblem(category: string, pattern: string, action: unknown): string
       'webhook address. Write the rule again without it.'
     );
   }
+  // A compile puts the value of the variable there, and without one the rule gets wider
+  if (`${category} ${pattern}`.includes('${')) {
+    const name = pattern.includes(':-') ? category : `${category} "${pattern}"`;
+    return (
+      `The permission ${name} was not taken, because it has "\${" in it, and promptscript.yaml ` +
+      'reads that as a variable. Write the rule again without it.'
+    );
+  }
   if (category !== '*' && ACTIONS.some((name) => name === action)) return undefined;
-  return (
-    `The permission ${category} "${pattern}": ${JSON.stringify(action)} was not taken, ` +
-    'check it by hand.'
-  );
+  return `The permission ${category} "${pattern}" was not taken, check it by hand.`;
 }

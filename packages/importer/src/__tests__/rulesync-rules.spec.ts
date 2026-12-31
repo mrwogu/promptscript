@@ -104,7 +104,23 @@ describe('rulesync rules', () => {
     expect(section!.metadata).toMatchObject({ applyTo, warnings: [warning] });
   });
 
+  it.each([
+    ['globs: ["src/**", 42]', ['src/**'], 'the rule keeps src/**'],
+    ['globs: [42]', undefined, 'it has no other glob'],
+    ['globs: { a: 1 }', undefined, 'it has no other glob'],
+  ])('names a value of globs which is no text in %s', (header, applyTo, text) => {
+    const [section] = rulesyncParser.parse(rule(header), FILE);
+
+    expect(section!.metadata?.['applyTo']).toEqual(applyTo);
+    expect(section!.metadata?.warnings).toEqual([
+      `a value of "globs" is no text and was not used, ${text}`,
+    ]);
+  });
+
   it('names the limits which a root rule loses', () => {
+    expect(warningsOf('root: true\ndescription: All')).toEqual([
+      'frontmatter key "description" was not imported',
+    ]);
     expect(warningsOf('root: true\nglobs: ["src/**"]\nagentsmd:\n  subprojectPath: a')).toEqual([
       'a root rule is for the whole project, without its globs src/**',
       'a root rule is for the whole project, without its agentsmd.subprojectPath "a"',
@@ -115,7 +131,7 @@ describe('rulesync rules', () => {
   });
 
   it.each([
-    ['a root rule', 'root: true\ndescription: All\nglobs: ["**/*"]'],
+    ['a root rule', 'root: true\nglobs: ["**/*"]'],
     ['a personal root rule', 'localRoot: true'],
     ['a rule for every file', 'globs: ["**/*", "src/**"]'],
     ['a rule without globs', 'targets: ["*"]'],

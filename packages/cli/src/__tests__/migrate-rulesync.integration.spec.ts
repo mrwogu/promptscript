@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import {
   mkdir,
@@ -284,7 +285,7 @@ describe('migrate a rulesync project', () => {
     expect(process.exitCode).toBeUndefined();
     expect(await targets()).toEqual(['claude', { cursor: { version: 'full' } }]);
     expect(await read('.promptscript/commands/a-b.md')).toBe('Two.\n');
-    expect(await read('.promptscript/commands/bad.md')).toContain('x: [');
+    expect(existsSync('.promptscript/commands/bad.md')).toBe(false);
     expect(await read('.promptscript/skills/plain/SKILL.md')).toBe('No header.\n');
     expect(await read('.promptscript/project.prs')).toContain('timeoutMs: 600000');
     expectWarning('Symbolic links', '.rulesync/rules/link.md');
@@ -296,7 +297,7 @@ describe('migrate a rulesync project', () => {
     expectWarning('were not imported', 'personal', 'CLAUDE.md', 'prs import');
     expectWarning('Only for cursor', 'commands/x.md');
     expectWarning('Only for claude', 'subagents/one.md');
-    expectWarning('bad.md', 'frontmatter is not valid');
+    expectWarning('bad.md was left out', 'frontmatter is not valid');
     expectWarning('b.md', 'roo, claudecode.other');
     expectWarning('.rulesync/commands/a/b.md', 'has the same name');
     expectWarning('.rulesync/commands/a+b.md', 'no valid name');
@@ -317,8 +318,9 @@ describe('migrate a rulesync project', () => {
     expectWarning('stop-2', '.rulesync/', 'Move that file');
     expectWarning('Hooks which only some tools have', 'cursor');
     expectWarning('Permissions which only some tools have', 'codexcli');
-    expectWarning('permission * "*": "deny"', 'by hand');
-    expectWarning('permission bash "x": "maybe"', 'by hand');
+    expectWarning('permission * "*" was', 'by hand');
+    expectWarning('permission bash "x" was', 'by hand');
+    expect(warnings.join('\n')).not.toContain('maybe');
     expectWarning('outputRoots, sources, the options of features');
     expect(warnings.join('\n')).not.toContain('event setup');
   });
@@ -993,6 +995,190 @@ describe('migrate a rulesync project', () => {
     expectWarning('A permission of bash was not taken', 'literal secret');
   });
 
+  it('takes no permission with a variable', async () => {
+    await config(['claudecode']);
+    await put(
+      '.rulesync/permissions.json',
+      JSON.stringify({
+        permission: {
+          bash: {
+            'curl ${UNSET_HOST}*': 'allow',
+            'git ${X:-Kite9}*': 'allow',
+            'git status': 'allow',
+          },
+          '${TOOL}': { '*': 'allow' },
+        },
+      })
+    );
+
+    await migrateCommand({ static: true });
+
+    expect(await targets()).toEqual([
+      { claude: { settings: { permissions: { allow: ['Bash(git status)'] } } } },
+    ]);
+    expectWarning('permission bash "curl ${UNSET_HOST}*" was not taken');
+    expectWarning('permission bash was not taken');
+    expectWarning('permission ${TOOL} "*" was not taken');
+    expect(warnings.join('\n')).not.toContain('Kite9');
+  });
+
+  it.each([
+    ['only Claude Code', ['claudecode'], true],
+    ['also another tool', ['claudecode', 'copilot', 'factorydroid'], false],
+  ])('keeps allowed tools of a file for %s', async (_name, tools, isKept) => {
+    await config(tools);
+    const header = (more: string): string => `---\ndescription: Checks\n${more}---\n\nCheck.\n`;
+    const section = 'claudecode:\n  allowed-tools: Bash(git log)\n';
+    await put('.rulesync/skills/own/SKILL.md', header(`name: own\n${section}`));
+    await put('.rulesync/commands/own.md', header(section));
+    await put('.rulesync/skills/top/SKILL.md', header('name: top\nallowed-tools: Bash(*)\n'));
+    await put('.rulesync/commands/top.md', header('allowed-tools: Bash(*)\n'));
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    const own = ['.claude/skills/own/SKILL.md', '.promptscript/commands/own.md'];
+    for (const file of own) {
+      expect((await read(file)).includes('Bash(git log)')).toBe(isKept);
+    }
+    for (const file of ['skills/top/SKILL.md', 'commands/top.md']) {
+      expect(await read(`.promptscript/${file}`)).not.toContain('allowed-tools');
+      expectWarning(`.rulesync/${file}: allowed-tools was not taken`);
+    }
+    const text = '.rulesync/skills/own/SKILL.md: claudecode.allowed-tools was not taken';
+    expect(warnings.some((warning) => warning.includes(text))).toBe(!isKept);
+    if (!isKept) {
+      expect(await read('.github/skills/own/SKILL.md')).not.toContain('allowed-tools');
+      expect(await read('.factory/skills/own/SKILL.md')).not.toContain('allowed-tools');
+    }
+  });
+
+  it('prints no text of a header with a tag, and names servers with a secret', async () => {
+    const emitted = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
+    const tag = '---\nname: x\ndescription: d\nmodel: !secret Kite9\n---\n\nText.\n';
+    await config(['claudecode']);
+    await put('.rulesync/rules/a.md', tag);
+    await put('.rulesync/commands/a.md', tag);
+    await put('.rulesync/subagents/x.md', tag);
+    await put('.rulesync/skills/x/SKILL.md', tag);
+
+    await migrateCommand({ static: true });
+
+    expect(process.exitCode).toBeUndefined();
+    expect(emitted).not.toHaveBeenCalled();
+    expect(warnings.join('\n')).not.toContain('Kite9');
+  });
+
+  it('leaves out names which differ from others only in upper and lower case', async () => {
+    await config(['claudecode']);
+    const skill = '---\nname: x\ndescription: d\n---\n\nText.\n';
+    await put('.rulesync/skills/a/Review/SKILL.md', skill);
+    await put('.rulesync/skills/b/review/SKILL.md', skill);
+    await put('.rulesync/skills/PromptScript/SKILL.md', skill);
+    await put('.rulesync/commands/a/Fix.md', 'One.\n');
+    await put('.rulesync/commands/a-fix.md', 'Two.\n');
+
+    await migrateCommand({ static: true });
+
+    expectWarning('skills/b/review was left out', 'apart from upper and lower case');
+    expectWarning('skills/PromptScript was left out', 'the skill of PromptScript');
+    expectWarning('was left out', 'commands/a', 'apart from upper and lower case');
+  });
+
+  it.skipIf(process.platform === 'win32')('stops at a config which is no file', async () => {
+    const error = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => undefined);
+    await put('.rulesync/rules/a.md', 'Text.\n');
+    execFileSync('/usr/bin/mkfifo', ['rulesync.jsonc']);
+
+    await migrateCommand({ static: true });
+
+    expect(process.exitCode).toBe(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('rulesync.jsonc is no regular'));
+  });
+
+  it('leaves out a file with a header which holds itself', async () => {
+    await config(['claudecode']);
+    const text = '---\nname: x\ndescription: d\nhooks: &a [*a]\n---\n\nText.\n';
+    await put('.rulesync/skills/x/SKILL.md', text);
+    await put('.rulesync/subagents/x.md', text);
+
+    await migrateCommand({ static: true });
+
+    expect(process.exitCode).toBeUndefined();
+    expectWarning('.rulesync/skills/x/SKILL.md was left out', 'frontmatter is not valid');
+    expectWarning('.rulesync/subagents/x.md was left out', 'frontmatter is not valid');
+  });
+
+  it('keeps a rule off when an old output still has it', async () => {
+    await config(['claudecode', 'cursor'], { features: ['mcp'] });
+    await put('.rulesync/rules/a.md', 'Use tabs.\n');
+    await put('CLAUDE.md', 'Use tabs.\n');
+    await put('AGENTS.md', 'Use tabs.\n\nAsk before a release.\n');
+    await put('GEMINI.md', 'Text of mine.\n');
+
+    await migrateCommand({ static: true });
+
+    expectWarning('text which is not in the sources', 'rulesync: AGENTS.md.');
+    const files = await readdir('.promptscript');
+    const texts = await Promise.all(
+      files.filter((file) => file.endsWith('.prs')).map((file) => read(`.promptscript/${file}`))
+    );
+    expect(texts.join('\n')).toContain('Text of mine.');
+    expect(texts.join('\n').split('Use tabs.')).toHaveLength(2);
+  });
+
+  it.each([false, true])(
+    'keeps the targets of a named rule, with a config: %s',
+    async (hasConfig) => {
+      await config({ claudecode: ['rules'], cursor: ['skills'] });
+      await put('.rulesync/rules/a.md', 'Use tabs.\n');
+      await put('.rulesync/rules/b.md', 'Use strict mode.\n');
+      if (hasConfig) {
+        await put(
+          'promptscript.yaml',
+          'id: demo\nsyntax: "1.6.0"\ntargets:\n  - claude\n  - cursor\n'
+        );
+        await put('.promptscript/project.prs', '@meta {\n  id: "demo"\n  syntax: "1.6.0"\n}\n');
+      }
+
+      await migrateCommand({
+        static: true,
+        files: ['.rulesync/rules/a.md'],
+        ...(hasConfig ? {} : { targets: ['claude', 'cursor'] }),
+      });
+      await validateCommand({ strict: true });
+
+      expect(process.exitCode).toBeUndefined();
+      const file = hasConfig ? '.promptscript/migrated/guards.prs' : '.promptscript/guards.prs';
+      expect(await read(file)).toMatch(/onlyFor: \["claude"\]/);
+      expect(warnings.join('\n')).not.toContain('rules/b.md');
+      await compileCommand({});
+      expect(await read('.claude/rules/a.md')).toContain('Use tabs.');
+      expect(await read('.cursor/rules/project.mdc')).not.toContain('Use tabs.');
+    }
+  );
+
+  it('replaces rules, servers and hooks of the migration which made the project', async () => {
+    await config(['claudecode']);
+    await put('.rulesync/rules/a.md', 'Use tabs.\n');
+    await put('.rulesync/mcp.json', '{"mcpServers":{"docs":{"command":"npx"}}}');
+    await put('.rulesync/hooks.json', '{"hooks":{"stop":[{"command":"echo a"}]}}');
+    await migrateCommand({ static: true });
+    await put('.rulesync/rules/a.md', 'Use spaces.\n');
+    warnings.length = 0;
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    expect(process.exitCode).toBeUndefined();
+    expect(await read('CLAUDE.md')).toContain('Use spaces.');
+    expect(await read('CLAUDE.md')).not.toContain('Use tabs.');
+    expect(await read('.claude/settings.json')).toContain('stop-1');
+    expect(await read('.mcp.json')).toContain('docs');
+    expect(warnings.join('\n')).not.toMatch(/removed from|do not reach/);
+  });
+
   it('follows no link to the config or to the folder', async () => {
     await put('outside.jsonc', '{"targets": ["cursor"]}');
     await put('.rulesync/rules/a.md', '# A\n\nRule of a.\n');
@@ -1088,6 +1274,7 @@ describe('migrate a rulesync project', () => {
     ['a pattern with a secret', { bash: { '*': 'allow', 'curl --token abc *': 'deny' } }],
     ['an action which nobody knows', { bash: { '*': 'allow', 'rm *': 'never' } }],
     ['a pattern for all tools', { bash: { '*': 'allow' }, '*': { 'rm *': 'deny' } }],
+    ['a pattern with a variable', { bash: { '*': 'allow', 'curl ${HOST} *': 'deny' } }],
   ])('allows nothing beside %s which has no place', async (_name, permission) => {
     const result = await permissions({ permission: { ...permission, read: { '.env': 'deny' } } });
 

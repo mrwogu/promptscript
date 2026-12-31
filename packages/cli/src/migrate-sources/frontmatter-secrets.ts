@@ -11,6 +11,11 @@ function hasSecret(name: string, value: unknown): boolean {
   return isTable(value) && Object.entries(value).some(([key, item]) => hasSecret(key, item));
 }
 
+/** The servers of a header by name. Claude Code also takes a list with a map for each server. */
+function serversOf(value: unknown): [string, unknown][] {
+  return (Array.isArray(value) ? value : [value]).flatMap((item) => Object.entries(tableOf(item)));
+}
+
 const FIELDS = [
   { field: 'hooks', label: 'hook' },
   { field: 'mcpServers', label: 'MCP server' },
@@ -23,7 +28,7 @@ const FIELDS = [
 export function frontmatterSecretNotes(file: string, text: string, copy: string): string[] {
   const fields = parseFrontmatter(text)?.fields ?? {};
   return FIELDS.flatMap(({ field, label }) => {
-    const names = Object.entries(tableOf(fields[field]))
+    const names = serversOf(fields[field])
       .filter(([, value]) => hasSecret('', value))
       .map(([name]) => name);
     if (names.length === 0) return [];

@@ -1,4 +1,4 @@
-import { basename, resolve } from 'node:path';
+import { basename, relative, resolve } from 'node:path';
 import {
   getLatestSyntaxVersion,
   type PromptScriptConfig,
@@ -51,6 +51,7 @@ import {
 import { fixSyntaxVersion } from './validate.js';
 import { readDeclaredSyntax } from '../utils/declared-syntax.js';
 import { neededSyntax, raisedSyntax, TARGET_LIST_SYNTAX } from '../utils/needed-syntax.js';
+import { markedRules } from '../migrate-sources/earlier-migration.js';
 import { filesOfBlocks, withBlocks } from '../migrate-sources/foreign-blocks.js';
 import {
   folderNotes,
@@ -229,9 +230,15 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     validateProjectMetadata(config);
     validateDirectives(config);
     const isMigrated = migrationMode === 'static' || migrationMode === 'llm';
+    // Also when only some rules are taken, because each one keeps its targets
     const rulePlan =
-      foreign && isMigrated
-        ? foreign.planRules(parseTargetEntries(withRuleVersions(config.targets)))
+      aiToolsDetection.foreign && isMigrated
+        ? aiToolsDetection.foreign.planRules(
+            parseTargetEntries(withRuleVersions(config.targets)),
+            options._migrateFiles?.length
+              ? options._migrateFiles
+              : aiToolsDetection.migrationCandidates.map(({ path }) => path)
+          )
         : RULES_FOR_ALL;
     printForeignNotes(rulePlan);
     // A prompt has no place for the targets of a rule
@@ -262,15 +269,20 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       writes[0]!.content = configForImport(config, imported.scopedRules, services.cwd, project);
       const entries = parseTargetEntries(config.targets);
       printForeignNotes({ notes: await folderNotes(entries, services) });
-      if (project) {
-        const program = importedFiles.get('project.prs') ?? '';
-        const text = withBlocks(program, project.blocks);
+      if (aiToolsDetection.foreign) {
+        const text = withBlocks(importedFiles.get('project.prs') ?? '', project?.blocks ?? []);
         const needed = raisedSyntax(
-          project.hasTargetLists ? TARGET_LIST_SYNTAX : undefined,
-          neededSyntax([text])
+          project?.hasTargetLists ? TARGET_LIST_SYNTAX : undefined,
+          neededSyntax([...importedFiles.values(), text])
         );
         importedFiles.set('project.prs', withSyntax(text, needed));
+      }
+      if (project) {
         writes.push(...project.files, ...filesOfBlocks(project.blocks));
+      }
+      // A second migration has to know what it may replace
+      if (aiToolsDetection.foreign && imported.sources.length > 0) {
+        importedFiles = markedRules(importedFiles, imported.sources);
       }
       for (const [fileName, content] of importedFiles) {
         if (
@@ -564,12 +576,22 @@ async function importProject(
   options: InitOptions,
   services: CliServices,
   onlyFor: RulePlan['onlyFor']
-): Promise<Pick<MultiImportResult, 'files' | 'scopedRules'>> {
+): Promise<Pick<MultiImportResult, 'files' | 'scopedRules'> & { sources: string[] }> {
   if (detection.migrationCandidates.length > 0) {
-    return handleStaticMigration(detection.migrationCandidates, config, options, services, onlyFor);
+    const result = await handleStaticMigration(
+      detection.migrationCandidates,
+      config,
+      options,
+      services,
+      onlyFor
+    );
+    const sources = result.perFileReports.map(({ file }) =>
+      relative(services.cwd, file).replaceAll('\\', '/')
+    );
+    return { ...result, sources };
   }
   const project = generateProjectPs(config, projectInfo);
-  return { files: new Map([['project.prs', project]]), scopedRules: [] };
+  return { files: new Map([['project.prs', project]]), scopedRules: [], sources: [] };
 }
 
 /**

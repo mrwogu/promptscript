@@ -4,6 +4,7 @@ import type { CliServices } from '../services.js';
 import type { PlannedFile } from '../utils/write-plan.js';
 import { frontmatterSecretNotes } from './frontmatter-secrets.js';
 import { copyOf, isSafeName, type FileList } from './foreign-project.js';
+import { readSource } from './source-files.js';
 
 /** Gives the text of a SKILL.md with the fields that PromptScript reads, or nothing to leave it out. */
 export type SkillRewrite = (file: string, text: string, notes: string[]) => string | undefined;
@@ -15,13 +16,41 @@ export function skillFolders(all: string[], root: string): string[] {
     .filter((file) => file.endsWith('/SKILL.md'))
     .map((file) => dirname(file))
     .filter((folder) => folder !== root);
-  return folders.filter((folder) => !folders.some((other) => folder.startsWith(`${other}/`)));
+  const known = new Set(folders);
+  return folders.filter((folder) => folderAbove(folder, known) === undefined);
 }
 
-function problemOf(name: string, other: string | undefined): string | undefined {
-  if (name === 'promptscript') return 'PromptScript has a skill with the same name';
-  if (other !== undefined) return `${other} has the same name`;
-  return isSafeName(name) ? undefined : 'its name is no valid folder name';
+/** The closest of the folders around a path. */
+function folderAbove(path: string, folders: ReadonlySet<string>): string | undefined {
+  let folder = dirname(path);
+  while (folder !== '.' && !folders.has(folder)) folder = dirname(folder);
+  return folder === '.' ? undefined : folder;
+}
+
+/** The files of each skill by its folder, and those which belong to none. */
+function filesBySkill(
+  files: string[],
+  root: string
+): { skills: Map<string, string[]>; loose: string[] } {
+  const skills = new Map(skillFolders(files, root).map((folder) => [folder, [] as string[]]));
+  const folders = new Set(skills.keys());
+  const loose: string[] = [];
+  for (const file of files) {
+    const folder = folderAbove(file, folders);
+    (folder === undefined ? loose : skills.get(folder)!).push(file);
+  }
+  return { skills, loose };
+}
+
+/** Names in lower case, each with its own form and the file which has it. */
+export type TakenNames = Map<string, { name: string; file: string }>;
+
+/** Why a name is taken. On many disks two names which differ only in case are one file. */
+export function takenBy(name: string, taken: TakenNames): string | undefined {
+  const other = taken.get(name.toLowerCase());
+  if (other === undefined) return undefined;
+  const how = other.name === name ? '' : ', apart from upper and lower case';
+  return `${other.file} has the same name${how}`;
 }
 
 /** Copies of all skills below a folder. Groups of skills are flattened. */
@@ -33,26 +62,26 @@ export async function readSkillCopies(
   rewrite?: SkillRewrite
 ): Promise<PlannedFile[]> {
   const below = files.filter((file) => file.startsWith(`${root}/`));
-  const taken = new Map<string, string>();
+  const taken: TakenNames = new Map([
+    ['promptscript', { name: 'promptscript', file: 'the skill of PromptScript' }],
+  ]);
   const copies: PlannedFile[] = [];
-  const used = new Set<string>();
   // Rulesync has skills of others in `.curated`, and an own one with the same name wins
   const isCurated = (folder: string): boolean => folder.startsWith(`${root}/.curated/`);
-  const folders = skillFolders(below, root);
+  const { skills, loose } = filesBySkill(below, root);
+  const folders = [...skills.keys()];
   const sorted = [...folders.filter((it) => !isCurated(it)), ...folders.filter(isCurated)];
   for (const folder of sorted) {
     const name = basename(folder);
-    const own = below.filter((file) => file.startsWith(`${folder}/`));
-    own.forEach((file) => used.add(file));
-    const problem = problemOf(name, taken.get(name));
+    const own = skills.get(folder)!;
+    const problem = isSafeName(name) ? takenBy(name, taken) : 'its name is no valid folder name';
     if (problem) {
       notes.push(`Skill ${folder} was left out: ${problem}.`);
       continue;
     }
-    taken.set(name, folder);
+    taken.set(name.toLowerCase(), { name, file: folder });
     copies.push(...(await copySkill(folder, { files: own, links }, services, notes, rewrite)));
   }
-  const loose = below.filter((file) => !used.has(file));
   if (loose.length > 0) {
     notes.push(`These files belong to no skill and were left out: ${loose.join(', ')}.`);
   }
@@ -70,17 +99,20 @@ async function copySkill(
   if (secret.length > 0) {
     notes.push(`Files which can hold secrets were not copied: ${secret.join(', ')}.`);
   }
-  const kept = files.filter((file) => !isSecretFile(file));
+  const large = await largeFiles(files, services);
+  if (large.length > 0) {
+    notes.push(`Files over 100 MB were not copied: ${large.join(', ')}.`);
+  }
+  const kept = files.filter((file) => !isSecretFile(file) && !large.includes(file));
   const main = `${folder}/SKILL.md`;
-  const text = await services.fs.readFile(main, 'utf-8');
-  const rewritten = rewrite ? rewrite(main, text, notes) : text;
-  if (rewritten === undefined) return [];
+  const rewritten = rewrite?.(main, await readSource(main, services), notes);
+  if (rewrite && rewritten === undefined) return [];
   const copies: PlannedFile[] = [];
   for (const file of kept) {
     const to = `.promptscript/skills/${basename(folder)}/${file.slice(folder.length + 1)}`;
     const copy = await copyOf(file, to, services);
     const isMain = file === main;
-    if (isMain && rewrite) copy.content = rewritten;
+    if (isMain && rewritten !== undefined) copy.content = rewritten;
     if (isMain) notes.push(...frontmatterSecretNotes(file, copy.content.toString(), to));
     copies.push(copy);
   }
@@ -94,6 +126,17 @@ async function copySkill(
     await noteUnusedFiles(folder, kept, services, notes);
   }
   return copies;
+}
+
+const MAX_COPY_BYTES = 100 * 1024 * 1024;
+
+async function largeFiles(files: string[], services: CliServices): Promise<string[]> {
+  const large: string[] = [];
+  for (const file of files) {
+    const stat = await services.fs.lstat?.(file);
+    if (stat && stat.size > MAX_COPY_BYTES) large.push(file);
+  }
+  return large;
 }
 
 const SECRET_FILES = [

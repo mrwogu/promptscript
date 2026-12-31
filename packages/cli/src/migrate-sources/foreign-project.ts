@@ -38,8 +38,8 @@ export interface ForeignSource {
   notes: string[];
   /** Files with text of the tool and other text, by path. The search for files fills it. */
   mixedFiles: Map<string, string>;
-  /** How the rules reach only the targets which the tool gives them to */
-  planRules(targets: readonly ParsedTarget[]): RulePlan;
+  /** How those of the files which are rules reach only the targets which the tool gives them to */
+  planRules(targets: readonly ParsedTarget[], files: readonly string[]): RulePlan;
   /**
    * Reads the rest for the targets which the project has after the migration. This list is the
    * only one to ask whether something is on for a tool.
@@ -193,7 +193,7 @@ export async function copyOf(
 ): Promise<PlannedFile> {
   const content = await services.fs.readFile(from);
   const stat = await services.fs.lstat?.(from);
-  const isExecutable = stat !== undefined && (stat.mode & 0o111) !== 0;
+  const isExecutable = stat !== undefined && (stat.mode & 0o111n) !== 0n;
   return { path: to, content, ...(isExecutable ? { mode: 0o755 } : {}) };
 }
 

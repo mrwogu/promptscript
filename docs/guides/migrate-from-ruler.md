@@ -39,9 +39,10 @@ revert, above all in nested folders. Compare them with `git status`, then use
 
 Ruler starts each file which it writes with a comment such as `<!-- Source: .ruler/a.md -->`. Such a
 file is left out only when all of its text is in the sources. If it has other text, your own or that of
-an old run, it is imported and a warning names it. A file of PromptScript is known by the marker at its
-start, so a rule which only shows the marker is imported. The same rules can be there twice then. When it is only an old output, delete it and
-run the command again.
+an old run, it is imported and a warning names it. This is the same for an `output_path` inside of
+`.ruler/`. The same rules can be there twice then. When it is only an old output, delete it and run the
+command again. A file of PromptScript is known by its whole marker at the start, so a rule which only
+names the marker is imported.
 
 ### In a Project with a Config
 
@@ -67,11 +68,21 @@ of an earlier migration stay. `--llm` covers the rule files only.
 
 ### A Second Run
 
-A second run writes the rules in `.promptscript/migrated/` again, with the files of this run only. A
-warning names each rule file which an earlier run had and this one does not, for example with `--files`.
-Without any rule file the old ones stay, and a warning says so.
+When the first run made the project, a second one replaces the `.prs` files of the first in
+`.promptscript/`, with your entry file `project.prs`. It does so only when you have edited none of them.
+Else they stay as they are, the rules go to `.promptscript/migrated/`, and a warning names the files,
+because an old version of a rule can still be active. With `--files` they stay too. `promptscript.yaml`
+is not changed.
 
-Servers are written again as well. When Ruler no longer has any server, or all of them are off, the ones
+In a project with an own entry, a second run writes the files in `.promptscript/migrated/` again. When
+you have edited one of them the command stops and names it, unless you use `--force` or `--backup`.
+
+Both write the rules of this run only. A
+warning names each rule file which an earlier run had and this one does not, for example with `--files`.
+Without any rule file the old ones stay, and a warning says so. A skill or a subagent which is not the
+same any more stops the command, unless you use `--force` or `--backup`.
+
+Servers are written again as well, to `.promptscript/migrated/mcp-servers.prs`. When Ruler no longer has any server, or all of them are off, the ones
 of the earlier run stay active. A warning names them, and you delete them in
 `.promptscript/migrated/mcp-servers.prs`.
 
@@ -88,7 +99,7 @@ Every change and everything that is left out is printed as a warning. These are 
   counts as a secret, also `true` or a number. Without such a name the command looks for the usual
   forms of keys and for long random words. No such check is complete, so look over `@mcpServers` before
   you commit it. A new variable never has a name which a file of your project already reads.
-- **Hooks and servers in a skill or a subagent.** The file is copied as it is. When a hook or a server in
+- **Hooks and servers in a skill.** The file is copied as it is. When a hook or a server in
   its frontmatter can have a literal secret, a warning names the file and the hook. Read the secret from
   a variable there before you compile or commit. The rest of the text is not checked.
 - **No `default_agents`.** Ruler then writes files for every agent it knows. The targets are the
@@ -107,6 +118,11 @@ Every change and everything that is left out is printed as a warning. These are 
   `promptscript.yaml` has it, it gets the rules, but no skills, subagents or MCP servers of Ruler. A new
   config has `includeSkills: false` and `includeAgents: false` for it. Servers have one switch for all
   targets, so they get `enabled: false`. Change these lines when the target may have them.
+- **Fields of a subagent.** Only the fields which Ruler writes are taken: `name`, `description`,
+  `tools`, `model`, `readonly`, `is_background` and `targets`, and also `disallowedTools`, which only
+  takes tools away. A warning names the others, for example `permissionMode`, `hooks` or `mcpServers`.
+- **Unknown agents.** A warning names the entries of `default_agents` which PromptScript does not know.
+- **Output paths.** A path outside of the project or with `${` in it is left out, and a warning names it.
 - **Subagents.** Ruler writes them only with `enabled = true` in `[agents]`. Without it they are not
   copied, and the warning names them.
 - **MCP servers which are turned off** get `enabled: false`. PromptScript has one switch for all
@@ -118,8 +134,11 @@ Every change and everything that is left out is printed as a warning. These are 
   versions do not write them.
 - **Files of a skill.** `.git` folders are not copied, and no files which usually hold a secret: `.env`,
   `.envrc`, `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `credentials.json` and key files such as
-  `id_rsa` or `*.pem`. A secret in another file is copied with it. Binary files and files over 1 MB are
+  `id_rsa` or `*.pem`. A secret in another file is copied with it. Files over 100 MB are not copied. Binary files and files over 1 MB are
   copied, but `prs compile` does not write them, and the warning names them.
+- **Names which differ only in case.** Two skills such as `Review` and `review` are one folder on many
+  disks. Only the first is copied, and a warning names the other. This is the same for subagents.
+- **Large files.** The command stops and names a rule or config file of Ruler which is over 1 MB.
 - **Symbolic links.** They are not followed, also not `.ruler`, `ruler.toml`, `.gitignore` or the
   `.skillignore` of a skill.
 - **Limits of a subagent.** Some targets have no place for `tools`, `disallowedTools`, `readonly` or

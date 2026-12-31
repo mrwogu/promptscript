@@ -68,10 +68,10 @@ export function withoutOwnEntries(
 /** Names the entries of an earlier migration which the new one replaces or leaves behind. */
 export async function goneEntries(
   toolName: string,
-  block: ForeignBlock,
-  services: CliServices
+  block: Pick<ForeignBlock, 'name' | 'label' | 'entries'>,
+  services: CliServices,
+  path = blockPath(block.name)
 ): Promise<string[]> {
-  const path = blockPath(block.name);
   if (!services.fs.existsSync(path)) return [];
   const { ast } = parse(await services.fs.readFile(path, 'utf-8'), { filename: path });
   const gone = ast ? namesIn(ast, block.name).filter((name) => !(name in block.entries)) : [];
@@ -86,6 +86,22 @@ const LABELS: Record<ForeignBlock['name'], string> = {
   mcpServers: 'MCP server',
   hooks: 'Hook',
 };
+
+/** Names the entries in the entry file of an earlier migration, which this one writes again. */
+export async function replacedEntries(
+  { toolName, blocks }: ForeignProject,
+  path: string,
+  services: CliServices
+): Promise<string[]> {
+  const notes: string[] = [];
+  for (const name of Object.keys(LABELS) as ForeignBlock['name'][]) {
+    const entries = blocks.find((block) => block.name === name)?.entries ?? {};
+    notes.push(
+      ...(await goneEntries(toolName, { name, label: LABELS[name], entries }, services, path))
+    );
+  }
+  return notes;
+}
 
 /**
  * Names the entries of an earlier migration which stay in the project, because this one writes no

@@ -56,8 +56,8 @@ describe('utils/ai-tools-detector', () => {
         (path: string) => path === 'CLAUDE.md' || path === 'claude.md'
       );
       mockServices.fs.lstat = vi.fn().mockResolvedValue({
-        dev: 1,
-        ino: 2,
+        dev: 1n,
+        ino: 2n,
         isFile: () => true,
         isDirectory: () => false,
         isSymbolicLink: () => false,

@@ -4,7 +4,7 @@ import type { ParsedTarget } from '../utils/target-config.js';
 import type { PlannedFile } from '../utils/write-plan.js';
 import type { ForeignBlock } from './foreign-blocks.js';
 import type { ToolPermissions } from './foreign-permissions.js';
-import { parseFrontmatter, withFrontmatter, type Frontmatter } from './frontmatter.js';
+import { parseFrontmatter, readHeader, withFrontmatter } from './frontmatter.js';
 import { parseJsonc } from './jsonc.js';
 import {
   ignoreSteps,
@@ -29,7 +29,8 @@ import {
 import { hookSwitches, readRulesyncHooks, type JsonSource } from './rulesync-hooks.js';
 import { writesKind } from './foreign-targets.js';
 import { NO_FACTS, type ProjectFacts } from './project-facts.js';
-import { readSkillCopies } from './skill-copies.js';
+import { readSkillCopies, takenBy, type TakenNames } from './skill-copies.js';
+import { readSource } from './source-files.js';
 import { agentFields, commandFields, skillFile, type FileLimits } from './rulesync-fields.js';
 import { targetList, TargetListNotes } from './target-lists.js';
 import { targetsWithoutRule } from './rulesync-switches.js';
@@ -86,16 +87,16 @@ export async function readRulesyncProject(
   return {
     toolName: 'rulesync',
     ruleFiles: isWithRules ? rules.files : [],
-    originOf: (content) => (isWithRules || rules.hasPersonal ? originOf(content, rules) : 'user'),
+    originOf: (content) => originOf(content, rules, isWithRules),
     mixedFiles,
     targets: tools.targets,
     offTargets: tools.offTargets,
     notes,
-    planRules: (targets) => {
+    planRules: (targets, wanted) => {
       const names = [...new Set(targets.map(({ name }) => name))];
       if (!isWithRules) return RULES_FOR_ALL;
-      const plan = planRules(rules, tools.toolsFor(names), targets);
-      return withoutMixedFiles(plan, rules, mixedFiles);
+      const plan = planRules(rules, tools.toolsFor(names), targets, new Set(wanted));
+      return withoutMixedFiles(plan, rules, mixedFiles, wanted);
     },
     read: (names, facts = NO_FACTS) =>
       readParts({ files, links }, tools.targets, tools.toolsFor(names), facts, services),
@@ -106,12 +107,13 @@ export async function readRulesyncProject(
 function planRules(
   { files, sources }: Rules,
   tools: RulesyncTools,
-  targets: readonly ParsedTarget[]
+  targets: readonly ParsedTarget[],
+  wanted: ReadonlySet<string>
 ): RulePlan {
   const writers = new Set(targets.filter(writesScopedRules).map(({ name }) => name));
   const plan: RulePlan = { leftOut: [], onlyFor: {}, notes: [] };
   const names: string[] = [];
-  for (const file of files) {
+  for (const file of files.filter((it) => wanted.has(it))) {
     const { fields, ...rule } = sources.get(file)!;
     const off = new Set([...tools.withoutRule(rule), ...targetsWithoutRule(fields, tools.targets)]);
     const isWriter = (name: string): boolean => writers.has(name);
@@ -144,19 +146,23 @@ function planRules(
   return plan;
 }
 
+function hasPart(content: string, texts: readonly string[]): boolean {
+  const whole = withoutParts(content, []);
+  return texts.some((text) => withoutParts(content, [text]) !== whole);
+}
+
 /** An imported file is for every target, so it must not have the text of a rule for some of them. */
 function withoutMixedFiles(
   plan: RulePlan,
   { sources }: Rules,
-  mixedFiles: ReadonlyMap<string, string>
+  mixedFiles: ReadonlyMap<string, string>,
+  wanted: readonly string[]
 ): RulePlan {
   const texts = [...plan.leftOut, ...Object.keys(plan.onlyFor)]
     .map((file) => sources.get(file)!.text)
     .filter((text) => text.trim() !== '');
   const files = [...mixedFiles]
-    .filter(([, content]) =>
-      texts.some((text) => withoutParts(content, [text]) !== withoutParts(content, []))
-    )
+    .filter(([file, content]) => wanted.includes(file) && hasPart(content, texts))
     .map(([file]) => file);
   if (files.length === 0) return plan;
   const note =
@@ -185,13 +191,15 @@ function withoutReferences(text: string): string {
  * Rulesync puts no mark into its files. One is its output when it has nothing but the text of the
  * rules and the list of their files.
  */
-function originOf(content: string, { texts, hasPersonal }: Rules): Origin {
+function originOf(content: string, { texts, hasPersonal }: Rules, isWithRules: boolean): Origin {
   if (texts.length === 0 && !hasPersonal) return 'user';
   const header = parseFrontmatter(content);
   const text = `${content.slice(header?.bodyStart ?? 0).trimStart()}\n`;
   const rest = withoutParts(withoutReferences(text), texts);
   if (rest === '') return 'tool';
-  return hasPersonal ? 'personal' : 'unsure';
+  if (hasPersonal) return 'personal';
+  // Without the feature rulesync writes no rules, but it can have done so before
+  return isWithRules || hasPart(text, texts) ? 'unsure' : 'user';
 }
 
 /** The commands, subagents, skills, servers, hooks and permissions. */
@@ -355,8 +363,8 @@ async function readJson(
     notes.push(`${path} is a symbolic link and was not followed, so its content is missing.`);
     return { path, text: '', json: {} };
   }
+  const text = await readSource(path, services);
   try {
-    const text = await services.fs.readFile(path, 'utf-8');
     return { path, text, json: tableOf(parseJsonc(text)) };
   } catch {
     // The message of the parser can quote the source and with it a secret
@@ -374,7 +382,7 @@ function markdownFiles(files: string[], dir: string, notes: string[]): string[] 
   const nameOf = (file: string): string =>
     file.slice(dir.length).replace(CURATED, '').toLowerCase();
   const curated = below.filter((file) => file.startsWith('.curated/', dir.length));
-  const own = below.filter((file) => !curated.includes(file));
+  const own = below.filter((file) => !file.startsWith('.curated/', dir.length));
   const names = new Set(own.map(nameOf));
   const replaced = curated.filter((file) => names.has(nameOf(file)));
   if (replaced.length > 0) {
@@ -382,7 +390,7 @@ function markdownFiles(files: string[], dir: string, notes: string[]): string[] 
       `Your own files replace these curated ones, as in rulesync: ${replaced.join(', ')}.`
     );
   }
-  return [...own, ...curated.filter((file) => !replaced.includes(file))];
+  return [...own, ...curated.filter((file) => !names.has(nameOf(file)))];
 }
 
 interface Rules {
@@ -410,7 +418,7 @@ async function readRules(
   const texts: string[] = [];
   const sources: Rules['sources'] = new Map();
   for (const file of markdownFiles(files, RULES_DIR, notes)) {
-    const text = await services.fs.readFile(file, 'utf-8');
+    const text = await readSource(file, services);
     const header = parseFrontmatter(text);
     const isBroken = header === undefined && text.startsWith('---') && PERSONAL.test(text);
     if (header?.fields['localRoot'] === true || isBroken) {
@@ -527,22 +535,21 @@ async function readMarkdown(
   rewrite: Rewrite
 ): Promise<PlannedFile[]> {
   const kind = dir === COMMANDS_DIR ? 'commands' : 'agents';
-  const taken = new Map<string, string>();
+  const taken: TakenNames = new Map();
   const copies: PlannedFile[] = [];
   for (const file of markdownFiles(files, dir, notes)) {
-    const text = await services.fs.readFile(file, 'utf-8');
-    const header = parseFrontmatter(text) ?? noFrontmatter(text, file, notes);
+    const text = await readSource(file, services);
+    const header = readHeader(text, file, notes);
+    if (!header) continue;
     const path = file.slice(dir.length, -'.md'.length).replace(CURATED, '');
     const own = kind === 'agents' ? header.fields['name'] : undefined;
     const name = typeof own === 'string' && own !== '' ? own : path.replaceAll('/', '-');
-    const other = taken.get(name);
-    if (other !== undefined || !isSafeName(name)) {
-      const reason =
-        other === undefined ? `"${name}" is no valid name` : `${other} has the same name`;
-      notes.push(`${file} was left out: ${reason}.`);
+    const problem = isSafeName(name) ? takenBy(name, taken) : `"${name}" is no valid name`;
+    if (problem !== undefined) {
+      notes.push(`${file} was left out: ${problem}.`);
       continue;
     }
-    taken.set(name, file);
+    taken.set(name.toLowerCase(), { name, file });
     const fields = rewrite(name, header.fields, file);
     if (!fields) continue;
     copies.push({
@@ -551,11 +558,6 @@ async function readMarkdown(
     });
   }
   return copies;
-}
-
-function noFrontmatter(text: string, file: string, notes: string[]): Frontmatter {
-  if (text.startsWith('---')) notes.push(`${file}: the frontmatter is not valid, it is now text.`);
-  return { fields: {}, start: 0, end: 0, bodyStart: 0 };
 }
 
 const READ_SETTINGS = new Set([

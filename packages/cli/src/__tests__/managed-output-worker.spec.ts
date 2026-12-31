@@ -105,7 +105,7 @@ describe('managed output worker protocol', () => {
 
   it('creates a directory and tolerates an existing one', async () => {
     const project = await createProject('worker-mkdir-');
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
 
     const first = await runWorker(project, [
       'mkdir',
@@ -137,7 +137,7 @@ describe('managed output worker protocol', () => {
     const project = await createProject('worker-mkdir-symlink-');
     const outside = await createProject('worker-mkdir-outside-');
     await symlink(outside, join(project, 'escaped'));
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
 
     const result = await runWorker(project, [
       'mkdir',
@@ -150,7 +150,7 @@ describe('managed output worker protocol', () => {
 
   it('creates a file with the requested mode and never clobbers', async () => {
     const project = await createProject('worker-create-');
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
 
     const created = await runWorker(
       project,
@@ -173,9 +173,9 @@ describe('managed output worker protocol', () => {
 
   it('rewrites a file only when its content still matches', async () => {
     const project = await createProject('worker-rewrite-');
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
     await writeFile(join(project, 'hooks.json'), 'old', { mode: 0o644 });
-    const file = await lstat(join(project, 'hooks.json'));
+    const file = await lstat(join(project, 'hooks.json'), { bigint: true });
 
     const stale = await runWorker(
       project,
@@ -217,12 +217,12 @@ describe('managed output worker protocol', () => {
     'restores explicitly requested executable bits on %s under a restrictive umask',
     async (operation) => {
       const project = await createProject('worker-umask-');
-      const directory = await stat(project);
+      const directory = await stat(project, { bigint: true });
       const target = join(project, 'run.sh');
       const args = [operation, 'run.sh', String(directory.dev), String(directory.ino)];
       if (operation === 'rewrite') {
         await writeFile(target, 'old', { mode: 0o644 });
-        const file = await lstat(target);
+        const file = await lstat(target, { bigint: true });
         args.push(String(file.dev), String(file.ino), sha256('old'));
       }
       args.push(String(0o755));
@@ -250,9 +250,9 @@ describe('managed output worker protocol', () => {
 
   it('unlinks a file with a verified identity and content hash', async () => {
     const project = await createProject('worker-unlink-');
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
     await writeFile(join(project, 'stale.md'), 'old');
-    const file = await lstat(join(project, 'stale.md'));
+    const file = await lstat(join(project, 'stale.md'), { bigint: true });
 
     const mismatch = await runWorker(project, [
       'unlink',
@@ -285,8 +285,8 @@ describe('managed output worker protocol', () => {
     const outside = await createProject('worker-unlink-outside-');
     await writeFile(join(outside, 'secret.md'), 'keep');
     await symlink(join(outside, 'secret.md'), join(project, 'link.md'));
-    const directory = await stat(project);
-    const link = await lstat(join(project, 'link.md'));
+    const directory = await stat(project, { bigint: true });
+    const link = await lstat(join(project, 'link.md'), { bigint: true });
 
     const result = await runWorker(project, [
       'unlink',
@@ -304,7 +304,7 @@ describe('managed output worker protocol', () => {
     const project = await createProject('worker-traversal-');
     const outside = await createProject('worker-traversal-outside-');
     await writeFile(join(outside, 'keep.md'), 'keep');
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
 
     for (const name of ['..', '.', 'a/b', 'a\\b']) {
       const result = await runWorker(project, [
@@ -322,7 +322,7 @@ describe('managed output worker protocol', () => {
 
   it('skips unlink when the file vanished before the operation', async () => {
     const project = await createProject('worker-unlink-missing-');
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
 
     const result = await runWorker(project, [
       'unlink',
@@ -353,7 +353,7 @@ describe('managed output worker protocol', () => {
 
   it('skips rewrite when the file vanished before the operation', async () => {
     const project = await createProject('worker-rewrite-missing-');
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
 
     const result = await runWorker(
       project,
@@ -376,9 +376,9 @@ describe('managed output worker protocol', () => {
 
   it('skips rewrite when the file identity does not match', async () => {
     const project = await createProject('worker-rewrite-identity-');
-    const directory = await stat(project);
+    const directory = await stat(project, { bigint: true });
     await writeFile(join(project, 'hooks.json'), 'old');
-    const file = await lstat(join(project, 'hooks.json'));
+    const file = await lstat(join(project, 'hooks.json'), { bigint: true });
 
     const result = await runWorker(
       project,
@@ -415,7 +415,7 @@ describe('managed output worker protocol', () => {
     'runs the spawned worker end to end via the hidden command',
     async () => {
       const project = await createProject('worker-spawned-');
-      const directory = await stat(project);
+      const directory = await stat(project, { bigint: true });
 
       const result = await new Promise<WorkerResult>((resolve, reject) => {
         const child = spawn(
@@ -462,7 +462,7 @@ describe('managed output worker protocol', () => {
 
     it('creates a file in the requested directory after the identity check', async () => {
       const project = await createProject('worker-serve-');
-      const directory = await stat(project);
+      const directory = await stat(project, { bigint: true });
 
       const answer = serveInProcess({
         id: 7,
@@ -478,13 +478,13 @@ describe('managed output worker protocol', () => {
 
     it('skips a directory whose identity changed', async () => {
       const project = await createProject('worker-serve-');
-      const directory = await stat(project);
+      const directory = await stat(project, { bigint: true });
 
       const answer = serveInProcess({
         id: 1,
         directory: project,
         op: 'mkdir',
-        args: ['hooks', String(directory.dev), String(Number(directory.ino) + 1)],
+        args: ['hooks', String(directory.dev), String(directory.ino + 1n)],
       });
 
       expect(answer).toEqual({ id: 1, status: 'skipped' });
@@ -503,7 +503,7 @@ describe('managed output worker protocol', () => {
 
     it('answers requests split across stream chunks', async () => {
       const project = await createProject('worker-serve-stream-');
-      const directory = await stat(project);
+      const directory = await stat(project, { bigint: true });
       const input = new PassThrough();
       const lines: string[] = [];
       const originalCwd = process.cwd();
@@ -529,7 +529,7 @@ describe('managed output worker protocol', () => {
 
     it.skipIf(!canStripTypes)('serves many requests from one spawned process', async () => {
       const project = await createProject('worker-serve-spawned-');
-      const directory = await stat(project);
+      const directory = await stat(project, { bigint: true });
       const requests = ['a.md', 'b.md', 'c.md'].map((name, id) => ({
         id,
         directory: project,

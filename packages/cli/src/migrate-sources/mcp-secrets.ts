@@ -1,8 +1,9 @@
 /** Names of secrets. A word such as `licenseKey` counts by its end, and `author` is no `auth`. */
 const SECRET_NAMES = [
   /token(?!iz)|secret|passw|passphrase|passcode|credential|cookie|session|signature|bearer/i,
-  /auth(?!or(?!iz))|dsn|webhook|mnemonic|keys?(?:$|[_.-])/i,
-  /(?:^|[_.-])(?:pat|pwd|pass|pw|jwt|sid|sig|otp|pin|salt|creds?)(?:$|[_.-])/i,
+  /auth(?!or(?!iz))|dsn|webhook|mnemonic|keys?\d*(?:$|[_.-])/i,
+  /(?:^|[_.-])(?:pat|pwd|pass|pw|jwt|sid|sig|otp|pin|salt|creds?)\d*(?:$|[_.-])/i,
+  /(?<!by|com|tres|sur)pass\d*$|(?:pwd|pw)\d*$/i,
 ];
 /** Names which say that there is no secret: a place, a number of tokens or a switch */
 const PLAIN_NAMES = [
@@ -38,10 +39,14 @@ const SECRET_FORMS = [
   // Credentials in a URL, also with a `/` in the password. `git@` is only a user name.
   /:\/\/(?!git@|(?:[\w.-]*:)?\0@|\0:\0?@)[^\s/]*@/,
   /:\/\/[^\s/:@]*:(?!\d+(?:[/?#\s]|$)|\0)\S*@/,
+  // `name:password@host`, as in the address of a database. A digest is no host.
+  /(?<![\w:/@.-])(?!npm:)[\w.-]+:[^\s/:@\0][^\s/@\0]*@(?!sha256:)[\w(]/i,
   // `curl -u name:password`. Two numbers are the user and group of a container.
   /(?<!\S)-[a-z]{0,20}u[ =]?(?!\S*:\/\/)(?![^\s:]*:\0)(?!\d+:\d+)[^\s:]+:\S/i,
   /(?<!\S)--(?:proxy-)?user[ =]?(?!\S*:\/\/)(?![^\s:]*:\0)(?!\d+:\d+)[^\s:]+:\S/i,
 ];
+/** The search below takes very long in a longer text */
+const MAX_LENGTH = 8 * 1024;
 /** Commands with a password in a short option or on their input */
 const PASSWORD_COMMANDS = /\b(?:sshpass|mysql\w*|mariadb\w*|mongo\w*|redis-cli|ldap\w+)\b/;
 const PASSWORD_OPTION = / -[paw](?! ?\0)/;
@@ -106,6 +111,7 @@ function hasSecretPair(text: string): boolean {
  * It does not say where the secret is, so the caller leaves out everything.
  */
 export function canHaveSecret(text: string): boolean {
+  if (text.length > MAX_LENGTH) return true;
   const plain = decoded(text);
   if (plain === undefined) return true;
   return [text, plain]

@@ -42,15 +42,25 @@ interface Scope {
 }
 
 /** An item of a list is one glob, also with a comma in the name of a folder. */
-function globsOf(value: unknown): string[] {
-  if (!Array.isArray(value)) return parseGlobs(value);
-  const items: unknown[] = value.filter((item) => !isEmptyItem(item));
-  return items.every((item) => typeof item === 'string') ? items.map((item) => item.trim()) : [];
+function globsOf(value: unknown): Scope {
+  if (typeof value === 'string') return { globs: parseGlobs(value), warnings: [] };
+  const items: unknown[] = Array.isArray(value) ? value : [value];
+  const filled = items.filter((item) => item !== undefined && !isEmptyItem(item));
+  const texts = filled.filter((item) => typeof item === 'string');
+  const globs = texts.map((item) => item.trim());
+  if (texts.length === filled.length) return { globs, warnings: [] };
+  const rest = globs.length > 0 ? `the rule keeps ${globs.join(', ')}` : 'it has no other glob';
+  return { globs, warnings: [`a value of "globs" is no text and was not used, ${rest}`] };
+}
+
+function scopeOf(fields: Fields): Scope {
+  const { globs, warnings } = globsOf(fields['globs']);
+  const scope = placeOf(fields, globs);
+  return { globs: scope.globs, warnings: [...warnings, ...scope.warnings] };
 }
 
 /** In rulesync only `AGENTS.md` knows the folder, so the globs of a rule go first. */
-function scopeOf(fields: Fields): Scope {
-  const all = globsOf(fields['globs']);
+function placeOf(fields: Fields, all: string[]): Scope {
   const globs = all.some((glob) => EVERY_FILE.has(glob)) ? [] : all;
   const folder = subproject(fields);
   const key = `agentsmd.subprojectPath "${folder}"`;
@@ -96,9 +106,7 @@ function warningsOf({ data, notes }: Frontmatter, isScoped: boolean, isLimited: 
   const others = Object.keys(fieldsOf(data['agentsmd'])).filter((key) => key !== 'subprojectPath');
   const dropped = Object.keys(data).filter(
     (key) =>
-      !READ_KEYS.has(key) &&
-      !(key === 'description' && (isScoped || data['root'] === true)) &&
-      !isEmptyItem(data[key] ?? null)
+      !READ_KEYS.has(key) && !(key === 'description' && isScoped) && !isEmptyItem(data[key] ?? null)
   );
   for (const key of [...dropped, ...others.map((name) => `agentsmd.${name}`)]) {
     warnings.push(`frontmatter key "${key}" was not imported`);
