@@ -95,6 +95,9 @@ function describeFailure(name: string, failure: FormatFailure): string {
     const message = first?.message.split('\n')[0] ?? 'Parse failed';
     return `${name}${where} ${message}`;
   }
+  if (failure.problem === 'lossy') {
+    return `${name}:${failure.line}:${failure.column} ${failure.message} File not written.`;
+  }
   if (failure.problem === 'unparseable') {
     return `${name} printer produced unparseable output, file left untouched`;
   }

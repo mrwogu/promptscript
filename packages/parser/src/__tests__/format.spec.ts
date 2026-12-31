@@ -58,4 +58,57 @@ describe('formatSource', () => {
 
     expect(formatSource('@identity { a: "${A}" }')).toEqual({ ok: false, problem: 'changed' });
   });
+
+  it.each([
+    ['@meta{id:"keep" id:"replace" syntax:"1.6.0"}', 'id', 1, 10],
+    ['@meta{id:"a" syntax:"1.6.0" x:{n:"one" n:"two"}}', 'n', 1, 34],
+    ['@meta{id:"a" syntax:"1.6.0"}\n@use ./b(o: {a:1 b:2 a:1})', 'a', 2, 22],
+    ['@meta{id:"a" syntax:"1.6.0"}\n@use ./b(o: {a: 1 = 2})', 'a', 2, 19],
+  ])('refuses a source of which a value would get lost: %s', (source, field, line, column) => {
+    const result = formatSource(source);
+
+    expect(result).toMatchObject({ ok: false, problem: 'lossy', line, column });
+    expect(result).toHaveProperty('message', expect.stringContaining(`"${field}"`));
+  });
+
+  it('keeps a field which stands twice in a value of a block', () => {
+    const result = formatSource('@context{n:{a:"one" a:"two"}}');
+
+    expect(result).toMatchObject({ ok: true });
+    expect(result).toHaveProperty('formatted', expect.stringMatching(/"one"[\s\S]*"two"/));
+  });
+
+  it('refuses a number which would be rounded', () => {
+    const result = formatSource(
+      '@meta{id:"a" syntax:"1.6.0"}\n@context {\n  n: 9007199254740993\n}'
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      problem: 'lossy',
+      message:
+        'The number 9007199254740993 at line 3, column 6 would be written as 9007199254740992.',
+      line: 3,
+      column: 6,
+    });
+  });
+
+  it('refuses output which lost a comment', () => {
+    printOverride.output = CLEAN;
+
+    expect(formatSource(`# why\n${MESSY}`)).toMatchObject({
+      ok: false,
+      problem: 'lossy',
+      message: 'The comment at line 1, column 1 would get lost.',
+    });
+  });
+
+  it.each([
+    "@meta{id:'a' syntax:\"1.6.0\"}\n@context{n:007 m:1.50 z:-0 s:'x\\d' t:true}",
+    '@meta{syntax:"1.6.0" params:{p?: string = "x", q?: enum("a","b") = "a", r?: number}}',
+    '@meta{syntax:"1.6.0"}\n@use ./b(x: 1) as c\n@use ./d()\n@identity{"""\n  ##   Title\n\n  Text\n"""}',
+    '@meta{syntax:"1.6.0"}\n@restrictions { - "a" }\n@restrictions { - "a" }\n@context{a: {} b: [] "c d": 1}',
+  ])('formats a source which only changes its spelling: %s', (source) => {
+    expect(formatSource(source)).toMatchObject({ ok: true });
+  });
 });

@@ -287,6 +287,19 @@ describe('fmtCommand', () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it('leaves a file of which a value would get lost and says where', () => {
+    const file = join(dir, 'a.prs');
+    const source = '@meta{id:"keep" id:"replace" syntax:"1.6.0"}';
+    writeFileSync(file, source);
+
+    fmtCommand({ paths: [file] });
+
+    expect(readFileSync(file, 'utf-8')).toBe(source);
+    expect(text()).toContain('a.prs:1:10 A value of the field "id" at line 1, column 10');
+    expect(text()).toContain('File not written.');
+    expect(process.exitCode).toBe(1);
+  });
+
   it('refuses to write output that parses to a different program', () => {
     const file = join(dir, 'a.prs');
     writeFileSync(file, MESSY);

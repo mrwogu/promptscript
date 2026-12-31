@@ -207,6 +207,12 @@ export type FormatResult = {
 } | {
     ok: false;
     problem: 'unparseable' | 'changed';
+} | {
+    ok: false;
+    problem: 'lossy';
+    message: string;
+    line: number;
+    column: number;
 };
 
 // @public
