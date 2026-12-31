@@ -4942,6 +4942,38 @@ function recordQuotedFlags(skill: Record<string, Value>, flags: readonly QuotedF
   skill[FILE_VALUES_KEY] = { ...known, [OTHER_FILES_KEY]: entry };
 }
 
+function skillParamNames(
+  skill: Record<string, Value>,
+  frontmatter: Record<string, unknown>
+): readonly string[] {
+  if (Array.isArray(skill['params'])) {
+    return (skill['params'] as unknown as ParamDefinition[]).map(({ name }) => name);
+  }
+  return isRecord(frontmatter['params']) ? Object.keys(frontmatter['params']) : [];
+}
+
+/** Fill placeholders in a raw flag value using the imported skill's params, args, and bindings. */
+function substitutedClosingFlag(raw: string, skill: Record<string, Value>): string {
+  if (!raw.includes('{{')) return raw;
+  const known = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
+  const rawParams = Array.isArray(skill['params']) ? skill['params'] : known?.['params'];
+  const params = Array.isArray(rawParams) ? (rawParams as unknown as ParamDefinition[]) : [];
+  const args = extractSkillArgs(skill);
+  const bound = new Map<string, Value>();
+  for (const param of params) {
+    const value = args[param.name] !== undefined ? args[param.name] : param.defaultValue;
+    if (value !== undefined) bound.set(param.name, value);
+  }
+  const fromBound = boundNamesReplacer(skill);
+  return raw.replaceAll(SKILL_VARIABLE_PATTERN, (match, name: string) => {
+    if (name.includes('.')) return match;
+    const value = bound.get(name);
+    if (value === undefined) return fromBound(match, name);
+    if (findNodeOfType(value, 'TemplateExpression')) return match;
+    return valueToText(value);
+  });
+}
+
 function quotedClosingFlags(
   skill: Record<string, Value>,
   parsed: ParsedSkillMd,
@@ -4952,14 +4984,10 @@ function quotedClosingFlags(
   const written = frontmatterValues(parsed.rawFrontmatter);
   return Object.entries(KEPT_FLAGS).flatMap(([key, value]) => {
     const raw = replaced[key];
-    if (
-      typeof raw !== 'string' ||
-      raw.trim().toLowerCase() !== String(value) ||
-      (written[key] ?? '') !== ''
-    ) {
-      return [];
-    }
-    return [{ key, raw, value, by }];
+    if (typeof raw !== 'string' || (written[key] ?? '') !== '') return [];
+    const filled = substitutedClosingFlag(raw, skill);
+    if (filled.trim().toLowerCase() !== String(value)) return [];
+    return [{ key, raw: filled, value, by }];
   });
 }
 
@@ -4974,8 +5002,13 @@ function reportQuotedFlags(
     recordQuotedFlags(skill, flags);
     return;
   }
+  const frontmatter = frontmatterValues(skill['__rawFrontmatter']);
+  const params = skillParamNames(skill, frontmatter);
   for (const { key, raw, value, by } of flags) {
-    if (isOtherValue(key, undefined, skill[skillKeyOf(key)])) continue;
+    const skillKey = skillKeyOf(key);
+    const hasPrsOverride =
+      !params.includes(skillKey) && isOtherValue(key, undefined, skill[skillKey]);
+    if (hasPrsOverride || (frontmatter[key] ?? '') !== '') continue;
     logger.warn(
       `Skill '${skillName}': ${key} in the imported skill is a string ` +
         `(${JSON.stringify(raw)}), not a boolean, so it was not kept. ` +
@@ -5036,6 +5069,7 @@ async function loadSkill(
     const fillOptions = fillOptionsOf(skillName, pass);
     const refilled = await refillImportedSkill(skill, fillOptions);
     reportLostNames(recordedLostNames(skill), refilled?.skill ?? skill, fillOptions, options);
+    reportQuotedFlags(recordedQuotedFlags(skill), refilled?.skill ?? skill, fillOptions, options);
     return refilled && withHeldPlaces(refilled, file?.place.path ?? '', pass);
   } catch (error: unknown) {
     throw skillLoadError(error, skillName, file?.place.path ?? recordedFile(skill)?.path ?? '');

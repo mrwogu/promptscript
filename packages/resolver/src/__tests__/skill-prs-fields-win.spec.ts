@@ -608,6 +608,106 @@ describe('fields of a .prs file for a skill with a SKILL.md', () => {
         expect(frontmatter['user-invocable']).toBe('true');
         expect(warnings).toEqual([]);
       });
+
+      it('should warn for a direct @use when a quoted flag comes from a default parameter', async () => {
+        await project.add(
+          '.promptscript/ext/x/SKILL.md',
+          skillFile(
+            'params:\n  open:\n    type: string\n    default: "false"\nuser-invocable: "{{open}}"'
+          )
+        );
+        const path = await project.add('.promptscript/skills/x/SKILL.md', skillFile('version: 1'));
+
+        const { frontmatter, warnings } = await resolve('@use ./ext/x/SKILL.md');
+
+        expect(frontmatter).not.toHaveProperty('user-invocable');
+        expect(warnings).toEqual([
+          'Skill \'x\': user-invocable in the imported skill is a string ("false"), not a boolean, ' +
+            `so it was not kept. Write user-invocable: false in ${path} to keep it.`,
+        ]);
+      });
+
+      it('should warn on the refill path when a child only replaces the body', async () => {
+        await project.add('lib/.promptscript/ext/x/SKILL.md', skillFile("user-invocable: 'false'"));
+        const libLocal = await project.add(
+          'lib/.promptscript/skills/x/SKILL.md',
+          skillFile('version: 1')
+        );
+        await project.add(
+          'lib/.promptscript/base.prs',
+          '@meta { id: "b" syntax: "1.7.0" }\n@use ./ext/x/SKILL.md\n'
+        );
+
+        const { frontmatter, warnings } = await resolve(
+          '@inherit ../lib/.promptscript/base\n@extend skills.x { content: "Own." }'
+        );
+
+        expect(frontmatter).not.toHaveProperty('user-invocable');
+        expect(warnings).toEqual([
+          'Skill \'x\': user-invocable in the imported skill is a string ("false"), not a boolean, ' +
+            `so it was not kept. Write user-invocable: false in ${libLocal} to keep it.`,
+        ]);
+      });
+
+      it('should suppress the refill warning when a child sets the flag in .prs', async () => {
+        await project.add('lib/.promptscript/ext/x/SKILL.md', skillFile("user-invocable: 'false'"));
+        await project.add('lib/.promptscript/skills/x/SKILL.md', skillFile('version: 1'));
+        await project.add(
+          'lib/.promptscript/base.prs',
+          '@meta { id: "b" syntax: "1.7.0" }\n@use ./ext/x/SKILL.md\n'
+        );
+
+        const { frontmatter, warnings } = await resolve(
+          '@inherit ../lib/.promptscript/base\n' +
+            '@extend skills.x { content: "Own." userInvocable: true }'
+        );
+
+        expect(frontmatter['user-invocable']).toBe(true);
+        expect(warnings).toEqual([]);
+      });
+
+      it.each<[string, boolean | string]>([
+        ['user-invocable: false', false],
+        ['user-invocable: true', true],
+        ["user-invocable: 'true'", 'true'],
+      ])(
+        'should suppress a deferred warning when a child SKILL.md sets %s',
+        async (line, expected) => {
+          await project.add(
+            'lib/.promptscript/ext/x/SKILL.md',
+            skillFile("user-invocable: 'false'")
+          );
+          await project.add('lib/.promptscript/skills/x/SKILL.md', skillFile('version: 1'));
+          await project.add(
+            'lib/.promptscript/base.prs',
+            '@meta { id: "b" syntax: "1.7.0" }\n@use ./ext/x/SKILL.md\n'
+          );
+          await project.add('.promptscript/skills/x/SKILL.md', skillFile(line));
+
+          const { frontmatter, warnings } = await resolve('@inherit ../lib/.promptscript/base');
+
+          expect(frontmatter['user-invocable']).toBe(expected);
+          expect(warnings).toEqual([]);
+        }
+      );
+
+      it('should still warn when the local skill has a parameter named userInvocable', async () => {
+        await project.add('.promptscript/ext/x/SKILL.md', skillFile("user-invocable: 'false'"));
+        const path = await project.add(
+          '.promptscript/skills/x/SKILL.md',
+          skillFile('params:\n  userInvocable:\n    type: string\n    default: "no"\nversion: 1')
+        );
+
+        const { frontmatter, warnings } = await resolve(
+          '@use ./ext/x/SKILL.md\n@extend skills.x { userInvocable: "yes" }'
+        );
+
+        expect(frontmatter).not.toHaveProperty('user-invocable');
+        expect(warnings).toEqual([
+          'Skill \'x\': user-invocable in the imported skill is a string ("false"), not a boolean, ' +
+            `so it was not kept. Write user-invocable: false in ${path} to keep it.`,
+        ]);
+      });
     });
 
     it('should use the last of several .prs files', async () => {

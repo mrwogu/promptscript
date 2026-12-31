@@ -201,7 +201,7 @@ There is one exception. When a file which you `@inherit` declares a skill with t
 
 Local skills take priority over registry skills with the same name, letting you override or customize registry-provided skills per project.
 
-When a local `SKILL.md` replaces an imported skill, `disable-model-invocation: true` and `user-invocable: false` of that skill stay. Write `disable-model-invocation: false` or `user-invocable: true` in your file to change this. A key without a value does not change it and gives a warning. A quoted value such as `'true'` or `'false'` is a string, not a boolean, so it does not stay and gives a warning. From a registry skill which is only the fallback for the name nothing stays, because it is not read next to your file.
+When a local `SKILL.md` replaces an imported skill, `disable-model-invocation: true` and `user-invocable: false` of that skill stay. Write `disable-model-invocation: false` or `user-invocable: true` in your file to change this. A key without a value does not change it and gives a warning. A quoted `disable-model-invocation: 'true'` or `user-invocable: 'false'` in the imported skill is a string, not a boolean, so it does not stay; it gives a warning when neither the replacement file nor a `.prs` override sets that flag. The other quoted values (`disable-model-invocation: 'false'` and `user-invocable: 'true'`) are dropped without a warning. From a registry skill which is only the fallback for the name nothing stays, because it is not read next to your file.
 
 A declared skill with no `SKILL.md` and no `content` in the declaration is reported as `PS049`. It is a warning, so `prs validate --strict` fails on it. Before, such a skill was written as an empty stub with only its description.
 
