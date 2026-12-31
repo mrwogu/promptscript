@@ -105,6 +105,7 @@ docs/api-reference/
 docs/superpowers/
 .claude/worktrees/
 apps/vscode/*.vsix
+apps/vscode/.vscode-test/
 notebook-lm-sources/
 
 # Astro docs site
