@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
@@ -370,6 +370,7 @@ describe('what the import of a rulesync project never makes wider', () => {
       ['lib/**', false],
       ['src/**', true],
       ['**', true],
+      ['*', false],
     ])('gives a rule to Claude Code with its own paths %s: %s', async (glob, isKept) => {
       await config(['claudecode', 'cursor']);
       const header = `globs: ["src/**"]\nclaudecode:\n  paths: ["${glob}"]`;
@@ -609,6 +610,136 @@ describe('what the import of a rulesync project never makes wider', () => {
     expectWarning('The hooks of stop were not taken', 'no list');
     const unread = warnings.find((text) => text.startsWith('These files were not read'));
     expect(unread).not.toMatch(/rules\/a\.md|bad\.md|mcp\.jsonc|hooks\.json/);
+  });
+
+  describe('shared limits', () => {
+    it.each(['globs: ["src/**"]', 'disallowed-tools: [Bash]', 'permission: { bash: deny }'])(
+      'leaves out a file with %s',
+      async (limit) => {
+        await config(['claudecode', 'cursor']);
+        const text = `---\nname: x\ndescription: X\n${limit}\n---\n\nText.\n`;
+        const files = ['skills/x/SKILL.md', 'commands/x.md', 'subagents/x.md'];
+        for (const file of files) await put(`.rulesync/${file}`, text);
+        await put('.rulesync/rules/a.md', 'Rule of a.\n');
+
+        await migrate();
+
+        for (const kind of ['skills/x', 'commands', 'agents']) {
+          expect(existsSync(`.promptscript/${kind}`)).toBe(false);
+        }
+        for (const file of files) {
+          expectWarning(
+            `${file} was left out: PromptScript has no place for`,
+            limit.split(':')[0]!
+          );
+        }
+      }
+    );
+
+    it('keeps the paths of a skill, and leaves out a command with them', async () => {
+      await config(['claudecode', 'cursor']);
+      const text = '---\nname: x\ndescription: X\npaths: ["src/**"]\n---\n\nText.\n';
+      await put('.rulesync/skills/x/SKILL.md', text);
+      await put('.rulesync/commands/x.md', text);
+      await put(
+        '.rulesync/skills/own/SKILL.md',
+        text.replace('name: x', 'name: own\nclaudecode:\n  paths: ["src/a/**"]')
+      );
+
+      await migrateAndCompile();
+
+      expect(await read('.claude/skills/x/SKILL.md')).toMatch(/paths:\s+- src\/\*\*/);
+      expect(await read('.agents/skills/x/SKILL.md')).toContain('src/**');
+      expect(existsSync('.claude/skills/own')).toBe(false);
+      expect(existsSync('.promptscript/commands/x.md')).toBe(false);
+      expectWarning('commands/x.md was left out', 'paths');
+    });
+  });
+
+  it.each([
+    ['geminicli', 'gemini'],
+    ['windsurf', 'windsurf'],
+    ['antigravity', 'antigravity'],
+    ['zoocode', 'roo'],
+    ['qodercn', 'qoder'],
+    ['traecn', 'trae'],
+  ])('knows the tool %s', async (tool, target) => {
+    await config([tool]);
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+
+    await migrate();
+
+    const { targets } = parseYaml(await read('promptscript.yaml')) as { targets: unknown[] };
+    expect(JSON.stringify(targets)).toContain(`"${target}"`);
+    expect(warnings.join('\n')).not.toContain('has no target');
+  });
+
+  it.each([false, true])('prints what a prompt does not have, with a config: %s', async (isOwn) => {
+    await config(['claudecode']);
+    if (isOwn) await put('promptscript.yaml', 'id: own\nsyntax: "1.6.0"\ntargets: [claude]\n');
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+    await put('.rulesync/rules/bad.md', '---\nx: [\n---\n\nText.\n');
+    await put('.rulesync/rules/mine.md', '---\nlocalRoot: true\n---\n\nMine.\n');
+    await put('CLAUDE.md', 'Old.\n');
+
+    await migrate({ static: false, llm: true });
+
+    expectWarning('rules/bad.md was left out');
+    expectWarning('Personal rules', 'rules/mine.md');
+    expectWarning('Not imported', 'CLAUDE.md');
+  });
+
+  it('gives a server not to the tool which has other settings for it', async () => {
+    await config(['claudecode', 'cursor']);
+    const db = { command: 'db' };
+    const own = { db: { ...db, disabledTools: ['drop_table'] }, same: { command: 'same' } };
+    await put(
+      '.rulesync/mcp.json',
+      JSON.stringify({
+        mcpServers: { db, same: { command: 'same' } },
+        claudecode: { mcpServers: own },
+        zed: { mcpServers: { db: { command: 'other' } } },
+      })
+    );
+
+    await migrateAndCompile();
+
+    expect(await read('.mcp.json')).not.toContain('"db"');
+    expect(await read('.mcp.json')).toContain('"same"');
+    expect(await read('.cursor/mcp.json')).toContain('"db"');
+    expectWarning('MCP server "db" is only for cursor');
+    expectWarning('section of claudecode', 'not taken: db');
+  });
+
+  it.each([
+    'rulesync.jsonc',
+    '.rulesync/mcp.json',
+    '.rulesync/hooks.json',
+    '.rulesync/permissions.json',
+  ])('stops when %s is a link, also to nowhere', async (file) => {
+    if (file !== 'rulesync.jsonc') await config(['claudecode']);
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+    await symlink('nowhere.json', file);
+
+    await migrateCommand({ static: true, targets: ['claude'] });
+
+    expect(process.exitCode).toBe(1);
+    expect(errors.join('\n')).toContain(`${file} is a symbolic link`);
+    expect(existsSync('.promptscript')).toBe(false);
+  });
+
+  it('names a part of a settings file which it does not know', async () => {
+    await config(['claudecode']);
+    await put('.rulesync/rules/a.md', 'Rule of a.\n');
+    await put('.rulesync/mcp.json', '{"$schema":"x","servers":{"x":{"command":"x"}}}');
+    await put('.rulesync/hooks.json', '{"version":1,"hooks":[],"zed":{},"event":{}}');
+    await put('.rulesync/permissions.json', '{"permission":{},"permissions":"allow"}');
+
+    await migrate();
+
+    expectWarning('.rulesync/mcp.json are not known', ': servers.');
+    expectWarning('.rulesync/hooks.json are not known', ': hooks, event.');
+    expectWarning('of the permissions are not known', ': permissions.');
   });
 
   it('names an old migrated file in a folder', async () => {

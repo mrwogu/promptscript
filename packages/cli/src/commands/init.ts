@@ -212,7 +212,7 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     }
 
     if (foreign && migrationMode === 'llm') printRulesOnly(foreign);
-    if (foreign && migrationMode === 'static') printForeignNotes(foreign);
+    if (foreign && ['static', 'llm'].includes(migrationMode)) printForeignNotes(foreign);
     const taken = migrationMode === 'static' ? foreign : undefined;
     // Off stays off, also when only the rules or nothing of the other tool is taken
     const offTargets = aiToolsDetection.foreign?.offTargets ?? [];

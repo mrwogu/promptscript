@@ -82,8 +82,8 @@ next run can ask for `--force` once although no text has changed.
 
 ## What Changes
 
-When `ruler.toml` or `.ruler/mcp.json` cannot be read, the command stops and writes nothing. With
-`--files` and `--llm` it does not read `.ruler/mcp.json`. Every change and everything that is left out
+When `ruler.toml` or `.ruler/mcp.json` cannot be read, or is a symbolic link, the command stops
+and writes nothing. With `--files` and `--llm` it does not read `.ruler/mcp.json`. Every change and everything that is left out
 is printed as a warning. These are the common ones:
 
 - **Secrets of MCP servers.** A literal secret which is a whole value of `env` or `headers`, also after
@@ -136,7 +136,7 @@ is printed as a warning. These are the common ones:
 - **Names which differ only in case.** Two skills such as `Review` and `review` are one folder on many
   disks. Only the first is copied, and a warning names the other. This is the same for subagents.
 - **Large files.** The command stops and names a rule or config file of Ruler which is over 1 MB.
-- **Symbolic links.** They are not followed, also not `.ruler`, `ruler.toml`, `.gitignore` or the
+- **Symbolic links.** They are not followed, also not `.ruler`, `.gitignore` or the
   `.skillignore` of a skill.
 - **Limits of a subagent.** Some targets have no place for `tools`, `disallowedTools`, `readonly` or
   the OpenCode permissions, and only GitHub Copilot keeps an empty `tools` list. The subagent would get

@@ -208,7 +208,8 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
         );
     const writes = await onCurrentFiles(planned, services);
     if (foreign && strategy === 'llm') printRulesOnly(foreign);
-    if (foreign && project) [foreign, project].forEach(printForeignNotes);
+    if (foreign) printForeignNotes(foreign);
+    if (project) printForeignNotes(project);
 
     if (!isGitRepo(services)) {
       ConsoleOutput.warn('Not a git repository. Changes are not version-controlled.');

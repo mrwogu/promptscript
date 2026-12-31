@@ -16,7 +16,7 @@ const LIMIT_KEYS = [
   'excludeAgent',
 ];
 const GLOB_KEYS = ['globs', 'paths', 'applyTo', 'fileMatchPattern'];
-const EVERY_FILE = new Set(['*', '**', '**/*']);
+const EVERY_FILE = new Set(['**', '**/*']);
 /** Fields which say when a tool loads a rule */
 const MODE_KEYS = ['trigger', 'type', 'inclusion', 'apply'];
 /** The rule is always there, or for the globs which are checked on their own */
@@ -75,6 +75,14 @@ function isOnDemand(section: Table, shared: readonly string[]): boolean {
   return MODE_KEYS.some((key) => isLimit(section[key]) && !PLAIN_MODES.has(String(section[key])));
 }
 
+/** Shared fields which narrow a file, and which PromptScript cannot write. */
+export function sharedLimits(fields: Table, carried: readonly string[] = []): string[] {
+  return [
+    ...GLOB_KEYS.filter((key) => globsOf(fields[key]).length > 0),
+    ...LIMIT_KEYS.filter((key) => isLimit(fields[key])),
+  ].filter((key) => !carried.includes(key));
+}
+
 /** The sections of a file for one target. Two tools of rulesync can be the same target. */
 function sectionsOf(fields: Table, target: string): Table[] {
   return Object.entries(fields)
@@ -99,8 +107,12 @@ export function targetsWithout(fields: Table, targets: readonly string[]): strin
  * The same, also with the targets whose section makes the file narrower. The section is not taken,
  * so these would get more than from rulesync.
  */
-export function targetsWithoutFile(fields: Table, targets: readonly string[]): string[] {
-  const shared = globsOf(fields['globs']);
+export function targetsWithoutFile(
+  fields: Table,
+  targets: readonly string[],
+  globKey = 'globs'
+): string[] {
+  const shared = globsOf(fields[globKey]);
   const isNarrow = (section: Table): boolean =>
     isSwitchedOff(section) ||
     isHidden(section) ||

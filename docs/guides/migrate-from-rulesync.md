@@ -113,7 +113,9 @@ version of your own entry file, it writes nothing and says why.
 
 A tool is also not in the list when its section makes the file narrower: with globs of its own, with
 a limit such as `disallowed-tools`, or with `disable-model-invocation: true`. PromptScript does not
-write the section, so this tool would get more than before.
+write the section, so this tool would get more than before. A skill, command or subagent with such a
+field at the top of its header is left out for all tools, and a warning names the field. Only the
+`paths` of a skill stay, because PromptScript copies them.
 
 ### Fields of Subagents and Skills
 
@@ -126,7 +128,7 @@ warning names each field which has no place. Look for these, and add them again 
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------- |
 | Rule         | All fields in the section of a tool, such as `claudecode.paths` or `cursor.alwaysApply`                                          |
 | Command      | `allowed-tools`, and all fields in a section, such as `claudecode.model`, `claudecode.argument-hint`, `claudecode.allowed-tools` |
-| Skill        | The same as for a command, and `paths`                                                                                           |
+| Skill        | The same as for a command                                                                                                        |
 | Subagent     | Other fields in a section, such as `permissionMode`, `skills`, `maxTurns` or `reasoningEffort`                                   |
 | `.curated/*` | All sections. rulesync does not use them there                                                                                   |
 
@@ -161,7 +163,7 @@ nor a file of a known tool.
 ## What Changes
 
 When a settings file of rulesync, such as `rulesync.jsonc` or `mcp.json`, cannot be read, the command
-stops and writes nothing. With `--files` and `--llm` it reads only `rulesync.jsonc`. Everything
+stops and writes nothing. The same when it is a symbolic link. With `--files` and `--llm` it reads only `rulesync.jsonc`. Everything
 that is left out is printed as a warning. These are the common ones:
 
 - **Comments in a header.** The headers of commands, subagents and skills are written new, so YAML
@@ -215,7 +217,8 @@ that is left out is printed as a warning. These are the common ones:
 - **MCP servers for a target without them.** PromptScript writes no MCP file for some targets, for
   example OpenCode. A warning names them.
 - **Sections for one tool**, such as `codexcli` in the MCP, hooks and permissions files. Only what
-  such a section turns off, and the permissions of `claudecode`, count.
+  such a section turns off, and the permissions of `claudecode`, count. A tool with other settings for a
+  shared MCP server does not get this server. Other parts of these files are named.
 - **Secrets of MCP servers.** A literal secret which is a whole value of `env` or `headers`, also after
   `Bearer`, is replaced by a new variable with the names of the server and the key, for example
   `${DOCS_API_KEY}`. The warning says which variable to set. A server which has, or can have, a literal
@@ -234,8 +237,7 @@ that is left out is printed as a warning. These are the common ones:
   `.envrc`, `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `credentials.json` and key files such as
   `id_rsa` or `*.pem`. A secret in another file is copied with it. Binary files and files over 1 MB are
   copied, but `prs compile` does not write them, and the warning names them.
-- **Symbolic links.** They are not followed, also not `.rulesync`, `rulesync.jsonc`,
-  `.gitignore` or the `.skillignore` of a skill.
+- **Symbolic links.** They are not followed, also not `.rulesync`, `.gitignore` or the `.skillignore` of a skill.
 - **Other files in `.rulesync/`.** Checks, models, workflows, ignore files and files with another ending
   are not read. One warning at the end names all of them.
 - **`sources` and `outputRoots`.** They were not taken. Skills which rulesync has installed from `sources` are copied as they are now.

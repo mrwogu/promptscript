@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { CliServices } from '../services.js';
 import { writesScopedRules } from '../utils/scoped-rules.js';
 import type { ParsedTarget } from '../utils/target-config.js';
@@ -20,6 +21,7 @@ import {
   type ForeignProject,
   type ForeignSource,
   type RulePlan,
+  refuseLinks,
   RULES_FOR_ALL,
   unreadNotes,
   usedVariables,
@@ -73,7 +75,7 @@ export async function readRulesyncProject(
   }
   const read = new Set<string>();
   const watching = watched(services, read);
-  const { json: config } = await readJson([CONFIG_FILE], services, notes);
+  const { json: config } = await readJson([CONFIG_FILE], services);
   const tools = readTools(config, notes);
   const named = tools.toolsFor(tools.targets);
   // The rules are for all targets, so they are read before it is known which ones there are
@@ -255,9 +257,10 @@ async function readHooks(
   services: CliServices,
   notes: string[]
 ): Promise<ForeignBlock[]> {
-  const source = await readJson(sourcesOf('hooks'), services, notes);
+  const source = await readJson(sourcesOf('hooks'), services);
+  noteUnknownKeys(source, 'hooks', notes);
   // Some tools have the switch in their settings, which rulesync writes with the permissions
-  const settings = await readJson(sourcesOf('permissions'), services, []);
+  const settings = await readJson(sourcesOf('permissions'), services);
   return readRulesyncHooks(source, tools, hookSwitches([source, settings]), notes);
 }
 
@@ -268,7 +271,7 @@ async function readPermissions(
 ): Promise<ToolPermissions | undefined> {
   // Also without Claude Code in the project, because then nothing enforces the rules
   if (!tools.isOnForAny('permissions')) return undefined;
-  const { json, path } = await readJson(sourcesOf('permissions'), services, notes);
+  const { json, path } = await readJson(sourcesOf('permissions'), services);
   if (path !== '' && tools.without('permissions').includes('claude')) {
     notes.push(
       `${path} was not taken: rulesync.jsonc has no permissions for claudecode, and PromptScript ` +
@@ -294,22 +297,27 @@ async function stepsAfter(hasHooks: boolean, services: CliServices): Promise<str
   return [...steps, ...(await ignoreSteps('rulesync', IGNORE_MARKER, services))];
 }
 
+/** Names what a file has at the top beside its main part and the sections of tools. */
+function noteUnknownKeys({ json, path }: JsonSource, main: string, notes: string[]): void {
+  const isSection = (key: string): boolean =>
+    isTable(json[key]) && (targetOf(key) !== undefined || main in tableOf(json[key]));
+  const lost = Object.keys(json).filter((key) =>
+    key === main ? !isTable(json[key]) : !['$schema', 'version'].includes(key) && !isSection(key)
+  );
+  if (lost.length > 0) {
+    notes.push(`These parts of ${path} are not known, so they were not taken: ${lost.join(', ')}.`);
+  }
+}
+
 /** The file with comments wins over the older one. */
 function sourcesOf(name: string): string[] {
   return [`${RULESYNC_DIR}/${name}.jsonc`, `${RULESYNC_DIR}/${name}.json`];
 }
 
-async function readJson(
-  paths: string[],
-  services: CliServices,
-  notes: string[]
-): Promise<JsonSource> {
+async function readJson(paths: string[], services: CliServices): Promise<JsonSource> {
+  await refuseLinks(paths, services);
   const path = paths.find((candidate) => services.fs.existsSync(candidate));
   if (path === undefined) return { path: '', text: '', json: {} };
-  if ((await services.fs.lstat?.(path))?.isSymbolicLink()) {
-    notes.push(`${path} is a symbolic link and was not followed, so its content is missing.`);
-    return { path, text: '', json: {} };
-  }
   const text = await readSource(path, services);
   try {
     return { path, text, json: tableOf(parseJsonc(text)) };
@@ -389,7 +397,9 @@ async function readServers(
   services: CliServices,
   notes: string[]
 ): Promise<Record<string, McpServer>> {
-  const { json, path } = await readJson(sourcesOf('mcp'), services, notes);
+  const source = await readJson(sourcesOf('mcp'), services);
+  noteUnknownKeys(source, 'mcpServers', notes);
+  const { json, path } = source;
   const sources = tableOf(json['mcpServers']);
   const context = { variables: usedVariables(sources, facts), notes };
   const servers: Record<string, McpServer> = {};
@@ -405,11 +415,12 @@ async function readServers(
     const server = toMcpServer(name, Object.fromEntries(fields), path, context);
     if (!server) continue;
     const offTools = toolsWithoutServer(name, json);
+    const changedBy = toolsWithOwnServer(name, json);
     const off = writers.filter(
       (target) =>
         tools.without('mcp').includes(target) ||
         !isListed(raw, target) ||
-        offTools.some((tool) => targetOf(tool) === target)
+        changedBy.some((tool) => targetOf(tool) === target)
     );
     // Tools can share one file, so a section counts also when its tool is no target
     const others = offTools.filter((tool) => !writers.includes(targetOf(tool) ?? tool));
@@ -418,8 +429,8 @@ async function readServers(
     if (others.length > 0 || list?.length === 0) {
       servers[name] = { ...server, enabled: false };
       notes.push(
-        `MCP server "${name}" is off (enabled: false), because rulesync does not write it for ` +
-          `${[...off, ...others].join(', ')}. Remove the switch to use it in every target.`
+        `MCP server "${name}" is off (enabled: false), because rulesync does not write it, or not ` +
+          `like this, for ${[...off, ...others].join(', ')}. Remove the switch to use it in every target.`
       );
       continue;
     }
@@ -433,7 +444,7 @@ async function readServers(
     if (names.length === 0) continue;
     notes.push(
       `The MCP servers in the section of ${tool} in ${path} were not taken: ${names.join(', ')}. ` +
-        'A shared one with the same name stays as it is.'
+        'A shared one with the same name is not given to this tool when it is different.'
     );
   }
   return servers;
@@ -451,6 +462,14 @@ function isOff(server: Table): boolean {
   const { enabled = true, disabled = false } = server;
   // Also with a value which nobody knows
   return enabled !== true || disabled !== false;
+}
+
+/** The tools with other settings for a shared server. They can be a limit, such as `disabledTools`. */
+function toolsWithOwnServer(name: string, json: Table): string[] {
+  const shared = tableOf(json['mcpServers'])[name];
+  return toolServers(json)
+    .filter(([, own]) => Object.hasOwn(own, name) && !isDeepStrictEqual(own[name], shared))
+    .map(([tool]) => tool);
 }
 
 /** Whether the `targets` of a server have the target. */

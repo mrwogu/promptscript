@@ -1314,10 +1314,14 @@ describe('migrate a rulesync project', () => {
     await put('.rulesync/rules/a.md', '# A\n\nRule of a.\n');
     await symlink('outside.jsonc', 'rulesync.jsonc');
 
+    const error = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => undefined);
     await migrateCommand({ static: true, targets: ['claude'] });
 
-    expectWarning('rulesync.jsonc is a symbolic link');
-    expect(await targets()).toEqual(['claude']);
+    expect(process.exitCode).toBe(1);
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining('rulesync.jsonc is a symbolic link')
+    );
+    expect(existsSync('.promptscript')).toBe(false);
 
     await rename('.rulesync', 'elsewhere');
     await symlink('elsewhere', '.rulesync');

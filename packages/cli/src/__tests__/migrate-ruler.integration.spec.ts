@@ -612,19 +612,56 @@ describe('migrate a Ruler project', () => {
     await put('.ruler/a.md', '# A\n\nRule of a.\n');
     await symlink('../outside.toml', '.ruler/ruler.toml');
 
+    const error = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => undefined);
     await migrateCommand({ static: true, targets: ['claude'] });
 
-    expectWarning('Symbolic links were not followed', '.ruler/ruler.toml');
-    expect(await program()).not.toContain('evil');
+    expect(process.exitCode).toBe(1);
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining('.ruler/ruler.toml is a symbolic link')
+    );
+    expect(existsSync('.promptscript')).toBe(false);
+    process.exitCode = undefined;
 
     await rename('.ruler', 'elsewhere');
     await symlink('elsewhere', '.ruler');
     await put('GEMINI.md', '<!-- Source: .ruler/a.md -->\n\nOwn text.\n');
     warnings = [];
-    await migrateCommand({ static: true, force: true });
+    await migrateCommand({ static: true, force: true, targets: ['claude'] });
     expectWarning('.ruler is a symbolic link and was not followed');
     // Without its sources nobody knows that a file is only an output
     expect(await program()).toContain('Own text.');
+  });
+
+  it('stops at a linked mcp.json and names an unknown part of it', async () => {
+    const error = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => undefined);
+    await put('.ruler/a.md', '# A\n\nRule of a.\n');
+    await put('mcp.json', '{"mcpServers":{"x":{"command":"x"}},"other":1}');
+    await symlink('../mcp.json', '.ruler/mcp.json');
+
+    await migrateCommand({ static: true, targets: ['claude'] });
+
+    expect(process.exitCode).toBe(1);
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining('.ruler/mcp.json is a symbolic link')
+    );
+    expect(existsSync('.promptscript')).toBe(false);
+
+    process.exitCode = undefined;
+    await rm('.ruler/mcp.json');
+    await rename('mcp.json', '.ruler/mcp.json');
+    await migrateCommand({ static: true, targets: ['claude'] });
+
+    expect(process.exitCode).toBeUndefined();
+    expectWarning('parts of .ruler/mcp.json are not known', 'other.');
+  });
+
+  it('prints what it leaves out also with a prompt', async () => {
+    await put('CLAUDE.md', '<!-- Source: .ruler/a.md -->\n\n# A\n\nRule of a.\n');
+    await put('.ruler/a.md', '# A\n\nRule of a.\n');
+
+    await migrateCommand({ llm: true, targets: ['claude'] });
+
+    expectWarning('Not imported, because Ruler writes it: CLAUDE.md.');
   });
 
   it('writes no copy through a link which leads out of the project', async () => {

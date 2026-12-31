@@ -171,6 +171,18 @@ export async function listFiles(dir: string, services: CliServices): Promise<Fil
   return found;
 }
 
+/** Stops at a settings file behind a link. It is not followed, and it can turn something off. */
+export async function refuseLinks(paths: readonly string[], services: CliServices): Promise<void> {
+  for (const path of paths) {
+    const stat = await services.fs.lstat?.(path).catch(() => undefined);
+    if (stat?.isSymbolicLink()) {
+      throw new Error(
+        `Nothing was written, because ${path} is a symbolic link. Put the file there.`
+      );
+    }
+  }
+}
+
 /** The services, which also note each file that is read. */
 export function watched(services: CliServices, read: Set<string>): CliServices {
   const readFile = ((path: string, ...rest: never[]) => {

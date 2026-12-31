@@ -10,6 +10,7 @@ import {
   ignoreSteps,
   isSafeName,
   isTable,
+  refuseLinks,
   RULES_FOR_ALL,
   linkedProject,
   listFiles,
@@ -182,6 +183,7 @@ async function readParts(
 }
 
 async function readConfig(files: string[], services: CliServices): Promise<Table> {
+  await refuseLinks([CONFIG_FILE], services);
   if (!files.includes(CONFIG_FILE)) return {};
   const text = await readSource(CONFIG_FILE, services);
   let place: string;
@@ -512,7 +514,8 @@ async function readMcpServers(
   notes: string[]
 ): Promise<Record<string, McpServer>> {
   const own = tableOf(config['mcp_servers']);
-  const legacy = files.includes(LEGACY_MCP_FILE) ? await readMcpJson(services) : {};
+  await refuseLinks([LEGACY_MCP_FILE], services);
+  const legacy = files.includes(LEGACY_MCP_FILE) ? await readMcpJson(services, notes) : {};
   const sources = { ...legacy, ...own };
   if (Object.keys(sources).length === 0) return {};
   const context = { variables: usedVariables(sources, facts), notes };
@@ -567,11 +570,18 @@ function serversTurnedOff(
   return off;
 }
 
-async function readMcpJson(services: CliServices): Promise<Table> {
+async function readMcpJson(services: CliServices, notes: string[]): Promise<Table> {
   const text = await readSource(LEGACY_MCP_FILE, services);
   try {
     const json = tableOf(parseJsonc(text));
-    return tableOf(json['mcpServers'] ?? json['servers']);
+    const main = json['mcpServers'] === undefined ? 'servers' : 'mcpServers';
+    const lost = Object.keys(json).filter((key) => key !== main && key !== '$schema');
+    if (lost.length > 0) {
+      notes.push(
+        `These parts of ${LEGACY_MCP_FILE} are not known, so they were not taken: ${lost.join(', ')}.`
+      );
+    }
+    return tableOf(json[main]);
   } catch {
     throw new Error(`Nothing was written, because ${LEGACY_MCP_FILE} is no valid JSON.`);
   }

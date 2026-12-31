@@ -9,6 +9,8 @@ const RENAMED = new Map(
     copilot: 'github',
     copilotcli: 'github',
     factorydroid: 'factory',
+    // Older versions of rulesync have this one
+    geminicli: 'gemini',
     'antigravity-ide': 'antigravity',
     'antigravity-cli': 'antigravity',
     augmentcode: 'augment',
@@ -25,16 +27,20 @@ const RENAMED = new Map(
     'kiro-ide': 'kiro',
     mimocode: 'mimo',
     opencodev1: 'opencode',
+    qodercn: 'qoder',
     qwencode: 'qwen-code',
+    traecn: 'trae',
     vibe: 'mistral-vibe',
     warpcli: 'warp',
+    // It goes on with the files of Roo Code
+    zoocode: 'roo',
   })
 );
 
 const SAME_NAME = new Set(
   (
-    'amp cline codebuddy continue crush cursor devin goose junie kilo kiro openclaw opencode ' +
-    'openhands pi qoder roo trae warp zed'
+    'amp antigravity cline codebuddy continue crush cursor devin goose junie kilo kiro openclaw opencode ' +
+    'openhands pi qoder roo trae warp windsurf zed'
   ).split(' ')
 );
 
@@ -56,8 +62,9 @@ const OUTPUTS: readonly [RegExp, readonly string[]][] = [
 /** Tools with another file for the root rule. All others have AGENTS.md. */
 const WITHOUT_AGENTS_MD = new Set(
   (
-    'claudecode claudecode-legacy geminicli copilot copilotcli cursor kiro kiro-cli kiro-ide trae ' +
-    'junie qwencode kimi-code deepagents gitlabduo codebuddy crush replit augmentcode augmentcode-legacy'
+    'claudecode claudecode-legacy geminicli copilot copilotcli cursor kiro kiro-cli kiro-ide trae traecn ' +
+    'junie qwencode kimi-code deepagents gitlabduo codebuddy crush replit augmentcode ' +
+    'augmentcode-legacy goose openhands windsurf'
   ).split(' ')
 );
 

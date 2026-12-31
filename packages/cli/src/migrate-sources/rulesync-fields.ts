@@ -2,7 +2,7 @@ import { withFrontmatter } from './frontmatter.js';
 import { readHeader } from './rulesync-header.js';
 import { targetsWithoutLimits } from './agent-limits.js';
 import { isTable, tableOf, type Table } from './foreign-project.js';
-import { isLimit, targetsWithout, targetsWithoutFile } from './rulesync-switches.js';
+import { isLimit, sharedLimits, targetsWithout, targetsWithoutFile } from './rulesync-switches.js';
 import { targetOf } from './rulesync-tools.js';
 
 /** Decides which targets get a file. */
@@ -124,6 +124,23 @@ function sharedFields(fields: Table, shapes: Shapes, file: string, notes: string
   return taken;
 }
 
+/** Whether a file has a limit for all tools which is lost. It is left out then. */
+function hasLostLimit(
+  fields: Table,
+  file: string,
+  notes: string[],
+  carried: readonly string[] = []
+): boolean {
+  const keys = sharedLimits(fields, carried);
+  if (keys.length > 0) {
+    notes.push(
+      `${file} was left out: PromptScript has no place for ${keys.join(', ')}, and without it the ` +
+        'file would allow more than before.'
+    );
+  }
+  return keys.length > 0;
+}
+
 /** Fields with the list of the only targets, if there is one. */
 function withList(fields: Table, list: readonly string[] | undefined): Table {
   return list ? { ...fields, 'only-for': list } : fields;
@@ -136,6 +153,7 @@ export function commandFields(
   file: string,
   notes: string[]
 ): Table | undefined {
+  if (hasLostLimit(fields, file, notes)) return undefined;
   // A command has no field which keeps the model from it
   const off = fields[MODEL_SWITCH] === true ? limits.targets : [];
   const list = limits.listFor(file, [...off, ...targetsWithoutFile(fields, limits.targets)]);
@@ -149,6 +167,7 @@ const SKILL_SHAPES: Shapes = {
   license: 'text',
   compatibility: 'text',
   metadata: 'texts',
+  paths: 'list',
   'disable-model-invocation': 'switch',
   'user-invocable': 'switch',
 };
@@ -163,9 +182,11 @@ export function skillFile(
   const header = readHeader(text, file, notes);
   if (!header) return undefined;
   const source = header.fields;
+  if (hasLostLimit(source, file, notes, ['paths'])) return undefined;
   // Codex reads this switch from a file which PromptScript does not write
   const ofCodex = source[MODEL_SWITCH] === true ? ['codex'] : [];
-  const list = limits.listFor(file, [...ofCodex, ...targetsWithoutFile(source, limits.targets)]);
+  const off = targetsWithoutFile(source, limits.targets, 'paths');
+  const list = limits.listFor(file, [...ofCodex, ...off]);
   if (list?.length === 0) return undefined;
   const fields = sharedFields(source, SKILL_SHAPES, file, notes);
   return withFrontmatter(withList(fields, list), header.body);
@@ -220,6 +241,7 @@ export function agentFields(
   { targets: writers, listFor }: FileLimits,
   notes: string[]
 ): Table | undefined {
+  if (hasLostLimit(source, file, notes)) return undefined;
   const targets: Record<string, Table> = {};
   const limited: string[] = [];
   const lost: string[] = [];

@@ -16,6 +16,7 @@ const SHARED_CHECKS: Readonly<Record<string, Check>> = {
   root: isSwitch,
   localRoot: isSwitch,
   globs: isGlobs,
+  paths: isGlobs,
   'disable-model-invocation': isSwitch,
   'user-invocable': isSwitch,
 };

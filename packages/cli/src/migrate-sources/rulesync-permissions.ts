@@ -115,7 +115,16 @@ function rulesForClaude(json: Table, notes: string[]): Table {
 
 /** What has no place: the sections of other tools, and other settings of Claude Code. */
 function noteSections(json: Table, notes: string[]): void {
-  const sections = Object.keys(json).filter((key) => key !== 'permission' && isTable(json[key]));
+  const names = Object.keys(json).filter(
+    (key) => !['permission', '$schema', 'version'].includes(key)
+  );
+  const sections = names.filter((key) => isTable(json[key]));
+  const unknown = names.filter((key) => !sections.includes(key));
+  if (unknown.length > 0) {
+    notes.push(
+      `These parts of the permissions are not known, so they were not taken: ${unknown.join(', ')}.`
+    );
+  }
   const others = sections.filter((name) => targetOf(name) !== 'claude');
   if (others.length > 0) {
     notes.push(`Permissions which only some tools have were not taken: ${others.join(', ')}.`);
