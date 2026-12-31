@@ -149,18 +149,18 @@ const LITERAL_ADVICE =
   'can have a literal secret. Read it from a variable there and run the command again, or write ' +
   'the server into @mcpServers yourself';
 
-/** `env` or `headers` with variables for literal secrets, or the name of the one which has none. */
+/** `env` or `headers` with variables for literal secrets, or undefined when one has no form. */
 function safeEntries(
   server: string,
   field: 'env' | 'headers',
   source: Table,
   { variables, notes }: ServerContext
-): Record<string, string> | string {
+): Record<string, string> | undefined {
   const result: Record<string, string> = {};
   for (const [key, raw] of Object.entries(source)) {
     const text = String(raw);
     const kind = entryValue(key, text);
-    if (kind === 'unsure') return key;
+    if (kind === 'unsure') return undefined;
     result[key] = text;
     if (kind === 'plain') continue;
     const variable = newVariable(server, key, variables);
@@ -207,8 +207,8 @@ export function toMcpServer(
   const entries = problem
     ? {}
     : safeEntries(name, field, tableOf(source[field]), { ...context, notes: own });
-  if (problem || typeof entries === 'string') {
-    const reason = problem ?? `${field} "${String(entries)}" in ${file} ${LITERAL_ADVICE}`;
+  if (problem || !entries) {
+    const reason = problem ?? `a value of its ${field} in ${file} ${LITERAL_ADVICE}`;
     notes.push(`MCP server "${name}" was left out: ${reason}.`);
     return undefined;
   }

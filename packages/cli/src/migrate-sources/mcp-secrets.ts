@@ -138,17 +138,13 @@ const SCHEME = /^(?:bearer|basic|token) +/i;
 
 export type EntryValue = 'plain' | 'secret' | 'unsure';
 
-/**
- * What a value of `env` or `headers` is. With the name of a secret nothing can take its place here.
- * Under another name a value in the form of a secret can be replaced, when no reference is in it.
- */
+/** What a value of `env` or `headers` is. Only a secret without a reference in it can be replaced. */
 export function entryValue(name: string, text: string): EntryValue {
   const value = text.trim().replace(SCHEME, '');
   const form = masked(value);
-  if (isSecretPair(name, form)) return 'unsure';
   // What stands after a scheme is a secret in every header
-  const isBehindScheme = value !== text.trim() && isSecretPair('token', form);
-  if (!isBehindScheme && !canHaveSecret(value)) return 'plain';
+  const field = value === text.trim() ? name : 'token';
+  if (!isSecretPair(field, form) && !canHaveSecret(value)) return 'plain';
   return form.includes(REF) ? 'unsure' : 'secret';
 }
 
