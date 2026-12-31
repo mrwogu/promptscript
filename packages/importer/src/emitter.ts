@@ -119,6 +119,7 @@ function guardsLines(sections: ScoredSection[], takenNames: readonly string[] = 
     const meta = section.metadata;
     const entryName = (meta?.['entryName'] as string) ?? section.heading;
     const applyTo = (meta?.['applyTo'] as string[]) ?? [];
+    const onlyFor = meta?.['onlyFor'] as string[] | undefined;
     const description = (meta?.['description'] as string) ?? `${entryName} rules`;
     const name = uniqueName(guardName(entryName), taken);
     if (meta?.['assumedApplyTo'] === true) {
@@ -128,6 +129,7 @@ function guardsLines(sections: ScoredSection[], takenNames: readonly string[] = 
       // Always quoted: a bare `true`, `use` or `meta` does not parse.
       `  ${quoteStringLiteral(name)}: {`,
       `    applyTo: [${applyTo.map(quoteStringLiteral).join(', ')}]`,
+      ...(onlyFor ? [`    onlyFor: [${onlyFor.map(quoteStringLiteral).join(', ')}]`] : []),
       `    description: ${quoteStringLiteral(description)}`,
       ...guardContentLines(section.content),
       '  }'
@@ -152,6 +154,9 @@ function metaLines(projectName: string, syntax: string): string[] {
  * title. Below it, the heading is part of the text.
  */
 const TITLE_SYNTAX = '1.5.0';
+
+/** From this version a list in `onlyFor` counts. */
+const TARGET_LIST_SYNTAX = '1.8.0';
 
 /** The blocks whose first text can give the section title. */
 const TITLED_BLOCKS = new Set(['identity', 'context', 'shortcuts', 'knowledge']);
@@ -299,10 +304,14 @@ export function emitModularFiles(
 
   // The validator takes the version of the whole program from the project file
   needsLongFence ||= hasLongFence(identityLines);
-  const raised = needsLongFence && isOlder(syntaxVersion, LONG_FENCE_SYNTAX);
+  const entries = blocks.get('guards')?.entries ?? [];
+  const hasTargetLists = entries.some(({ metadata }) => metadata?.['onlyFor'] !== undefined);
+  const fenceSyntax = needsLongFence ? LONG_FENCE_SYNTAX : '1.0.0';
+  const needed = hasTargetLists ? TARGET_LIST_SYNTAX : fenceSyntax;
+  const raised = isOlder(syntaxVersion, needed);
   const titled = raised && isOlder(syntaxVersion, TITLE_SYNTAX);
   const projectLines = [
-    ...metaLines(options.projectName, raised ? LONG_FENCE_SYNTAX : syntaxVersion),
+    ...metaLines(options.projectName, raised ? needed : syntaxVersion),
     '',
     ...useDirectives,
     ...(titled ? keepHeadings(identityLines) : identityLines),

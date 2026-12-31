@@ -13,6 +13,20 @@ function warningsOf(header: string): unknown {
 }
 
 describe('rulesync rules', () => {
+  it.each([
+    ['for every file', 'targets: [claudecode]', ['**/*']],
+    ['for some files', 'targets: [claudecode]\nglobs: ["src/**"]', ['src/**']],
+  ])('makes an entry of a rule with a list of targets, %s', (_name, header, applyTo) => {
+    const body = '# Style\n\nUse strict mode.\n\n## More\n\n- One\n';
+    const sections = rulesyncParser.parse(rule(header, body), FILE, ['claude']);
+
+    expect(sections).toHaveLength(1);
+    expect(sections[0]).toMatchObject({
+      metadata: { applyTo, onlyFor: ['claude'], warnings: [] },
+    });
+    expect(sections[0]!.content).toMatch(/# Style\n\nUse strict mode\.\n\n## More\n\n- One/);
+  });
+
   it('knows a rule by its folder, also one with the name of another format', () => {
     expect(detectFormat('/p/.rulesync/rules/CLAUDE.md')).toBe('rulesync');
     expect(detectFormat(String.raw`C:\p\.rulesync\rules\a.md`)).toBe('rulesync');

@@ -84,11 +84,11 @@ function isForEveryTool(targets: unknown): boolean {
   return !Array.isArray(targets) || targets.length === 0 || targets.includes('*');
 }
 
-function warningsOf({ data, notes }: Frontmatter, isScoped: boolean): string[] {
+function warningsOf({ data, notes }: Frontmatter, isScoped: boolean, isLimited: boolean): string[] {
   const warnings = notes.map((note) => `frontmatter: ${note}`);
   if (!data) return ['frontmatter is not valid YAML, so its keys were not imported'];
   const targets = data['targets'];
-  if (!isForEveryTool(targets)) {
+  if (!isLimited && !isForEveryTool(targets)) {
     warnings.push(
       `the rule was only for ${(targets as unknown[]).join(', ')}, now it is for every target`
     );
@@ -148,11 +148,18 @@ export const rulesyncParser: FormatParser = {
     return RULES_DIR.test(filename.replaceAll('\\', '/'));
   },
 
-  parse(content: string, filename = ''): MarkdownSection[] {
+  parse(content: string, filename = '', onlyFor?: readonly string[]): MarkdownSection[] {
     const frontmatter = readFrontmatter(withoutByteOrderMark(content));
-    const { globs: applyTo, warnings: scopeWarnings } = scopeOf(frontmatter.data ?? {});
-    const warnings = [...warningsOf(frontmatter, applyTo.length > 0), ...scopeWarnings];
-    if (applyTo.length > 0) return [guardSection(frontmatter, applyTo, filename, warnings)];
+    const { globs, warnings: scopeWarnings } = scopeOf(frontmatter.data ?? {});
+    // Only an entry can have a list of targets, so a rule for the whole project becomes one too
+    const applyTo = onlyFor && globs.length === 0 ? ['**/*'] : globs;
+    const isScoped = applyTo.length > 0;
+    const isLimited = onlyFor !== undefined;
+    const warnings = [...warningsOf(frontmatter, isScoped, isLimited), ...scopeWarnings];
+    if (isScoped) {
+      const section = guardSection(frontmatter, applyTo, filename, warnings);
+      return [{ ...section, metadata: { ...section.metadata, ...(onlyFor && { onlyFor }) } }];
+    }
     const sections = parseMarkdownSections(trimBlankLines(frontmatter.body));
     return sections.map((section, index) =>
       index === 0 ? { ...section, metadata: { warnings } } : section
