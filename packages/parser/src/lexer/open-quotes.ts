@@ -6,53 +6,164 @@ import {
   type IToken,
   type TokenType,
 } from 'chevrotain';
-import { lex } from './lexer.js';
+import { lex, PSLexer } from './lexer.js';
 import { longFenceLength, matchTextBlock, openerAt } from './text-block.js';
 import { allTokens, StringLiteral, TextBlock } from './tokens.js';
 
-/** A line at the left edge which starts a declaration, so no open quotes go on behind it. */
+/** A line at the left edge which starts a declaration. */
 const DECLARATION_LINE = /^@(?:(?:use|inherit)[ \t]+[@./\w]|\w[\w \t.-]*\{)/gm;
+const ONLY_CLOSERS = /^[\]})][\]}), \t]*$/;
 const STRING = new RegExp(StringLiteral.PATTERN as RegExp, 'y');
 const REST_OF_LINE = /[^\r\n]*/y;
-/** What can follow a closing quote. Behind an opening one the text starts. */
-const AFTER_CLOSER = /[\s,\])}:=?!#]/;
-/** What comes before an opening quote on its line: a field name, a dash, a bracket or a comma. */
-const BEFORE_STRING = /[\w"'][?!]?:[ \t]*$|^[ \t]*-[ \t]*$|[[,(][ \t]*$/;
-/** A line which has nothing but the start of a block or of a field. */
-const BEFORE_TEXT = /^[ \t]*(?:@\w[^{]*\{|["'\w-]+[?!]?:)[ \t]*$/;
-/** What stands below a closed text: a bracket, a declaration, a list item or a field. */
-const CODE = /^(?:$|[}\]),@"]|-[ \t]*["']|["'\w-]+[?!]?:)/;
-const ONLY_CLOSERS = /^[ \t]*[\]})][\]}), \t]*$/;
 
-/** Offset of the first declaration line from `offset` on, or of the end of the text. */
-function nextDeclaration(text: string, offset: number): number {
-  DECLARATION_LINE.lastIndex = offset;
-  return DECLARATION_LINE.exec(text)?.index ?? text.length;
+/** What can touch a closing quote. Behind an opening one the text starts. */
+const TOUCHES_CLOSER = /[\s,\])}:=?!#]/y;
+/** What comes before an opening quote on its line: a field name, a dash, a bracket or a comma. */
+const BEFORE_STRING = /(?:[\w"'][?!]?:|^\s*-|[[,(])$/;
+/** The name of a field, alone or with a value on the same line. */
+const FIELD_LINE = /^(?:"[^"]*"|'[^']*'|[\w-]+)[?!]?:(?:\s*["'\d[{]|$)/;
+
+const SPACE_AND_COMMENTS = /(?:\s+|#[^\n]*)*/y;
+/** The end of the source, a bracket, a separator, a declaration, a string or a list item. */
+const CODE = /$|[}\]),=@"']|-[ \t]*["']/y;
+const FIELD_KEY = /[\w-]+[?!]?[ \t]*:[ \t]*/y;
+/** Values behind a key. More words on the line are a sentence, unless they are the next key. */
+const FIELD_VALUES = [
+  /["'\d[{$\r\n#-]|$/y,
+  /[\w-]+[ \t]*(?:[(,=}\]#\r\n]|$)/y,
+  /[\w-]+[ \t]+[\w-]+[?!]?:/y,
+];
+/** A word or a dash alone on its line can be an entry which is being typed. */
+const TYPED_ENTRY = /(?:[\w-]+[?!]?|-)[ \t]*(?:[\r\n]|$)/y;
+
+/** The quotes of a text which can stand behind an open one: nothing follows them on the line. */
+const FENCE = /"{3,}[ \t]{0,9}$/gm;
+
+type Verdict = 'closed' | 'open' | 'undecided';
+
+/** What is known about the end of a string or a text, the payload of its token. */
+interface QuoteState {
+  /** The closing quotes when they are not in the source. */
+  readonly missing?: string;
+  /** Whether the end can also be another one. */
+  readonly isUndecided?: boolean;
 }
+
+const stateOf = ({ payload }: IToken): QuoteState => (payload ?? {}) as QuoteState;
+
+/** What the matchers know about the whole source, read once for each run of the lexer. */
+interface SourceFacts {
+  /** Offsets of the declaration lines which come behind a closed block, in order. */
+  readonly starts: readonly number[];
+  /** The kinds of quotes of which one is left over. */
+  readonly open: ReadonlySet<string>;
+}
+
+const factsCache = new WeakMap<object, SourceFacts>();
 
 function lineStart(text: string, offset: number): number {
   return text.lastIndexOf('\n', offset - 1) + 1;
 }
 
-/** True when the quotes at `at` which seem to close something open the next string or text. */
-function isOpener(text: string, at: number, length: number, before: RegExp): boolean {
-  const next = text[at + length];
-  if (next !== undefined && !AFTER_CLOSER.test(next)) return true;
-  return before.test(text.slice(lineStart(text, at), at));
+function matchesAt(pattern: RegExp, text: string, offset: number): boolean {
+  pattern.lastIndex = offset;
+  return pattern.test(text);
 }
 
-/** True when the last line with text above the one of `at` starts a block or a field. */
-function isBelowOpener(text: string, at: number): boolean {
-  const from = lineStart(text, at);
-  if (text.slice(from, at).trim() !== '') return false;
-  const above = text.slice(0, from).trimEnd();
-  return BEFORE_TEXT.test(above.slice(lineStart(above, above.length)));
+function endOfMatch(pattern: RegExp, text: string, offset: number): number {
+  pattern.lastIndex = offset;
+  return pattern.test(text) ? pattern.lastIndex : offset;
 }
 
-/** True when the first line below the quotes at `at` can only be a text. */
-function isAboveText(text: string, at: number, length: number): boolean {
-  const below = text.slice(at + length).trimStart();
-  return !CODE.test(below);
+/** True when the last line above `offset`, without blank ones and comments, closes a block. */
+function isBehindBlock(text: string, offset: number): boolean {
+  let end = offset;
+  while (end > 0) {
+    const from = lineStart(text, end - 1);
+    const line = text.slice(from, end).trim();
+    if (line !== '' && !line.startsWith('#')) return ONLY_CLOSERS.test(line);
+    end = from;
+  }
+  return false;
+}
+
+function factsOf(text: string, run: object): SourceFacts {
+  let facts = factsCache.get(run);
+  if (!facts) {
+    const starts = Array.from(text.matchAll(DECLARATION_LINE), ({ index }) => index);
+    const { errors } = PSLexer.tokenize(text);
+    const unread = errors.map(({ offset, length }) => text.slice(offset, offset + length)).join('');
+    const left = new Set<string>();
+    for (const [quote] of text.replace(/\\./g, '').matchAll(/"{3,}|["']/g)) {
+      const kind = quote.slice(0, 3);
+      if (!left.delete(kind)) left.add(kind);
+    }
+    facts = {
+      starts: starts.filter((start) => isBehindBlock(text, start)),
+      open: new Set([...left, ...['"', "'"].filter((quote) => unread.includes(quote))]),
+    };
+    factsCache.set(run, facts);
+  }
+  return facts;
+}
+
+/** The first declaration behind a closed block from `offset` on, or the end of the text. */
+function nextStart(text: string, { starts }: SourceFacts, offset: number): number {
+  let low = 0;
+  let high = starts.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (starts[middle]! < offset) low = middle + 1;
+    else high = middle;
+  }
+  return starts[low] ?? text.length;
+}
+
+/** True when a sentence stands at `offset`, the place behind a closing quote. */
+function isSentence(text: string, offset: number): boolean {
+  const at = endOfMatch(SPACE_AND_COMMENTS, text, offset);
+  if (matchesAt(CODE, text, at) || matchesAt(TYPED_ENTRY, text, at)) return false;
+  const value = endOfMatch(FIELD_KEY, text, at);
+  return value === at || !FIELD_VALUES.some((pattern) => matchesAt(pattern, text, value));
+}
+
+/** True when what stands above `closer` is code or a comment, or when there is nothing. */
+function isBelowCode(text: string, start: number, closer: number): boolean {
+  const end = start + text.slice(start, closer).trimEnd().length;
+  const line = text.slice(Math.max(start, lineStart(text, end)), end).trim();
+  const isBlock = line.startsWith('@') && line.endsWith('{');
+  return line === '' || line.startsWith('#') || isBlock || FIELD_LINE.test(line);
+}
+
+/** Quotes with a closer, which can also be the start of the next string or text. */
+interface Quoted {
+  readonly start: number;
+  readonly closer: number;
+  readonly end: number;
+  /** Whether quotes of this kind are left over in the source. */
+  readonly hasOpen: boolean;
+  /** Whether the place of the closer is one where such quotes start. */
+  readonly isOpener: boolean;
+}
+
+/**
+ * Decide whether the quotes at `closer` close what starts at `start`, or open the next string or
+ * text because the closing ones are missing.
+ *
+ * A mistake somewhere else must not open closed quotes, because then the words of a text are read
+ * as declarations. So quotes are only open when all signs say so. When the signs do not agree,
+ * the text stays whole.
+ */
+function judge(text: string, facts: SourceFacts, quoted: Quoted): Verdict {
+  const { start, closer, end, hasOpen, isOpener } = quoted;
+  const isTouched = end < text.length && !matchesAt(TOUCHES_CLOSER, text, end);
+  const sentence = isTouched || isSentence(text, end);
+  if (sentence && hasOpen) return isOpener ? 'open' : 'undecided';
+  const hasBlock = nextStart(text, facts, start) < closer;
+  // Two mistakes can hide each other, so quotes which are all closed are no proof
+  const isClear = !sentence && !hasOpen;
+  const isSuspect = isClear ? hasBlock && isOpener : hasBlock || isOpener;
+  return isSuspect || isTouched ? 'undecided' : 'closed';
 }
 
 /** The end of an open text before `limit`, without the lines which only close brackets. */
@@ -76,28 +187,48 @@ function openToken(
   text: string,
   start: number,
   end: number,
-  quotes: string
+  state: QuoteState
 ): CustomPatternMatcherReturn {
   const match: CustomPatternMatcherReturn = [text.slice(start, end)];
-  match.payload = quotes;
+  match.payload = state;
   return match;
 }
 
-const matchString: CustomPatternMatcherFunc = (text, offset) => {
+/** The match of quotes which are closed or can be. */
+function closedToken(image: string, verdict: Verdict): CustomPatternMatcherReturn {
+  const match: CustomPatternMatcherReturn = [image];
+  match.payload = { isUndecided: verdict === 'undecided' } satisfies QuoteState;
+  return match;
+}
+
+const matchString: CustomPatternMatcherFunc = (text, offset, _tokens, groups) => {
   const quote = text[offset]!;
   if (quote !== '"' && quote !== "'") return null;
   STRING.lastIndex = offset;
   const image = STRING.exec(text)?.[0];
   if (image !== undefined) {
-    const closer = offset + image.length - 1;
-    const isOpen =
-      image.includes('\n') &&
-      (isOpener(text, closer, 1, BEFORE_STRING) || nextDeclaration(text, offset) < closer);
-    if (!isOpen) return [image];
+    if (!image.includes('\n')) return [image];
+    const end = offset + image.length;
+    const closer = end - 1;
+    const facts = factsOf(text, groups);
+    const before = text.slice(lineStart(text, closer), closer).trimEnd();
+    // With one end of a text inside, the string starts in front of that text
+    const cutsText = image.split('"""').length % 2 === 0;
+    const isOnOwnLine = before === '' && nextStart(text, facts, offset) > closer;
+    const quoted = {
+      start: offset,
+      closer,
+      end,
+      hasOpen: cutsText || facts.open.has(quote),
+      isOpener: image.includes('"""') || isOnOwnLine || BEFORE_STRING.test(before),
+    };
+    // No string ends in front of a quote, so there the next string or text starts
+    const verdict = text[end] === quote ? 'open' : judge(text, facts, quoted);
+    if (verdict !== 'open') return closedToken(image, verdict);
   }
   REST_OF_LINE.lastIndex = offset;
   const line = REST_OF_LINE.exec(text)![0].trimEnd();
-  return openToken(text, offset, offset + line.length, quote);
+  return openToken(text, offset, offset + line.length, { missing: quote });
 };
 
 const matchText: CustomPatternMatcherFunc = (text, offset, tokens, groups) => {
@@ -105,21 +236,32 @@ const matchText: CustomPatternMatcherFunc = (text, offset, tokens, groups) => {
   const quotes = '"'.repeat(openerAt(text, offset) ?? 3);
   const start = offset + quotes.length;
   const image = matchTextBlock(text, offset, tokens, groups)?.[0];
-  let limit = text.length;
+  const facts = factsOf(text, groups);
   // A fence without its closing line is read as """, which is not what was meant
   if (image !== undefined && (longFenceLength(image) ?? 3) === quotes.length) {
-    const closer = offset + image.length - quotes.length;
     if (!image.includes('\n')) return [image];
-    if (isOpener(text, closer, quotes.length, BEFORE_TEXT)) limit = lineStart(text, closer);
-    else if (
-      nextDeclaration(text, start) > closer ||
-      !(isBelowOpener(text, closer) || isAboveText(text, closer, quotes.length))
-    ) {
-      return [image];
-    }
+    const end = offset + image.length;
+    const closer = end - quotes.length;
+    const isOpener = isBelowCode(text, start, closer);
+    const verdict = judge(text, facts, {
+      start,
+      closer,
+      end,
+      hasOpen: facts.open.has('"""'),
+      isOpener,
+    });
+    if (verdict !== 'open') return closedToken(image, verdict);
+    const limit = Math.min(lineStart(text, closer), nextStart(text, facts, start));
+    return openToken(text, offset, endOfText(text, start, limit), { missing: quotes });
   }
-  limit = Math.min(limit, nextDeclaration(text, start));
-  return openToken(text, offset, endOfText(text, start, limit), quotes);
+  const next = nextStart(text, facts, start);
+  FENCE.lastIndex = start;
+  const fence = FENCE.exec(text)?.index;
+  // Behind the quotes of another text the next declaration can be one of its words
+  const isFirst = fence !== undefined && fence < next;
+  const isUndecided = isFirst && !isBelowCode(text, start, fence);
+  const limit = isFirst ? lineStart(text, fence) : next;
+  return openToken(text, offset, endOfText(text, start, limit), { missing: quotes, isUndecided });
 };
 
 const OPEN_MATCHERS = new Map<TokenType, CustomPatternMatcherFunc>([
@@ -136,9 +278,18 @@ const OpenQuotesLexer = new Lexer(
   { positionTracking: 'full' }
 );
 
-/** True for a string or a text whose closing quotes are missing in the source. */
-export function isOpen(token: IToken): boolean {
-  return typeof token.payload === 'string';
+/** The closing quotes of a string or a text when they are missing in the source. */
+export function missingQuotes(token: IToken): string | undefined {
+  return stateOf(token).missing;
+}
+
+/**
+ * The tokens up to the first quotes for which it is not clear whether they are closed. Behind
+ * them the words of a text can look like declarations.
+ */
+export function certainTokens(tokens: IToken[]): IToken[] {
+  const last = tokens.findIndex((token) => stateOf(token).isUndecided);
+  return last < 0 ? tokens : tokens.slice(0, last + 1);
 }
 
 /**
@@ -151,7 +302,7 @@ export function lexOpenQuotes(source: string): ILexingResult {
     // The messages of the parser compare token types, which are copies in this lexer
     if (token.tokenType.name === TextBlock.name) token.tokenType = TextBlock;
     if (token.tokenType.name === StringLiteral.name) token.tokenType = StringLiteral;
-    if (isOpen(token)) token.image += token.payload;
+    token.image += missingQuotes(token) ?? '';
   }
   return result;
 }

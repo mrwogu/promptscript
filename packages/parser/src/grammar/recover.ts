@@ -1,5 +1,5 @@
 import { createTokenInstance, type CstNode, type ILexingResult, type IToken } from 'chevrotain';
-import { lexOpenQuotes } from '../lexer/open-quotes.js';
+import { certainTokens, lexOpenQuotes } from '../lexer/open-quotes.js';
 import {
   At,
   BooleanType,
@@ -8,6 +8,7 @@ import {
   Dash,
   Equals,
   Extend,
+  False,
   Identifier,
   Inherit,
   LBrace,
@@ -15,6 +16,8 @@ import {
   LParen,
   Meta,
   Bang,
+  Null,
+  NumberLiteral,
   NumberType,
   PathReference,
   Question,
@@ -25,6 +28,8 @@ import {
   SshPath,
   StringLiteral,
   StringType,
+  TextBlock,
+  True,
   UrlPath,
   Use,
 } from '../lexer/tokens.js';
@@ -43,6 +48,17 @@ const CLOSERS = new Map<TokenType, TokenType>([
 const OPENERS = new Set<TokenType>(CLOSERS.values());
 /** Tokens which cannot start a value, so before one of them the value is missing. */
 const AFTER_VALUE = new Set<TokenType>([...CLOSERS.keys(), Comma, At]);
+/** Tokens which end a value, so a name or a string behind one of them is the next key. */
+const VALUE_ENDS = new Set<TokenType>([
+  StringLiteral,
+  NumberLiteral,
+  TextBlock,
+  True,
+  False,
+  Null,
+  RBrace,
+  RBracket,
+]);
 /** Tokens behind which a line goes on in the next one. */
 const GOES_ON = new Set<TokenType>([Colon, Equals, Dash, Question, Bang, At]);
 
@@ -62,21 +78,29 @@ function trackBrackets(open: TokenType[], token: IToken): void {
   if (at >= 0) open.length = at;
 }
 
-/** True when a "}" closes the open block before the next block starts. */
-function isClosedBehind(tokens: readonly IToken[], at: number): boolean {
-  let depth = 1;
-  for (let i = at; i < tokens.length; i++) {
-    const { tokenType, startColumn } = tokens[i]!;
-    const startsBlock = tokenType === At && typeOf(tokens[i + 1]) !== Use;
-    if (startsBlock && startColumn === 1) return false;
-    if (tokenType === LBrace) depth++;
-    if (tokenType === RBrace && --depth === 0) return true;
+/** For each place, whether a "}" behind it closes an open block before the next block starts. */
+function findClosedBlocks(tokens: readonly IToken[]): boolean[] {
+  const isClosed: boolean[] = [];
+  // The lowest number of open braces from the place on, counted from the one which is open there
+  let lowest = 0;
+  for (let at = tokens.length - 1; at >= 0; at--) {
+    const { tokenType, startColumn } = tokens[at]!;
+    const startsBlock = tokenType === At && typeOf(tokens[at + 1]) !== Use;
+    if (startsBlock && startColumn === 1) lowest = 0;
+    if (tokenType === LBrace) lowest = Math.min(0, lowest + 1);
+    if (tokenType === RBrace) lowest -= 1;
+    isClosed[at] = lowest < 0;
   }
-  return false;
+  return isClosed;
 }
 
 /** True for the "@" of a declaration which cannot stand inside of a block. */
-function endsOpenBlock(tokens: readonly IToken[], at: number, declaration: IToken[]): boolean {
+function endsOpenBlock(
+  tokens: readonly IToken[],
+  at: number,
+  declaration: IToken[],
+  isClosed: readonly boolean[]
+): boolean {
   const [name, next] = [tokens[at + 1], tokens[at + 2]];
   if (!isBefore(tokens[at - 1], tokens[at]!.startLine!)) return false;
   switch (typeOf(name)) {
@@ -87,10 +111,7 @@ function endsOpenBlock(tokens: readonly IToken[], at: number, declaration: IToke
       return typeOf(next) === LBrace;
     case Use:
       // Every block but @meta can hold an import
-      return (
-        typeOf(declaration[1]) === Meta ||
-        (tokens[at]!.startColumn === 1 && !isClosedBehind(tokens, at))
-      );
+      return typeOf(declaration[1]) === Meta || (tokens[at]!.startColumn === 1 && !isClosed[at]);
     case Identifier:
       return typeOf(next) === LBrace || name!.image === 'override';
     default:
@@ -108,6 +129,7 @@ function isPartOfHeader(tokens: readonly IToken[], at: number): boolean {
 /** The tokens of each declaration. What stands between two of them is left out. */
 function splitDeclarations(tokens: readonly IToken[]): IToken[][] {
   const declarations: IToken[][] = [];
+  const isClosed = findClosedBlocks(tokens);
   const open: TokenType[] = [];
   let current: IToken[] | undefined;
   tokens.forEach((token, at) => {
@@ -115,7 +137,7 @@ function splitDeclarations(tokens: readonly IToken[]): IToken[][] {
       token.tokenType === At &&
       (open.length === 0
         ? !(current && isPartOfHeader(tokens, at))
-        : endsOpenBlock(tokens, at, current!));
+        : endsOpenBlock(tokens, at, current!, isClosed));
     if (starts) {
       current = [];
       declarations.push(current);
@@ -168,9 +190,10 @@ function skipUnfinished(tokens: readonly IToken[], at: number): number {
   return isKey(token) ? skipField(tokens, at) : at;
 }
 
-/** True when an entry of a block or a map starts at `at`. */
+/** True when an entry of a block or a map starts at `at`, or what is no more part of a value. */
 function startsEntry(tokens: readonly IToken[], at: number): boolean {
   const before = tokens[at - 1]!;
+  if (VALUE_ENDS.has(before.tokenType) && isKey(tokens[at]!)) return true;
   if (before.tokenType === LBrace || before.tokenType === Comma) return true;
   return isBefore(before, tokens[at]!.startLine!) && !GOES_ON.has(before.tokenType);
 }
@@ -267,8 +290,9 @@ function prune(node: CstNode): boolean {
     if (kept.length > 0) children[key] = kept;
     else delete children[key];
   }
-  if (name === 'field' && Object.keys(children).every((key) => key === 'value')) return false;
-  if (name === 'rangeType' && children['NumberLiteral']?.length !== 2) return false;
+  const isNameless = name === 'field' && Object.keys(children).every((key) => key === 'value');
+  const isHalfRange = name === 'rangeType' && children['NumberLiteral']?.length !== 2;
+  if (isNameless || isHalfRange) return false;
   if (CHOICES.has(name) && Object.keys(children).length === 0) return false;
   return (REQUIRED[name] ?? []).every((key) => children[key]);
 }
@@ -293,6 +317,8 @@ function addBody({ name, children }: CstNode): void {
 function parseDeclaration(tokens: IToken[], source: string): CstNode {
   const [at, name, next] = tokens;
   if (typeOf(name) === Identifier && name!.image !== 'override' && typeOf(next) !== LBrace) {
+    // Behind a "}" too much the titles of a block stand outside of it
+    if (name!.image === 'header') return emptyNode('program');
     // Without its "{" the parser does not see a block
     const block = { name: 'block', children: { At: [at!], Identifier: [name!] } };
     return { name: 'program', children: { block: [block] } };
@@ -326,7 +352,7 @@ export interface RecoveredSource {
 export function recoverSource(source: string): RecoveredSource {
   const lexResult = lexOpenQuotes(source);
   const cst = emptyNode('program');
-  for (const tokens of splitDeclarations(lexResult.tokens)) {
+  for (const tokens of splitDeclarations(certainTokens(lexResult.tokens))) {
     const { children } = parseDeclaration(tokens, source);
     for (const [key, elements] of Object.entries(children)) {
       for (const element of elements) {

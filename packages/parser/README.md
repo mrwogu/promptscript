@@ -122,8 +122,9 @@ exact top-level and block-body source order.
 ## Editor support
 
 `parseForEditor(source, { filename? })` returns all an editor needs from one
-parse. It never throws and reads no files. Import it from
-`@promptscript/parser/editor` where `node:fs` does not exist.
+parse. It never throws and reads no files. `@promptscript/parser/editor` has the
+same function without the file helpers of the parser. A bundle for the browser
+still needs a stub for `node:fs`, because `@promptscript/core` imports it.
 
 ```typescript
 import { parseForEditor } from '@promptscript/parser';
@@ -148,6 +149,8 @@ errors[0]!.message; // Expected ":" but found "}".
 | `errors`   | Message, code and range, at most one for each line, empty for a good source    |
 | `ranges`   | Ranges of a node by its `loc.offset`                                           |
 
+The type of a token is one of `EDITOR_TOKEN_TYPES`.
+
 A node has the range `full` and, where they exist, `name`, `path`, `alias`,
 `value`, `defaultValue` and `body`.
 
@@ -164,6 +167,9 @@ In a broken source:
 - `@use ./` is there with the typed part in `path.raw`, `@re` is an empty block.
 - An open string ends with its line. An open text ends before the next line which
   starts a declaration.
+- A closed text stays whole. When it is not clear which quotes are open, the
+  declarations behind them are left out, so the words of a text do not become
+  imports or blocks.
 
 ## Printing
 

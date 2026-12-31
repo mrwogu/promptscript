@@ -774,7 +774,7 @@ class PromptScriptVisitor extends BaseVisitor {
    */
   overrideBlock(ctx: OverrideBlockCstCtx): CanonicalOverrideBlock {
     const targetPath = this.visit(ctx.dotPath[0]!) as string;
-    const replacement = this.visit(ctx.overrideBody[0]!) as OverrideReplacement;
+    let replacement = this.visit(ctx.overrideBody[0]!) as OverrideReplacement;
     const directiveLoc = this.loc(ctx.At[0]!);
     this.syntaxFeatures.push({
       feature: SYNTAX_FEATURES.EXPLICIT_OVERRIDE,
@@ -785,6 +785,9 @@ class PromptScriptVisitor extends BaseVisitor {
         message: '@override requires a non-empty replacement body.',
         loc: directiveLoc,
       });
+      // An empty body has no entry to take a place from
+      const body = createBlockBody([], directiveLoc);
+      replacement = { type: 'BlockReplacement', body, loc: directiveLoc };
     }
     this.rejectPositionPath(targetPath, replacedNames(replacement), directiveLoc);
     return createCanonicalOverrideBlock(targetPath, replacement, directiveLoc);

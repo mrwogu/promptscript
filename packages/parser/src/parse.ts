@@ -139,6 +139,17 @@ export function readSource(
   return { result: withQuoteHint(result, source, options.filename), tripleQuotesOnly };
 }
 
+const readNow = <T>(read: () => T): T => read();
+
+/** Nothing for a source which is nested deeper than the stack allows. */
+function readOrNull<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Parse with long fences. A source that is also valid with only `"""` blocks was
  * written before long fences and keeps that meaning, unless it declares a syntax
@@ -150,14 +161,15 @@ function pickReading(
 ): { result: Reading; tripleQuotesOnly: boolean } {
   const result = parseSource(source, options, PSLexer);
   const failed = result.errors.length > 0;
+  const read = options.tolerant || options.recovery ? readOrNull : readNow;
   // The declared version is taken from the long fence reading, the one it would select.
   if (
     MAY_HOLD_FENCE.test(source) &&
-    !declaresLongFences(failed ? parseMetaOnly(source) : result.ast)
+    !declaresLongFences(failed ? read(() => parseMetaOnly(source)) : result.ast)
   ) {
     const strict = { ...options, tolerant: false, recovery: false };
-    const older = parseSource(source, strict, TripleQuoteLexer);
-    if (older.errors.length === 0) return { result: older, tripleQuotesOnly: true };
+    const older = read(() => parseSource(source, strict, TripleQuoteLexer));
+    if (older?.errors.length === 0) return { result: older, tripleQuotesOnly: true };
   }
   return {
     result: withQuoteHint(result, source, options.filename),

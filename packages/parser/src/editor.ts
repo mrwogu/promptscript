@@ -1,7 +1,7 @@
 import type { ILexingResult, IToken } from 'chevrotain';
 import { ParseError, type CanonicalProgram } from '@promptscript/core';
 import type { Comment } from './comments.js';
-import { isOpen } from './lexer/open-quotes.js';
+import { certainTokens, missingQuotes } from './lexer/open-quotes.js';
 import { TextBlock } from './lexer/tokens.js';
 import { parseTokensTolerant, readSource, toLexError } from './parse.js';
 import { collectRanges, type NodeRanges, type OffsetRange } from './ranges.js';
@@ -9,10 +9,61 @@ import { collectRanges, type NodeRanges, type OffsetRange } from './ranges.js';
 export type { Comment } from './comments.js';
 export type { NodeRanges, OffsetRange } from './ranges.js';
 
+/** The types of the tokens which the editor gets. A spec compares them with the lexer. */
+export const EDITOR_TOKEN_TYPES = [
+  // Values
+  'TextBlock',
+  'StringLiteral',
+  'NumberLiteral',
+  'EnvVar',
+  'True',
+  'False',
+  'Null',
+  // Names and types
+  'Identifier',
+  'Range',
+  'Enum',
+  'StringType',
+  'NumberType',
+  'BooleanType',
+  // Paths
+  'PathReference',
+  'RelativePath',
+  'UrlPath',
+  'SshPath',
+  // Keywords
+  'Meta',
+  'Inherit',
+  'Use',
+  'As',
+  'Into',
+  'Extend',
+  // Signs
+  'At',
+  'LBrace',
+  'RBrace',
+  'LBracket',
+  'RBracket',
+  'LParen',
+  'RParen',
+  'TemplateOpen',
+  'TemplateClose',
+  'Colon',
+  'Comma',
+  'Equals',
+  'Question',
+  'Bang',
+  'Dot',
+  'DotDot',
+  'Dash',
+] as const;
+
+/** Type of a token, such as `Identifier`, `StringLiteral` or `TextBlock`. */
+export type EditorTokenType = (typeof EDITOR_TOKEN_TYPES)[number];
+
 /** A token of the source. White space and comments are no tokens. */
 export interface EditorToken extends OffsetRange {
-  /** Name of the token type, such as `Identifier`, `StringLiteral` or `TextBlock`. */
-  readonly type: string;
+  readonly type: EditorTokenType;
   /** Set for a string or a text without its closing quotes. */
   readonly isOpen?: true;
 }
@@ -42,19 +93,28 @@ export interface EditorParseResult {
 
 const UNKNOWN_FILE = '<unknown>';
 
-const openQuotesOf = (token: IToken): string => String(token.payload);
-
 /** The errors of a broken source, read so that open quotes do not break what is behind them. */
 function recoveredErrors(source: string, lexResult: ILexingResult, file: string): ParseError[] {
-  const open = lexResult.tokens.filter(isOpen).map((token) => {
+  const { tokens } = lexResult;
+  const open = tokens.flatMap((token) => {
+    const quotes = missingQuotes(token);
+    if (quotes === undefined) return [];
     const message =
       token.tokenType === TextBlock
-        ? `Missing closing ${openQuotesOf(token)} for the text block which starts here.`
+        ? `Missing closing ${quotes} for the text block which starts here.`
         : 'This string is not closed.';
     return new ParseError(message, { file, line: token.startLine!, column: token.startColumn! });
   });
   const unread = lexResult.errors.map((error) => toLexError(error, source, file));
-  return [...open, ...unread, ...parseTokensTolerant(lexResult.tokens, source, file).errors];
+  const errors = [...open, ...unread, ...parseTokensTolerant(tokens, source, file).errors];
+
+  const certain = certainTokens(tokens);
+  if (certain.length === tokens.length) return errors;
+  // Behind the last certain quotes a word of a text can look like an error, so one is enough
+  const lastLine = certain.at(-1)!.endLine!;
+  const known = errors.filter(({ location }) => location!.line <= lastLine);
+  if (known.length > 0) return known;
+  return errors.sort((left, right) => left.location!.line - right.location!.line).slice(0, 1);
 }
 
 /** Turns errors into ranges, one for each line, because one mistake can make several errors. */
@@ -74,7 +134,7 @@ function toEditorErrors(
     const start = Math.max(0, Math.min(offset, source.length - 1));
     const token = tokenAt.get(start);
     if (!token) return { start, end: Math.min(start + 1, source.length) };
-    const quotes = token.tokenType === TextBlock && isOpen(token) ? openQuotesOf(token) : undefined;
+    const quotes = token.tokenType === TextBlock && missingQuotes(token);
     if (quotes) return { start, end: start + quotes.length };
     const [line = ''] = source.slice(start, token.endOffset! + 1).split(/[\r\n]/, 1);
     return { start, end: start + line.length };
@@ -90,6 +150,18 @@ function toEditorErrors(
   return [...byLine.values()]
     .sort((left, right) => left.offset - right.offset)
     .map(({ message, code, offset }) => ({ message, code, range: rangeAt(offset) }));
+}
+
+/** A text whose first heading is read as the title of its block starts below that heading. */
+function addTitledTexts(ast: CanonicalProgram, ranges: Map<number, NodeRanges>): void {
+  for (const { body } of [...ast.blocks, ...ast.extends]) {
+    body.entries.forEach((entry, index) => {
+      const title = body.entries[index - 1];
+      if (entry.type !== 'TextEntry' || title?.type !== 'PresentationEntry') return;
+      const text = title.source === 'legacy' && ranges.get(title.loc.offset!);
+      if (text) ranges.set(entry.loc.offset!, text);
+    });
+  }
 }
 
 /**
@@ -115,16 +187,18 @@ export function parseForEditor(
   const { lexResult, cst, isRecovered } = syntax!;
   const { tokens } = lexResult;
   const recovered = isRecovered ? recoveredErrors(source, lexResult, filename) : [];
+  const ranges = collectRanges(cst);
+  addTitledTexts(ast!, ranges);
   return {
     ast: ast!,
     tokens: tokens.map((token) => ({
-      type: token.tokenType.name,
+      type: token.tokenType.name as EditorTokenType,
       start: token.startOffset,
       end: token.endOffset! + 1,
-      ...(isOpen(token) && { isOpen: true as const }),
+      ...(missingQuotes(token) !== undefined && { isOpen: true as const }),
     })),
     comments,
     errors: toEditorErrors(source, recovered.length > 0 ? recovered : errors, tokens),
-    ranges: collectRanges(cst),
+    ranges,
   };
 }

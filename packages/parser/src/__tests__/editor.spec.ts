@@ -1,7 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseForEditor, type EditorParseResult, type NodeRanges } from '../editor.js';
+import {
+  EDITOR_TOKEN_TYPES,
+  parseForEditor,
+  type EditorParseResult,
+  type NodeRanges,
+} from '../editor.js';
+import { allTokens } from '../lexer/tokens.js';
 import { parse, parseCanonical } from '../parse.js';
 
 const FIXTURES = join(__dirname, '__fixtures__');
@@ -189,21 +195,50 @@ describe('parseForEditor', () => {
     expect(comments).toMatchObject([{ kind: 'comment', text: '# note', loc: { offset: 0 } }]);
   });
 
-  it('marks an open string and an open text, and nothing behind them', () => {
-    const source =
-      '@identity {\n  a: "b\n}\n@context {\n  """\n  Text\n  more\n}\n@standards {\n  c: ["x"]\n}\n';
-
+  it.each([
+    ['string', '@identity {\n  a: "b\n}\n@standards {\n  c: ["x"]\n}\n', '"b', '"b'],
+    [
+      'text',
+      '@context {\n  """\n  Text\n  more\n}\n@standards {\n  c: ["x"]\n}\n',
+      '"""\n  Text\n  more',
+      '"""',
+    ],
+  ])('marks an open %s, and nothing behind it', (_, source, image, mark) => {
     const { tokens } = parseForEditor(source);
 
-    expect(marked(source)).toEqual([
-      ['"b', 'This string is not closed.'],
-      ['"""', 'Missing closing """ for the text block which starts here.'],
-    ]);
+    expect(marked(source)).toEqual([[mark, expect.stringMatching(/not closed|Missing closing/)]]);
     const open = tokens.filter(({ isOpen }) => isOpen);
-    expect(open.map(({ start, end }) => source.slice(start, end))).toEqual([
-      '"b',
-      '"""\n  Text\n  more',
-    ]);
+    expect(open.map(({ start, end }) => source.slice(start, end))).toEqual([image]);
+  });
+
+  it('gives one error behind quotes for which it is not clear whether they are closed', () => {
+    const text = 'See:\n@a {\n  b: 1\n}\n@c {\n  d: 1\n}\nOutput:';
+    const source = `@knowledge {\n  """\n${text}\n  """\n}\n@e {\n  f\n  g h\n}\n`;
+
+    expect(marked(source)).toHaveLength(1);
+    expect(marked(`@e {\n  f\n}\n@g {\n  h\n}\n${source}`)).toHaveLength(2);
+    const { ast } = parseForEditor(source);
+    expect(ast.blocks.map(({ name }) => name)).toEqual(['knowledge']);
+    expect(ast.blocks[0]!.body.entries).toMatchObject([{ text }]);
+  });
+
+  it('knows the type of every token of the lexer', () => {
+    const skipped = ['WhiteSpace', 'LineComment'];
+    const names = allTokens.map(({ name }) => name).filter((name) => !skipped.includes(name));
+
+    expect([...EDITOR_TOKEN_TYPES].sort()).toEqual(names.sort());
+  });
+
+  it('has the range of a text below a heading which is the title of its block', () => {
+    const source =
+      '@meta { id: "a" syntax: "1.5.0" }\n@knowledge {\n  """\n  ## Title\n  Text\n  """\n}\n';
+
+    const result = parseForEditor(source);
+
+    const text = result.ast.blocks[0]!.body.entries.find(({ type }) => type === 'TextEntry');
+    expect(partsAt(source, result, text!.loc.offset)).toEqual({
+      full: '"""\n  ## Title\n  Text\n  """',
+    });
   });
 
   it('gives one error for each line', () => {

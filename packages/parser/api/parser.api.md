@@ -139,6 +139,9 @@ interface DotPathCstCtx {
 }
 
 // @public
+export const EDITOR_TOKEN_TYPES: readonly ["TextBlock", "StringLiteral", "NumberLiteral", "EnvVar", "True", "False", "Null", "Identifier", "Range", "Enum", "StringType", "NumberType", "BooleanType", "PathReference", "RelativePath", "UrlPath", "SshPath", "Meta", "Inherit", "Use", "As", "Into", "Extend", "At", "LBrace", "RBrace", "LBracket", "RBracket", "LParen", "RParen", "TemplateOpen", "TemplateClose", "Colon", "Comma", "Equals", "Question", "Bang", "Dot", "DotDot", "Dash"];
+
+// @public
 export interface EditorError {
     // (undocumented)
     readonly code: string;
@@ -161,8 +164,12 @@ export interface EditorParseResult {
 // @public
 export interface EditorToken extends OffsetRange {
     readonly isOpen?: true;
-    readonly type: string;
+    // (undocumented)
+    readonly type: EditorTokenType;
 }
+
+// @public
+export type EditorTokenType = (typeof EDITOR_TOKEN_TYPES)[number];
 
 // @internal (undocumented)
 export const Enum: TokenType;
