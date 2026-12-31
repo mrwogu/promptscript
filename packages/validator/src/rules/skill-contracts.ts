@@ -24,11 +24,11 @@ function validateContractFields(
 
     if (typeVal === 'enum') {
       const options = defObj['options'];
-      if (options && !Array.isArray(options)) {
+      if (options !== undefined && !Array.isArray(options)) {
         report({
           message: `Skill "${skillName}": options of ${fieldKind} "${fieldName}" must be a list`,
         });
-      } else if (!options || !Array.isArray(options) || options.length === 0) {
+      } else if (options === undefined || options.length === 0) {
         report({
           message: `Skill "${skillName}": enum ${fieldKind} "${fieldName}" has no options defined`,
           suggestion: 'Add options array for enum field',

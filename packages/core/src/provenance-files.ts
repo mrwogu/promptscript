@@ -156,13 +156,14 @@ function link(normalizer: FileNormalizer, source: ProvenanceLink): ProvenanceLin
 }
 
 function step(normalizer: FileNormalizer, source: ProvenanceStep): ProvenanceStep {
-  const { target: stepTarget, trace, ...rest } = source;
+  const { target: stepTarget, removed, trace, ...rest } = source;
   const mapped = target(normalizer, stepTarget);
   return {
     ...rest,
     source: location(normalizer, source.source),
     chain: source.chain.map((item) => link(normalizer, item)),
     ...(mapped !== undefined ? { target: mapped } : {}),
+    ...(removed ? { removed: { ...removed, source: location(normalizer, removed.source) } } : {}),
     ...(trace ? { trace: traceOf(normalizer, trace) } : {}),
   };
 }
