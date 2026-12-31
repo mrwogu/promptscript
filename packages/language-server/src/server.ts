@@ -12,9 +12,8 @@ import { formatEdits } from './format.js';
 import { hoverAt } from './hover.js';
 import { NAVIGATION_CAPABILITIES, provideNavigation } from './navigation-provider.js';
 import { clampSymbols, outline } from './outline.js';
-import { NO_PROJECT, provideProjects } from './project-provider.js';
+import { NO_PROJECT, provideProjects, type ProjectOptions } from './project-provider.js';
 import { splitLines } from './range.js';
-import type { WorkerLike } from './worker-host.js';
 
 const DEBOUNCE_MS = 200;
 /** Long enough to read the changes which arrived while the findings were computed. */
@@ -36,10 +35,9 @@ function fileNameOf(uri: string): string {
 /**
  * Connect the analysis functions to an LSP connection.
  *
- * @param startWorker - Starts the worker which resolves projects. Without it the server knows
- *   only single files
+ * @param options - How to resolve projects. Without it the server knows only single files
  */
-export function startServer(connection: Connection, startWorker?: () => WorkerLike): void {
+export function startServer(connection: Connection, options?: ProjectOptions): void {
   const documents = new TextDocuments(TextDocument);
   const timers = new Map<string, NodeJS.Timeout>();
   /** The last outline without errors, kept while the text is broken. */
@@ -98,9 +96,7 @@ export function startServer(connection: Connection, startWorker?: () => WorkerLi
     );
   };
 
-  const projects = startWorker
-    ? provideProjects(connection, documents, startWorker, schedule)
-    : NO_PROJECT;
+  const projects = options ? provideProjects(connection, documents, options, schedule) : NO_PROJECT;
   const navigation = provideNavigation(connection, documents, projects);
 
   connection.onInitialize((params) => {
@@ -118,9 +114,12 @@ export function startServer(connection: Connection, startWorker?: () => WorkerLi
         hoverProvider: true,
         completionProvider: { triggerCharacters: ['@', '.'] },
         ...NAVIGATION_CAPABILITIES,
+        workspace: { workspaceFolders: { supported: true, changeNotifications: true } },
       },
     };
   });
+
+  connection.onInitialized(() => projects.initialized());
 
   connection.onDidChangeConfiguration(({ settings }) => {
     const { promptscript } = (settings ?? {}) as { promptscript?: Settings };

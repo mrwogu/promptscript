@@ -125,4 +125,36 @@ universalDir: '\${PRS_SPEC_VALUE}'
       expect((await read('id: a')).lockfile).toBeUndefined();
     }
   );
+
+  it('should read a list with a variable, which YAML does not accept', async () => {
+    const settings = await read('targets: [claude, ${EXTRA:-a}]\nregistry: { path: "${WHERE}" }\n');
+
+    expect(settings).toMatchObject({
+      entries: [join(root, '.promptscript/project.prs')],
+      registryPath: join(root, 'registry'),
+      isComplete: false,
+    });
+  });
+
+  it('should not take a registry folder which leads out of the workspace', async () => {
+    mkdirSync(join(base, 'other'));
+    symlinkSync(join(base, 'other'), join(root, 'linked'), 'junction');
+
+    for (const path of ['./linked', './linked/missing']) {
+      const settings = await read(`registry: { path: ${path} }\n`);
+
+      expect(settings.registryPath).toContain('no-registry-');
+      expect(settings.isComplete).toBe(false);
+    }
+  });
+
+  it('should take a linked registry folder of the workspace', async () => {
+    mkdirSync(join(root, 'real'));
+    symlinkSync(join(root, 'real'), join(root, 'linked'), 'junction');
+
+    expect(await read('registry: { path: ./linked }\n')).toMatchObject({
+      registryPath: join(root, 'real'),
+      isComplete: true,
+    });
+  });
 });

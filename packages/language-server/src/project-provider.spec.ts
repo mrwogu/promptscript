@@ -1,19 +1,22 @@
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import {
+  FileChangeType,
   createConnection,
   createProtocolConnection,
   DefinitionRequest,
   DidChangeTextDocumentNotification,
   DidChangeWatchedFilesNotification,
-  DidCloseTextDocumentNotification,
+  DidChangeWorkspaceFoldersNotification,
   DidOpenTextDocumentNotification,
+  DidSaveTextDocumentNotification,
   DocumentLinkRequest,
   HoverRequest,
+  InitializedNotification,
   InitializeRequest,
   LogMessageNotification,
   PublishDiagnosticsNotification,
@@ -36,7 +39,7 @@ const META = '@meta { id: "t" syntax: "1.6.0" }\n';
 
 type Answer = (job: ProjectJob) => Promise<ProjectResult>;
 
-/** A worker without a thread. A job which rejects ends it. */
+/** A worker without a thread. The error "gone" ends it, another one is its answer. */
 class FakeWorker extends EventEmitter implements WorkerLike {
   constructor(private readonly answer: Answer) {
     super();
@@ -45,7 +48,8 @@ class FakeWorker extends EventEmitter implements WorkerLike {
     const { id, job } = message as JobMessage<ProjectJob>;
     this.answer(job).then(
       (result) => this.emit('message', { id, result }),
-      () => this.emit('exit')
+      ({ message: error }: Error) =>
+        error === 'gone' ? this.emit('exit') : this.emit('message', { id, error })
     );
   }
   terminate(): Promise<void> {
@@ -61,12 +65,15 @@ describe('the project of the open files', () => {
   let logs: string[];
   let answer: Answer;
   let jobs: ProjectJob[];
+  let folders: string[];
+  let pauseMs: number;
 
   beforeEach(() => {
     root = realpathSync.native(mkdtempSync(join(tmpdir(), 'prs-provider-')));
     uri = pathToFileURL(join(root, 'main.prs')).href;
     write({ 'promptscript.yaml': 'input: { entry: main.prs }', 'main.prs': META });
     [found, logs, jobs] = [undefined, [], []];
+    [folders, pauseMs] = [['.'], 0];
     answer = (job) => resolveProject(job, readProjectSettings);
   });
 
@@ -87,11 +94,20 @@ describe('the project of the open files', () => {
     const [toServer, toClient] = [new PassThrough(), new PassThrough()];
     startServer(
       createConnection(new StreamMessageReader(toServer), new StreamMessageWriter(toClient)),
-      () =>
-        new FakeWorker((job) => {
-          jobs.push(job);
-          return answer(job);
-        })
+      {
+        start: () =>
+          new FakeWorker((job) => {
+            jobs.push(job);
+            return answer(job);
+          }),
+        machine: () => ({
+          cacheDir: join(root, 'cache'),
+          replacesConfig: false,
+          addsRegistries: false,
+        }),
+        debounceMs: 0,
+        pauseMs,
+      }
     );
     client = createProtocolConnection(
       new StreamMessageReader(toClient),
@@ -104,7 +120,7 @@ describe('the project of the open files', () => {
       logs.push(message);
     });
     client.onRequest(WorkspaceFoldersRequest.type, () => [
-      { uri: pathToFileURL(root).href, name: 'work' },
+      ...folders.map((name) => ({ uri: pathToFileURL(join(root, name)).href, name: 'work' })),
     ]);
     client.listen();
     await client.sendRequest(InitializeRequest.type, {
@@ -113,6 +129,7 @@ describe('the project of the open files', () => {
       rootUri: null,
       initializationOptions: { trusted },
     } as InitializeParams);
+    await client.sendNotification(InitializedNotification.type, {});
     await client.sendNotification(DidOpenTextDocumentNotification.type, {
       textDocument: { uri, languageId: 'promptscript', version: 1, text },
     });
@@ -123,18 +140,32 @@ describe('the project of the open files', () => {
       textDocument: { uri, version },
       contentChanges: [{ text }],
     });
+  /** The client names a file or folder which was changed. */
+  const changed = (name: string, type: FileChangeType = FileChangeType.Created): Promise<void> =>
+    client.sendNotification(DidChangeWatchedFilesNotification.type, {
+      changes: [{ uri: pathToFileURL(join(root, name)).href, type }],
+    });
+  const definition = (line: number): Promise<unknown> =>
+    client.sendRequest(DefinitionRequest.type, {
+      textDocument: { uri },
+      position: { line, character: 7 },
+    });
+  const at = (name: string): object => ({ uri: pathToFileURL(join(root, name)).href });
   const until = (check: () => void): Promise<void> => vi.waitFor(check, 5000);
   const codes = (): unknown[] | undefined => found?.map(({ code }) => code);
 
-  it('adds a missing import to the findings, until it is corrected', async () => {
-    write({ 'part.prs': META });
+  it('has the findings and links of the newest text', async () => {
+    write({ 'registry/@core/base.prs': META });
     await open(`${META}@use ./missing\n`);
     await until(() => expect(codes()).toEqual(['PS2001']));
 
-    await change(2, `${META}@use ./part\n`);
+    await change(2, `${META}@use @core/base\n`);
 
-    await until(() => expect(codes()).toEqual([]));
-    expect(found).toEqual([]);
+    // Only a second result knows it
+    await until(async () =>
+      expect(await definition(1)).toMatchObject([at('registry/@core/base.prs')])
+    );
+    await until(() => expect(found).toEqual([]));
   });
 
   it('keeps a finding while its line is the same', async () => {
@@ -153,15 +184,44 @@ describe('the project of the open files', () => {
     await until(() => expect(codes()).toEqual(['PS2001']));
     write({ 'later.prs': META });
 
-    await client.sendNotification(DidChangeWatchedFilesNotification.type, { changes: [] });
+    await changed('later.prs');
 
     await until(() => expect(codes()).toEqual([]));
   });
 
+  it('sees a folder which was renamed or deleted', async () => {
+    write({ 'parts/a.prs': META });
+    await open(`${META}@use ./v1.0/a\n`);
+    await until(() => expect(codes()).toEqual(['PS2001']));
+    renameSync(join(root, 'parts'), join(root, 'v1.0'));
+
+    await changed('v1.0');
+
+    await until(() => expect(codes()).toEqual([]));
+    rmSync(join(root, 'v1.0'), { recursive: true });
+    await changed('v1.0', FileChangeType.Deleted);
+    await until(() => expect(codes()).toEqual(['PS2001']));
+  });
+
+  it('sees a workspace folder which was added', async () => {
+    folders = [];
+    await open(`${META}@use ./missing\n`);
+    await until(() => expect(codes()).toEqual([]));
+    folders = ['.'];
+
+    await client.sendNotification(DidChangeWorkspaceFoldersNotification.type, {
+      event: { added: [], removed: [] },
+    });
+
+    await until(() => expect(codes()).toEqual(['PS2001']));
+  });
+
   it('starts nothing before the user trusts the workspace', async () => {
     await open(`${META}@use ./missing\n`, { trusted: false });
+    await changed('main.prs');
+    // The server sends it later than it starts a project
     await until(() => expect(codes()).toEqual([]));
-    await new Promise((done) => setTimeout(done, 600));
+    await definition(1);
     const before = jobs.length;
 
     await client.sendNotification(TRUSTED_NOTIFICATION);
@@ -169,6 +229,26 @@ describe('the project of the open files', () => {
     await until(() => expect(codes()).toEqual(['PS2001']));
     expect(before).toBe(0);
   });
+
+  it.each([[['app', '.']], [['.', 'app']]])(
+    'opens the right file when one workspace folder is in another: %j',
+    async (names) => {
+      folders = names;
+      write({
+        'app/promptscript.yaml': 'input: { entry: x.prs }',
+        'app/x.prs': META,
+        'app/registry/@core/base.prs': META,
+        'app/app/registry/@core/base.prs': META,
+      });
+      uri = pathToFileURL(join(root, 'app/x.prs')).href;
+
+      await open(`${META}@use @core/base\n`);
+
+      await until(async () =>
+        expect(await definition(1)).toMatchObject([at('app/registry/@core/base.prs')])
+      );
+    }
+  );
 
   it('opens the file of a registry, and the skills of a folder', async () => {
     const skill = (name: string): string => `---\nname: ${name}\ndescription: d\n---\nText\n`;
@@ -178,12 +258,6 @@ describe('the project of the open files', () => {
       'all/two/SKILL.md': skill('two'),
     });
     await open(`${META}@use @core/base\n@use ./all\n`);
-    const definition = (line: number): Promise<unknown> =>
-      client.sendRequest(DefinitionRequest.type, {
-        textDocument: { uri },
-        position: { line, character: 7 },
-      });
-    const at = (name: string): object => ({ uri: pathToFileURL(join(root, name)).href });
 
     await until(async () =>
       expect(await definition(1)).toMatchObject([at('registry/@core/base.prs')])
@@ -206,15 +280,20 @@ describe('the project of the open files', () => {
       files: new Map([
         [
           join(root, 'main.prs'),
-          { imports: [{ raw: '@acme/a', targets, isVerified: false }], findings: [] },
+          {
+            imports: ['@acme/a', './copy'].map((raw) => ({ raw, targets, isVerified: false })),
+            findings: [],
+          },
         ],
       ]),
     });
-    await open(`${META}@use @acme/a\n`);
+    write({ 'copy.prs': META });
+    await open(`${META}@use @acme/a\n@use ./copy\n`);
 
     await until(async () => {
       const links = await client.sendRequest(DocumentLinkRequest.type, { textDocument: { uri } });
-      expect(links).toMatchObject([{ tooltip: expect.stringContaining('Not verified') as string }]);
+      const tooltip = expect.stringContaining('Not verified') as string;
+      expect(links).toMatchObject([{ tooltip }, { tooltip }]);
     });
     const hover = await client.sendRequest(HoverRequest.type, {
       textDocument: { uri },
@@ -226,35 +305,47 @@ describe('the project of the open files', () => {
     });
   });
 
-  it('waits for a saved file after the worker ended, and says it once', async () => {
+  it('waits for a file of the project after the worker ended, and tells it each time', async () => {
     await open(`${META}@use ./missing\n`);
     await until(() => expect(codes()).toEqual(['PS2001']));
     answer = () => Promise.reject(new Error('gone'));
-
     await change(2, `${META}@use ./missing\n\n`);
     await until(() => expect(codes()).toEqual([]));
     const { length } = jobs;
-    await change(3, `${META}@use ./missing\n\n\n`);
-    await new Promise((done) => setTimeout(done, 700));
+
+    await changed('notes.md');
+    await change(3, `${META}@use ./missing\n@unknwn { a: 1 }\n`);
+    // The server sends it later than it starts a project
+    await until(() => expect(codes()).toEqual(['PS019']));
     const afterChange = jobs.length;
     answer = (job) => resolveProject(job, readProjectSettings);
-    await client.sendNotification(DidChangeWatchedFilesNotification.type, { changes: [] });
+    await client.sendNotification(DidSaveTextDocumentNotification.type, { textDocument: { uri } });
+    await until(() => expect(codes()).toEqual(['PS019', 'PS2001']));
+    answer = () => Promise.reject(new Error('gone'));
+    await change(4, `${META}@use ./missing\n`);
 
-    await until(() => expect(codes()).toEqual(['PS2001']));
+    await until(() =>
+      expect(logs.filter((message) => message.includes('it ended with an error'))).toHaveLength(2)
+    );
     expect(afterChange).toBe(length);
-    expect(logs.filter((message) => message.includes('it ended with an error'))).toHaveLength(1);
   });
 
-  it('forgets a file which has no project any more, or is closed', async () => {
+  it('forgets a file which has no project any more', async () => {
     await open(`${META}@use ./missing\n`);
     await until(() => expect(codes()).toEqual(['PS2001']));
     rmSync(join(root, 'promptscript.yaml'));
 
-    await client.sendNotification(DidChangeWatchedFilesNotification.type, { changes: [] });
-    await until(() => expect(codes()).toEqual([]));
-    await client.sendNotification(DidCloseTextDocumentNotification.type, { textDocument: { uri } });
+    await changed('promptscript.yaml', FileChangeType.Deleted);
 
-    const found = await client.sendRequest(DocumentLinkRequest.type, { textDocument: { uri } });
-    expect(found).toEqual([]);
+    await until(() => expect(codes()).toEqual([]));
+  });
+
+  it('says that a config can not be read, without a part of it', async () => {
+    write({ 'promptscript.yaml': 'token: "made-up\n' });
+
+    await open(META);
+
+    await until(() => expect(logs.join()).toContain('can not read its configuration'));
+    expect(logs.join()).not.toContain('made-up');
   });
 });

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { projectPlaceOf } from './project-place.js';
+import type { MachineConfig } from './machine-config.js';
 import { openFileResult, type ResolvedEntry } from './open-file-result.js';
 import { readProjectSettings } from './project-settings.js';
 import { resolveProject, type ProjectResult } from './resolve-project.js';
@@ -25,7 +26,8 @@ describe('resolving a project', () => {
 
   function resolve(
     files: Record<string, string>,
-    texts: Record<string, string> = {}
+    texts: Record<string, string> = {},
+    machine: Partial<MachineConfig> = {}
   ): Promise<ProjectResult> {
     for (const [name, text] of Object.entries(files)) {
       mkdirSync(dirname(join(root, name)), { recursive: true });
@@ -33,7 +35,19 @@ describe('resolving a project', () => {
     }
     const open = Object.entries(texts).map(([name, text]) => [join(root, name), text] as const);
     const place = projectPlaceOf(join(root, 'main.prs'), [root])!;
-    return resolveProject({ place, texts: new Map(open) }, readProjectSettings);
+    return resolveProject(
+      {
+        place,
+        texts: new Map(open),
+        machine: {
+          cacheDir: join(base, 'cache'),
+          replacesConfig: false,
+          addsRegistries: false,
+          ...machine,
+        },
+      },
+      readProjectSettings
+    );
   }
 
   it('should read the files of all entries', async () => {
@@ -78,10 +92,16 @@ describe('resolving a project', () => {
     const CONFIG = 'input: { entry: main.prs }';
 
     /** What the project says about main.prs. */
-    async function about(text: string, files: Record<string, string> = {}, config = CONFIG) {
+    async function about(
+      text: string,
+      files: Record<string, string> = {},
+      config = CONFIG,
+      machine: Partial<MachineConfig> = {}
+    ) {
       const result = await resolve(
         { 'main.prs': META, 'promptscript.yaml': config, ...files },
-        { 'main.prs': META + text }
+        { 'main.prs': META + text },
+        machine
       );
       return result.files.get(join(root, 'main.prs'))!;
     }
@@ -130,6 +150,60 @@ describe('resolving a project', () => {
       expect(unknown.findings).toEqual([]);
     });
 
+    it.each([{ addsRegistries: true }, { replacesConfig: true }])(
+      'should say nothing about a name which another config can decide: %o',
+      async (machine) => {
+        const files = { 'registry/@core/base.prs': META };
+        const text = '@use @core/base\n@extend standards.code { a: 1 }\n';
+
+        const missing = await about('@use @core/missing\n', files, CONFIG, machine);
+        const known = await about(text, files, CONFIG, machine);
+
+        expect(missing.findings).toEqual([]);
+        expect(known).toEqual({ imports: [], findings: [] });
+      }
+    );
+
+    it.each(['extends: ./base.yaml', 'registry: { git: { url: https://example.com/a/b } }'])(
+      'should not lead to the registry folder when it is not sure to be the one: %s',
+      async (line) => {
+        const files = { 'registry/@core/base.prs': META };
+
+        const { imports } = await about('@use @core/base\n', files, `${CONFIG}\n${line}`);
+
+        expect(imports).toEqual([]);
+      }
+    );
+
+    it.each([
+      ['a checkout, which is read from the disk', { 'registry/.git/HEAD': 'x' }, undefined],
+      ['a plain folder, where the unsaved text counts', {}, [4]],
+    ])('should have no wrong place in an unsaved file of %s', async (_, git, lines) => {
+      const name = 'registry/@core/base.prs';
+      const text = `${META}@use ./gone\n@use ./fine\n`;
+      const files = {
+        'promptscript.yaml': CONFIG,
+        'main.prs': `${META}@use @core/base\n`,
+        [name]: text,
+        'registry/@core/fine.prs': META,
+        ...git,
+      };
+
+      const saved = await resolve(files, { [name]: text });
+      const changed = await resolve({}, { [name]: `${META}\n@use ./fine\n\n@use ./gone\n` });
+
+      expect(saved.files.get(join(root, name))?.findings).toHaveLength(1);
+      expect(
+        changed.files.get(join(root, name))?.findings.map(({ range }) => range.start.line)
+      ).toEqual(lines);
+    });
+
+    it('should have a limit for the findings of a file', async () => {
+      const extend = '@extend missing { a: 1 }\n'.repeat(1200);
+
+      expect((await about(extend)).findings).toHaveLength(1000);
+    });
+
     it('should lead to the file of a registry and to the skills of a folder', async () => {
       const skill = (name: string): string => `---\nname: ${name}\ndescription: d\n---\nText\n`;
       const { imports, findings } = await about('@use @core/base\n@use ./all\n@use ./all/one\n', {
@@ -137,14 +211,21 @@ describe('resolving a project', () => {
         'all/one/SKILL.md': skill('one'),
         'all/two/SKILL.md': skill('two'),
         'all/none/other.txt': 'x',
+        'all/none/three/three.md': skill('three'),
+        'all/one/below/SKILL.md': skill('below'),
       });
 
       const one = join(root, 'all/one/SKILL.md');
+      const three = join(root, 'all/none/three/three.md');
       expect(findings).toEqual([]);
       expect(imports).toEqual([
         { raw: '@core/base', targets: [join(root, 'registry/@core/base.prs')], isVerified: true },
-        { raw: './all', targets: [one, join(root, 'all/two/SKILL.md')], isVerified: true },
-        { raw: './all/one', targets: [one], isVerified: true },
+        { raw: './all', targets: [one, join(root, 'all/two/SKILL.md'), three], isVerified: true },
+        {
+          raw: './all/one',
+          targets: [one, join(root, 'all/one/below/SKILL.md')],
+          isVerified: true,
+        },
       ]);
     });
 
@@ -173,7 +254,12 @@ describe('resolving a project', () => {
       } as unknown as ResolvedEntry;
 
       const settings = await readProjectSettings(place);
-      const { imports } = openFileResult(file, '@use @acme/a\n', [entry], place, settings);
+      const { imports } = openFileResult(file, '@use @acme/a\n', [entry], {
+        place,
+        settings,
+        isNameKnown: () => true,
+        isSure: true,
+      });
 
       expect(files.get(file)?.imports).toEqual([]);
       expect(imports).toMatchObject([{ raw: '@acme/a', isVerified: false }]);

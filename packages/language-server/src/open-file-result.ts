@@ -1,7 +1,7 @@
 import { ErrorCode, type FileOrigin, type SourceLocation } from '@promptscript/core';
 import type { ResolvedAST } from '@promptscript/resolver';
-import { readdirSync, statSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
+import { filesOf } from './folder-skills.js';
 import { DiagnosticSeverity, type Range } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { readNavigation } from './navigation.js';
@@ -9,8 +9,8 @@ import { realPathIn, type ProjectPlace } from './project-place.js';
 import type { ProjectSettings } from './project-settings.js';
 import { splitLines, toRange } from './range.js';
 
-/** The most files which a folder import offers. */
-const MAX_FOLDER_FILES = 50;
+/** The most findings of one file. More of them help nobody. */
+const MAX_FINDINGS = 1000;
 
 /** Where an import of an open file leads. */
 export interface ProjectImport {
@@ -48,60 +48,70 @@ export interface ResolvedEntry {
   readonly warnings: readonly PlacedWarning[];
 }
 
-function isFile(path: string): boolean {
-  return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
-}
-
-/** The entries of a folder. None when it is gone, or when nobody may read it. */
-function entriesOf(folder: string): Dirent[] {
-  try {
-    return readdirSync(folder, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-}
-
-/** Whether a folder has a skill file which is no link. */
-function hasSkill(folder: string): boolean {
-  return entriesOf(folder).some((entry) => entry.name === 'SKILL.md' && entry.isFile());
-}
-
-/** The files to open for a target. The resolver has accepted it, but not each link below it. */
-function filesOf(target: string): string[] {
-  if (isFile(target)) return [target];
-  if (hasSkill(target)) return [join(target, 'SKILL.md')];
-  return entriesOf(target)
-    .filter((entry) => entry.isDirectory())
-    .map(({ name }) => name)
-    .sort((left, right) => left.localeCompare(right))
-    .slice(0, MAX_FOLDER_FILES)
-    .map((name) => join(target, name))
-    .filter(hasSkill)
-    .map((folder) => join(folder, 'SKILL.md'));
-}
-
 /** Whether a file is one of the project. One of an unknown origin counts as a copy. */
 function isOfProject(origin: FileOrigin | undefined): boolean {
   if (origin === undefined) return false;
   return origin.kind === 'local' || (origin.kind === 'registry' && !origin.repository);
 }
 
+/** What decides which findings and links are sure. */
+export interface ProjectKnowledge {
+  readonly place: ProjectPlace;
+  readonly settings: ProjectSettings;
+  /** False when a config which is not read here can lead an import to another registry */
+  readonly isNameKnown: (name: string) => boolean;
+  /** Whether all files of the project are surely the ones which `prs` takes */
+  readonly isSure: boolean;
+}
+
+/** The registry name of an import, such as `@company`. */
+function registryNameOf(raw: string): string | undefined {
+  const [name = ''] = raw.split('/');
+  return name.startsWith('@') ? name : undefined;
+}
+
 /** Whether nothing else than a missing file can be the reason that an import has no target. */
 function isSurelyMissing(
   raw: string,
-  { workspace }: ProjectPlace,
-  { isComplete, registryPath, registries }: ProjectSettings
+  { place, settings: { isComplete, registryPath, registries }, isNameKnown }: ProjectKnowledge
 ): boolean {
   if (raw.includes('${')) return false;
   if (/^\.\.?\//.test(raw)) return true;
-  const [name = ''] = raw.split('/');
-  // The config of the user can have an alias which the project does not have
+  const name = registryNameOf(raw);
   return (
     isComplete &&
-    name.startsWith('@') &&
+    name !== undefined &&
+    isNameKnown(name) &&
     !Object.hasOwn(registries, name) &&
-    realPathIn(workspace, join(registryPath, name)) !== undefined
+    realPathIn(place.workspace, join(registryPath, name)) !== undefined
   );
+}
+
+/** The lines of a file with an import whose file the resolver did not find. */
+function missingLines(file: string, { errors }: ResolvedEntry['result']): Set<number | undefined> {
+  const found = errors.filter(
+    ({ code, location }) => code === ErrorCode.FILE_NOT_FOUND && location?.file === file
+  );
+  return new Set(found.map(({ location }) => location?.line));
+}
+
+/** The warnings of the resolver about a file. */
+function warningsOf(
+  file: string,
+  lines: readonly string[],
+  { result, warnings }: ResolvedEntry,
+  { isSure }: ProjectKnowledge
+): ProjectFinding[] {
+  // A file which could not be read can have the target
+  if (!isSure || result.errors.length > 0) return [];
+  return warnings
+    .filter(({ message, location }) => location.file === file && !message.includes('${'))
+    .slice(0, MAX_FINDINGS)
+    .map(({ message, location }) => ({
+      range: toRange(location, lines),
+      severity: DiagnosticSeverity.Warning,
+      message,
+    }));
 }
 
 /**
@@ -113,34 +123,29 @@ export function openFileResult(
   file: string,
   text: string,
   entries: readonly ResolvedEntry[],
-  place: ProjectPlace,
-  settings: ProjectSettings
+  knowledge: ProjectKnowledge
 ): OpenFileResult {
   const document = TextDocument.create(file, 'promptscript', 0, text);
+  const lines = splitLines(text);
+  const written = readNavigation(text).imports.filter(({ path }) => {
+    const name = registryNameOf(path.raw);
+    return name === undefined || knowledge.isNameKnown(name);
+  });
   const imports = new Map<string, ProjectImport>();
+  // Two entries can share a file
   const findings = new Map<string, ProjectFinding>();
-  const add = (finding: ProjectFinding): void => {
-    // Two entries can share a file
-    findings.set(JSON.stringify(finding), finding);
-  };
-
-  const written = readNavigation(text).imports;
-  for (const { result, warnings } of entries) {
-    const missing = new Set(
-      result.errors
-        .filter(
-          ({ code, location }) => code === ErrorCode.FILE_NOT_FOUND && location?.file === file
-        )
-        .map(({ location }) => location?.line)
-    );
+  for (const entry of entries) {
+    const { result } = entry;
+    const missing = missingLines(file, result);
+    const found = warningsOf(file, lines, entry, knowledge);
     for (const { path, start, end } of written) {
       const { raw, loc } = path;
       const target = result.imports?.targetOf({ raw, loc: { ...loc, file } });
       if (target !== undefined) {
         const isVerified = isOfProject(result.origins?.of(target));
         imports.set(raw, { raw, targets: filesOf(target), isVerified });
-      } else if (missing.has(loc.line) && isSurelyMissing(raw, place, settings)) {
-        add({
+      } else if (missing.has(loc.line) && isSurelyMissing(raw, knowledge)) {
+        found.push({
           range: { start: document.positionAt(start), end: document.positionAt(end) },
           severity: DiagnosticSeverity.Error,
           code: ErrorCode.FILE_NOT_FOUND,
@@ -149,13 +154,10 @@ export function openFileResult(
         });
       }
     }
-    // A file which could not be read can have the target
-    if (!settings.isComplete || result.errors.length > 0) continue;
-    for (const { message, location } of warnings) {
-      if (location.file !== file || message.includes('${')) continue;
-      const range = toRange(location, splitLines(text));
-      add({ range, severity: DiagnosticSeverity.Warning, message });
-    }
+    for (const finding of found) findings.set(JSON.stringify(finding), finding);
   }
-  return { imports: [...imports.values()], findings: [...findings.values()] };
+  return {
+    imports: [...imports.values()],
+    findings: [...findings.values()].slice(0, MAX_FINDINGS),
+  };
 }

@@ -1,13 +1,16 @@
 import { createEditorResolver, type ResolverOptions } from '@promptscript/resolver';
 import { noopLogger } from '@promptscript/core';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { MachineConfig } from './machine-config.js';
 import {
   openFileResult,
   type OpenFileResult,
   type PlacedWarning,
+  type ProjectKnowledge,
   type ResolvedEntry,
 } from './open-file-result.js';
-import { realPathIn, type ProjectPlace } from './project-place.js';
+import { isInside, realPathIn, type ProjectPlace } from './project-place.js';
 import type { ProjectSettings, ReadProjectSettings } from './project-settings.js';
 
 /** What the worker gets: a project, and the texts which are open in the editor. */
@@ -15,6 +18,7 @@ export interface ProjectJob {
   readonly place: ProjectPlace;
   /** The text of each open `.prs` file, by its real path */
   readonly texts: ReadonlyMap<string, string>;
+  readonly machine: MachineConfig;
 }
 
 /** An error of the resolver as plain data, since the worker cannot send its objects. */
@@ -40,13 +44,15 @@ export interface ProjectResult {
 }
 
 function optionsOf(
-  { root }: ProjectPlace,
+  { place: { root }, texts, machine }: ProjectJob,
   settings: ProjectSettings,
-  texts: ProjectJob['texts']
+  onUnsaved: (path: string) => void
 ): ResolverOptions {
   const { entries, registryPath, registries, skillTargets, universalDir, lockfile } = settings;
   return {
     registryPath,
+    // Else the resolver asks the environment, and the worker has none
+    cacheDir: machine.cacheDir,
     registries,
     skillTargets,
     lockfile,
@@ -55,8 +61,20 @@ function optionsOf(
     vendorDir: join(root, '.promptscript/vendor'),
     projectEntries: entries,
     skills: universalDir === false ? undefined : { universalDir },
-    unsavedText: (path) => texts.get(path),
+    unsavedText: (path) => {
+      onUnsaved(path);
+      return texts.get(path);
+    },
   };
+}
+
+/** Whether the editor has the text of the file. It never has the byte order mark. */
+function isOnDisk(file: string, text: string): boolean {
+  try {
+    return readFileSync(file, 'utf-8').replace(/^\uFEFF/, '') === text.replace(/^\uFEFF/, '');
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -66,13 +84,15 @@ function optionsOf(
  * error about a file which exists in the meantime.
  */
 export async function resolveProject(
-  { place, texts }: ProjectJob,
+  job: ProjectJob,
   readSettings: ReadProjectSettings
 ): Promise<ProjectResult> {
+  const { place, texts, machine } = job;
+  const unsaved = new Set<string>();
   const settings = await readSettings(place);
   let warnings: PlacedWarning[] = [];
   const resolver = createEditorResolver({
-    ...optionsOf(place, settings, texts),
+    ...optionsOf(job, settings, (path) => unsaved.add(path)),
     logger: {
       ...noopLogger,
       warnAt: (message, location) => warnings.push({ message, location }),
@@ -98,14 +118,30 @@ export async function resolveProject(
       errors.set(JSON.stringify(error), error);
     }
   }
-  const open = [...texts].filter(([file]) => sources.has(file));
+  // The resolver takes a file of a registry checkout from the disk, so its places are not the ones of a
+  // text which was changed
+  const open = [...texts].filter(
+    ([file, text]) => sources.has(file) && (unsaved.has(file) || isOnDisk(file, text))
+  );
+  const usesRegistry = [...sources].some((file) => isInside(settings.registryPath, file));
+  const knowledge: ProjectKnowledge = {
+    place,
+    settings,
+    // An alias of the project wins over the ones of a base config and of the user
+    isNameKnown: (name) =>
+      !machine.replacesConfig &&
+      (Object.hasOwn(settings.registries, name) ||
+        (settings.isComplete && !machine.addsRegistries)),
+    isSure:
+      settings.isComplete && !machine.replacesConfig && !(machine.addsRegistries && usesRegistry),
+  };
   return {
     sources: [...sources],
     errors: [...errors.values()],
     unverified: [...unverified],
     isComplete: settings.isComplete,
     files: new Map(
-      open.map(([file, text]) => [file, openFileResult(file, text, resolved, place, settings)])
+      open.map(([file, text]) => [file, openFileResult(file, text, resolved, knowledge)])
     ),
   };
 }

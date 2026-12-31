@@ -11,6 +11,9 @@ Projects are resolved in a worker thread, so the server keeps answering:
 
 - `project-provider.ts` runs in the server. It sends the open texts and keeps the newest result, only
   in a workspace which the user trusts.
+- `machine-config.ts` finds the cache folder of `prs` for the worker, which has no environment.
+- `file-changes.ts` says which changed files matter, `stopped-projects.ts` when a stopped project may
+  run again.
 - `worker-host.ts` runs one job at a time and stops a worker which takes too long.
 - `project-worker.ts` is the entry of the worker. `project-place.ts` finds the project of a file,
   `project-settings.ts` reads its `promptscript.yaml`, `resolve-project.ts` resolves the entries and

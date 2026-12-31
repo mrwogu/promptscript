@@ -7,12 +7,21 @@ import type {
   TextDocuments,
 } from 'vscode-languageserver';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
+import { canMatter, isProjectFile } from './file-changes.js';
 import { filePathOf } from './local-import.js';
+import type { MachineConfig } from './machine-config.js';
 import type { OpenFileResult, ProjectImport } from './open-file-result.js';
-import { isInside, projectPlaceOf, realPathIn, type ProjectPlace } from './project-place.js';
+import {
+  isInside,
+  projectPlaceOf,
+  realPathIn,
+  workspaceOf,
+  type ProjectPlace,
+} from './project-place.js';
 import { splitLines } from './range.js';
 import type { ProjectJob, ProjectResult } from './resolve-project.js';
-import { WorkerHost, type StopReason, type WorkerLike } from './worker-host.js';
+import { StoppedProjects } from './stopped-projects.js';
+import { WorkerHost, type Outcome, type StopReason, type WorkerLike } from './worker-host.js';
 
 /** The client sends it when the user trusts the workspace. */
 export const TRUSTED_NOTIFICATION = 'promptscript/trusted';
@@ -28,6 +37,17 @@ const REASONS: Readonly<Record<StopReason, string>> = {
   crash: 'it ended with an error',
 };
 
+/** How the server resolves projects. The times are only for specs. */
+export interface ProjectOptions {
+  /** Starts the worker */
+  readonly start: () => WorkerLike;
+  /** Asked for each run, since a config can be added */
+  readonly machine: () => MachineConfig;
+  readonly debounceMs?: number;
+  /** The wait after a project was stopped for the first time */
+  readonly pauseMs?: number;
+}
+
 /** Where an import leads, for the client. */
 export interface ImportLink {
   readonly uris: readonly string[];
@@ -37,6 +57,7 @@ export interface ImportLink {
 /** What the project tells about open files. Everything is of the newest result. */
 export interface ProjectAnswers {
   initialize(params: InitializeParams): void;
+  initialized(): void;
   findingsOf(document: TextDocument): Diagnostic[];
   linkOf(document: TextDocument, raw: string): ImportLink | undefined;
   close(): void;
@@ -48,6 +69,7 @@ interface OpenFile {
   readonly place: ProjectPlace;
   /** The folder of the workspace as the client names it, which can be a link */
   readonly folder: string;
+  readonly real: string;
 }
 
 interface Known {
@@ -56,53 +78,90 @@ interface Known {
   readonly result: OpenFileResult;
 }
 
+/** The open files of a project. */
+interface OpenProject {
+  readonly place: ProjectPlace;
+  /** The folder of the project as the client names it */
+  readonly folder: string;
+  readonly files: OpenFile[];
+}
+
 /** Nothing about a project: the server has no worker, or it was not told that it is trusted. */
 export const NO_PROJECT: ProjectAnswers = {
   initialize: () => undefined,
+  initialized: () => undefined,
   findingsOf: () => [],
   linkOf: () => undefined,
   close: () => undefined,
 };
 
-function readOpenFile(
-  document: TextDocument,
-  folders: readonly string[]
-): (OpenFile & { real: string }) | undefined {
+function readOpenFile(document: TextDocument, folders: readonly string[]): OpenFile | undefined {
   const path = filePathOf(document.uri);
-  const place = path && projectPlaceOf(path, folders);
-  if (!path || !place) return undefined;
-  for (const folder of folders) {
+  const folder = path && workspaceOf(path, folders);
+  if (!path || !folder) return undefined;
+  try {
+    const place = projectPlaceOf(path, folders);
     const real = realPathIn(folder, path);
-    if (real) return { document, text: document.getText(), place, folder, real };
+    return place && real ? { document, text: document.getText(), place, folder, real } : undefined;
+  } catch {
+    // A folder which nobody may read stops only this file
+    return undefined;
   }
-  return undefined;
+}
+
+/** The path of a file below the folder which the client opened. */
+function openedPath(target: string, { place, folder }: Pick<OpenFile, 'place' | 'folder'>): string {
+  return isInside(place.workspace, target)
+    ? join(folder, relative(place.workspace, target))
+    : target;
+}
+
+/** What the output says about a project without a result. */
+function messageOf(
+  { place }: OpenProject,
+  outcome: Extract<Outcome<unknown>, { kind: 'failed' | 'stopped' }>
+): string {
+  const start = `The project in ${relative(place.workspace, place.root) || '.'} was not resolved`;
+  if (outcome.kind === 'stopped') {
+    return (
+      `${start}, because ${REASONS[outcome.reason]}. It is tried again after a pause, when a ` +
+      'file of it is saved. The checks of each file still work.'
+    );
+  }
+  // The error can quote a path or a value of the config
+  return `${start}. The editor can not read its configuration, its lockfile or one of its files.`;
 }
 
 /**
  * Resolves the projects of the open files in a worker, after each change. Only in a workspace
  * which the user trusts.
  *
- * @param start - Starts the worker
+ * @param options - How to start the worker, and what it gets from the computer
  * @param publish - Sends the findings of a file again
  */
 export function provideProjects(
   connection: Connection,
   documents: TextDocuments<TextDocument>,
-  start: () => WorkerLike,
+  { start, machine, debounceMs = DEBOUNCE_MS, pauseMs }: ProjectOptions,
   publish: (uri: string) => void
 ): ProjectAnswers {
   const host = new WorkerHost<ProjectJob, ProjectResult>(start, LIMIT_MS);
   const known = new Map<string, Known>();
-  /** The projects which were stopped. They wait for a saved file */
-  const stopped = new Set<string>();
-  const told = new Set<string>();
+  const stopped = new StoppedProjects(pauseMs);
+  /** The files of the last result of each project, as the client names them */
+  const sources = new Map<string, ReadonlySet<string>>();
+  /** The folder of each project, as the client names it */
+  const openedRoots = new Map<string, string>();
+  /** The last message of each project, until it works again */
+  const told = new Map<string, string>();
   let timer: NodeJS.Timeout | undefined;
+  let pause: NodeJS.Timeout | undefined;
   let hasFolders = false;
   let isTrusted = false;
 
-  const tell = (message: string): void => {
-    if (told.has(message)) return;
-    told.add(message);
+  const tell = (root: string, message: string): void => {
+    if (told.get(root) === message) return;
+    told.set(root, message);
     connection.console.warn(message);
   };
 
@@ -110,96 +169,119 @@ export function provideProjects(
     if (known.delete(uri) && documents.get(uri)) publish(uri);
   };
 
-  const apply = (files: ReadonlyMap<string, OpenFile>, { files: results }: ProjectResult): void => {
-    for (const [real, file] of files) {
+  const apply = ({ place, files }: OpenProject, result: ProjectResult): void => {
+    const { root } = place;
+    stopped.delete(root);
+    told.delete(root);
+    const [first] = files;
+    sources.set(root, new Set(result.sources.map((source) => openedPath(source, first!))));
+    for (const file of files) {
       const { uri } = file.document;
-      const result = results.get(real);
+      const found = result.files.get(file.real);
       if (documents.get(uri) !== file.document) continue;
-      if (!result) {
+      if (!found) {
         forget(uri);
         continue;
       }
-      known.set(uri, { file, lines: splitLines(file.text), result });
+      known.set(uri, { file, lines: splitLines(file.text), result: found });
       publish(uri);
     }
   };
 
-  const runProject = async (files: ReadonlyMap<string, OpenFile>): Promise<void> => {
-    const [first] = files.values();
-    if (!first || stopped.has(first.place.root)) return;
-    const { place } = first;
-    const texts = new Map([...files].map(([real, { text }]) => [real, text]));
-    const outcome = await host.run(place.root, { place, texts });
+  const runProject = async (project: OpenProject): Promise<void> => {
+    const { place, files } = project;
+    if (stopped.waitOf(place.root) > 0) return;
+    const texts = new Map(files.map(({ real, text }) => [real, text]));
+    const outcome = await host.run(place.root, { place, texts, machine: machine() });
     if (outcome.kind === 'replaced') return;
     if (outcome.kind === 'done') {
-      apply(files, outcome.result);
+      apply(project, outcome.result);
       return;
     }
-    for (const { document } of files.values()) forget(document.uri);
-    const name = relative(place.workspace, place.root) || '.';
-    if (outcome.kind === 'stopped') {
-      stopped.add(place.root);
-      tell(
-        `The project in ${name} was not resolved, because ${REASONS[outcome.reason]}. ` +
-          'It is tried again when a file is saved. The checks of each file still work.'
-      );
-    } else {
-      // The message can quote a path or a value of the config
-      tell(`The project in ${name} was not resolved. Run "prs validate" to see why.`);
-    }
+    if (outcome.kind === 'stopped') stopped.add(place.root);
+    for (const { document } of files) forget(document.uri);
+    tell(place.root, messageOf(project, outcome));
   };
 
-  const run = async (): Promise<void> => {
-    const opened = hasFolders ? await connection.workspace.getWorkspaceFolders() : null;
-    const folders = (opened ?? []).flatMap(({ uri }) => filePathOf(uri) ?? []);
-    const projects = new Map<string, Map<string, OpenFile>>();
+  const openProjects = (folders: readonly string[]): OpenProject[] => {
+    const projects = new Map<string, OpenProject>();
     for (const document of documents.all()) {
       const file = readOpenFile(document, folders);
       if (!file) {
         forget(document.uri);
         continue;
       }
-      const files = projects.get(file.place.root) ?? new Map<string, OpenFile>();
-      projects.set(file.place.root, files.set(file.real, file));
+      const { place } = file;
+      const folder = openedPath(place.root, file);
+      const project = projects.get(place.root) ?? { place, folder, files: [] };
+      project.files.push(file);
+      projects.set(place.root, project);
     }
-    await Promise.all([...projects.values()].map(runProject));
+    return [...projects.values()];
   };
 
-  const schedule = (): void => {
+  const run = async (): Promise<void> => {
+    const opened = hasFolders ? await connection.workspace.getWorkspaceFolders() : null;
+    const projects = openProjects((opened ?? []).flatMap(({ uri }) => filePathOf(uri) ?? []));
+    openedRoots.clear();
+    for (const { place, folder } of projects) openedRoots.set(place.root, folder);
+    clearTimeout(pause);
+    const waits = projects.map(({ place }) => stopped.waitOf(place.root));
+    const next = Math.min(...waits.filter((wait) => wait > 0));
+    if (next < Infinity) pause = setTimeout(schedule, next);
+    await Promise.all(projects.map(runProject));
+  };
+
+  function schedule(): void {
     clearTimeout(timer);
     if (!isTrusted) return;
     timer = setTimeout(() => {
-      run().catch(() => tell('A project was not resolved.'));
-    }, DEBOUNCE_MS);
+      run().catch(() => tell('', 'The projects of the open files were not resolved.'));
+    }, debounceMs);
+  }
+
+  const isFileOf = (path: string, root: string): boolean => {
+    const folder = openedRoots.get(root);
+    // A stopped project can have no result yet
+    const isBelow = isProjectFile(path) && folder !== undefined && isInside(folder, path);
+    return isBelow || sources.get(root)?.has(path) === true;
   };
 
-  const tryAgain = (): void => {
-    stopped.clear();
+  const filesChanged = (paths: readonly string[]): void => {
+    if (paths.length === 0) return;
+    stopped.want((root) => paths.some((path) => isFileOf(path, root)));
     schedule();
   };
 
   documents.onDidChangeContent(schedule);
-  documents.onDidSave(tryAgain);
+  documents.onDidSave(({ document: { uri } }) => {
+    const path = filePathOf(uri);
+    if (path) filesChanged([path]);
+  });
   documents.onDidClose(({ document }) => {
     known.delete(document.uri);
     schedule();
   });
-  connection.onDidChangeWatchedFiles(tryAgain);
+  connection.onDidChangeWatchedFiles(({ changes }) => {
+    filesChanged(
+      changes.flatMap(({ uri, type }) => {
+        const path = filePathOf(uri);
+        return path && canMatter(path, type) ? [path] : [];
+      })
+    );
+  });
   connection.onNotification(TRUSTED_NOTIFICATION, () => {
     isTrusted = true;
     schedule();
   });
 
-  /** The address of a file, below the folder which the client opened. */
-  const uriOf = (target: string, { place, folder }: OpenFile): string =>
-    pathToFileURL(
-      isInside(place.workspace, target) ? join(folder, relative(place.workspace, target)) : target
-    ).href;
-
   return {
     initialize({ capabilities, initializationOptions }) {
       hasFolders = capabilities.workspace?.workspaceFolders === true;
       isTrusted = (initializationOptions as { trusted?: unknown } | undefined)?.trusted === true;
+    },
+    initialized() {
+      if (hasFolders) connection.workspace.onDidChangeWorkspaceFolders(schedule);
     },
     findingsOf(document) {
       const last = known.get(document.uri);
@@ -215,11 +297,12 @@ export function provideProjects(
       if (last?.file.document !== document) return undefined;
       const found: ProjectImport | undefined = last.result.imports.find((item) => item.raw === raw);
       if (!found || found.targets.length === 0) return undefined;
-      const uris = found.targets.map((target) => uriOf(target, last.file));
+      const uris = found.targets.map((target) => pathToFileURL(openedPath(target, last.file)).href);
       return { uris, isVerified: found.isVerified };
     },
     close() {
       clearTimeout(timer);
+      clearTimeout(pause);
       host.close();
     },
   };
