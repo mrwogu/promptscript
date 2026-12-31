@@ -7,6 +7,7 @@ import {
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { diagnose } from './diagnostics.js';
 import { formatEdits } from './format.js';
+import { NAVIGATION_CAPABILITIES, provideNavigation } from './navigation-provider.js';
 import { clampSymbols, outline } from './outline.js';
 import { splitLines } from './range.js';
 
@@ -30,6 +31,7 @@ export function startServer(connection: Connection): void {
   const outlines = new Map<string, DocumentSymbol[]>();
   /** The refusal to format which was shown last, so that format on save does not repeat it. */
   const refusals = new Map<string, string>();
+  const navigation = provideNavigation(connection, documents);
   let diagnosticsEnabled = true;
 
   const cancel = (uri: string): void => {
@@ -67,14 +69,16 @@ export function startServer(connection: Connection): void {
     );
   };
 
-  connection.onInitialize(({ initializationOptions }) => {
-    const settings = (initializationOptions ?? {}) as Settings;
+  connection.onInitialize((params) => {
+    navigation.initialize(params);
+    const settings = (params.initializationOptions ?? {}) as Settings;
     diagnosticsEnabled = settings.diagnostics?.enable !== false;
     return {
       capabilities: {
         textDocumentSync: TextDocumentSyncKind.Incremental,
         documentSymbolProvider: true,
         documentFormattingProvider: true,
+        ...NAVIGATION_CAPABILITIES,
       },
     };
   });

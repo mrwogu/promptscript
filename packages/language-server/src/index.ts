@@ -6,6 +6,15 @@
  */
 export { diagnose } from './diagnostics.js';
 export { formatEdits } from './format.js';
+export {
+  definitionsAt,
+  readNavigation,
+  referencesAt,
+  type ImportPlace,
+  type NamePlace,
+  type Navigation,
+} from './navigation.js';
+export { localImportTarget } from './local-import.js';
 export { outline, type Outline } from './outline.js';
 export { toRange, splitLines } from './range.js';
 export { RULE_READINGS, type RuleReading, type FileFacts } from './rules.js';

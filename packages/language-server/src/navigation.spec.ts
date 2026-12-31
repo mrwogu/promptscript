@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest';
+import { definitionsAt, readNavigation, referencesAt, type Navigation } from './navigation.js';
+
+const FILE = `@inherit ./parent
+@use ./base as b
+@standards {
+  code: {
+    style: "clean"
+  }
+}
+@skills {
+  @use ./phases/one
+  review: {
+    description: "Review"
+  }
+}
+@extend standards.code {
+  style: "strict"
+}
+@extend skills.review {
+  description: "Look"
+}
+@extend b.identity {
+  role: "x"
+}
+@override standards.code.style {
+  "new"
+}
+`;
+
+/** The places as "line:word". */
+const cut = ({ text }: Navigation, places: readonly { start: number; end: number }[]): string[] =>
+  places.map(
+    ({ start, end }) => `${text.slice(0, start).split('\n').length}:${text.slice(start, end)}`
+  );
+
+/** The offset inside of `word` in the first line which holds `line`. */
+const at = (text: string, line: string, word: string): number =>
+  text.indexOf(word, text.indexOf(line)) + 1;
+
+describe('readNavigation', () => {
+  it('finds the paths of all imports in source order', () => {
+    const read = readNavigation(FILE);
+
+    expect(cut(read, read.imports)).toEqual(['1:./parent', '2:./base', '9:./phases/one']);
+    expect(read.complete).toBe(true);
+  });
+
+  it('finds an import in the body of @extend and @override', () => {
+    const read = readNavigation('@extend a {\n  @use ./x\n}\n@override b {\n  @use ./y\n}\n');
+
+    expect(cut(read, read.imports)).toEqual(['2:./x', '5:./y']);
+  });
+
+  it.each([
+    ['a block', '@extend standards.code', 'standards', ['3:standards']],
+    ['a field', '@extend standards.code', 'code', ['4:code']],
+    ['a nested field', '@override standards', 'style', ['5:style']],
+    ['a skill', '@extend skills.review', 'review', ['10:review']],
+    ['an alias', '@extend b.identity', 'b.', ['2:b']],
+    ['a block of an imported file', '@extend b.identity', 'identity', []],
+    ['a name which is the definition', '@standards {', 'standards', ['3:standards']],
+    ['a value', '  description: "Review"', 'Review', []],
+  ])('leads to %s', (_, line, word, places) => {
+    const read = readNavigation(FILE);
+
+    expect(cut(read, definitionsAt(read, at(FILE, line, word)))).toEqual(places);
+  });
+
+  it('leads to every block with the name, also under its other name', () => {
+    const text =
+      '@shortcuts {\n  a: "x"\n}\n@commands {\n  b: "y"\n}\n@extend commands.a {\n  c: 1\n}\n';
+    const read = readNavigation(text);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', 'commands')))).toEqual([
+      '1:shortcuts',
+      '4:commands',
+    ]);
+    expect(cut(read, definitionsAt(read, at(text, '@extend', 'a {')))).toEqual(['2:a']);
+  });
+
+  it('reads one name alone as a block, also when an alias has this name', () => {
+    const text = '@use ./x as notes\n@notes {\n  a: 1\n}\n@extend notes {\n  a: 2\n}\n';
+    const read = readNavigation(text);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', 'notes')))).toEqual(['2:notes']);
+  });
+
+  it.each([
+    ['agents.dev.tools', 'dev', '2:dev'],
+    ['dev.tools', 'dev', '2:dev'],
+    ['dev.tools', 'tools', '3:tools'],
+    ['agents.team.lead.tools', 'lead', '5:"team.lead"'],
+    ['agents.team.lead.tools', 'tools', '6:tools'],
+  ])('finds the agent of @extend %s at %s', (target, word, place) => {
+    const text = `@agents {
+  dev: {
+    tools: ["Read"]
+  }
+  "team.lead": {
+    tools: ["Read"]
+  }
+}
+@extend ${target} {
+  a: 1
+}
+`;
+    const read = readNavigation(text);
+
+    expect(cut(read, definitionsAt(read, at(text, '@extend', word)))).toEqual([place]);
+  });
+
+  it('finds all references of a name', () => {
+    const read = readNavigation(FILE);
+    const offset = at(FILE, '  code: {', 'code');
+
+    expect(cut(read, referencesAt(read, offset, true))).toEqual(['4:code', '14:code', '23:code']);
+    expect(cut(read, referencesAt(read, offset, false))).toEqual(['14:code', '23:code']);
+    expect(referencesAt(read, FILE.length, true)).toEqual([]);
+  });
+
+  it('does not mix fields with the same name of two blocks', () => {
+    const text = '@a {\n  x: 1\n}\n@b {\n  x: 1\n}\n@extend b.x {\n  y: 1\n}\n';
+    const read = readNavigation(text);
+
+    expect(cut(read, referencesAt(read, at(text, '@a', 'x'), true))).toEqual(['2:x']);
+  });
+
+  it('reads the known part of a target which is not finished', () => {
+    const read = readNavigation('@standards {\n  a: 1\n}\n@extend standards.\n@extend\n');
+
+    expect(cut(read, read.names)).toEqual(['1:standards', '2:a', '4:standards']);
+  });
+});
+
+describe('readNavigation of a broken text', () => {
+  // The words of the text look like blocks, so the parser leaves out everything behind it
+  const broken = FILE.replace(
+    '@standards {',
+    '@knowledge {\n  """\nSee:\n}\n@evil {\n  x: 1\n}\nOutput:\n  """\n}\n@standards {\n  na'
+  );
+
+  it('keeps the names behind the mistake at their new place', () => {
+    const good = readNavigation(FILE);
+
+    const alone = readNavigation(broken);
+    const read = readNavigation(broken, good);
+
+    expect(alone.complete).toBe(false);
+    expect(definitionsAt(alone, at(broken, '@extend standards', 'code'))).toEqual([]);
+    const found = definitionsAt(read, at(broken, '@extend standards', 'code'));
+    expect(cut(read, found)).toEqual(['15:code']);
+    expect(cut(read, read.imports)).toEqual(['1:./parent', '2:./base', '20:./phases/one']);
+  });
+
+  it('drops an old name whose text has changed', () => {
+    const good = readNavigation('@a {\n  one: 1\n}\n@extend a.one {\n  b: 1\n}\n');
+
+    const read = readNavigation('@a {\n  onetwo\n}\n@extend a.one {\n  b: 1\n}\n', good);
+
+    expect(cut(read, read.names)).toEqual(['1:a', '4:a', '4:one']);
+  });
+
+  it('has each name once', () => {
+    const good = readNavigation(FILE);
+
+    const read = readNavigation(`${FILE}@re {\n  na\n}\n`, good);
+
+    expect(read.names.slice(0, -1)).toEqual(good.names);
+  });
+});

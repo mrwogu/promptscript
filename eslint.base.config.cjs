@@ -91,7 +91,7 @@ const moduleBoundaryRules = [
   // Language server analyses the text of one file, it never compiles
   {
     sourceTag: 'scope:language-server',
-    onlyDependOnLibsWithTags: ['scope:core', 'scope:parser', 'scope:validator'],
+    onlyDependOnLibsWithTags: ['scope:core', 'scope:parser', 'scope:resolver', 'scope:validator'],
   },
   // Compiler depends on core, resolver, validator, formatters
   {

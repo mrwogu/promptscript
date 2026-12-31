@@ -240,8 +240,8 @@ describe('startServer', () => {
         })
       )?.map((symbol) => symbol.name);
 
-    await session.open('@meta {\n  id: "');
-    expect(await symbols()).toEqual([]);
+    await session.open('@identity {\n  id: "');
+    expect(await symbols()).toEqual(['@identity']);
     await session.change(2, META);
     expect(await symbols()).toEqual(['@meta']);
     await session.change(3, `${META}@identity {\n  id: "`);
