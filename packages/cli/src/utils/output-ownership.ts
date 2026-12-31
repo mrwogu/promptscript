@@ -23,6 +23,22 @@ export function hasPromptScriptMarker(content: string): boolean {
   return lines.some((line) => PROMPTSCRIPT_MARKERS.some((marker) => line.includes(marker)));
 }
 
+const STAMP = String.raw`(?:static|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)`;
+// Older releases wrote no source
+const SOURCE = String.raw`(?: \| source: [^\n]+ \| target: [\w-]+)?`;
+const FIRST_KEY_MARKER = new RegExp(`^---\n# promptscript-generated: ${STAMP}${SOURCE}\n`);
+// The oldest releases wrote it below the frontmatter
+const BODY_MARKER = new RegExp(
+  String.raw`^(?:---\n(?:(?!---\n)[^\n]*\n)*---\n\n*)?<!-- PromptScript ` +
+    `${STAMP}${SOURCE} - do not edit -->(?:\n|$)`
+);
+
+/** Whether a SKILL.md has the whole marker in a place where compile writes it. */
+export function isMarkedSkillFile(content: string): boolean {
+  const text = content.replace(/^\uFEFF/, '').replaceAll('\r\n', '\n');
+  return FIRST_KEY_MARKER.test(text) || BODY_MARKER.test(text);
+}
+
 export function isPromptScriptOwnedOutput(path: string, content: string): boolean {
   // Only the header counts: hook commands in this file carry a marker too
   if (isCodexConfigPath(path)) return isUneditedGeneratedFile(content);

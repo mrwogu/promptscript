@@ -2435,6 +2435,12 @@ Sync fails if any locked commit cannot be downloaded. After syncing, compilation
 A `file://` registry without a host is stored under `file/<name>-<hash>`. Its lockfile key is an
 absolute path, so the vendored copy is only used where that same URL is configured.
 
+A repository which is not `host/owner/repo`, such as `gitlab.com/group/team/base`, is stored under
+`_nested/<name>-<hash>`. So it can't lie inside the copy of another repository. Version 2.0.2 and older
+stored it under `gitlab.com/group/team/base`. Such a copy still works, and the next `prs vendor sync`
+moves it. An older version can't read the `_nested` folder, so after that sync the whole team needs
+the new version.
+
 Commit the directory with `git add --force .promptscript/vendor`, see [Committing the Vendor Directory](../guides/registry.md#committing-the-vendor-directory). Sync also writes a `.gitattributes` there, so that Git does not change line endings.
 
 Tracked symbolic links must resolve to tracked regular files inside the same repository and outside retained Git metadata. Broken, external, directory, and retargeted symbolic links fail verification.

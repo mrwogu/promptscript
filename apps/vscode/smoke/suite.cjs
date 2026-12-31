@@ -51,6 +51,14 @@ exports.run = async function run() {
   });
   assert.ok(edits.length > 0, 'Format Document gave no edit');
 
+  const completion = await vscode.commands.executeCommand(
+    'vscode.executeCompletionItemProvider',
+    uri,
+    new vscode.Position(2, 0)
+  );
+  const offered = completion.items.map((item) => item.label);
+  assert.ok(offered.includes('@identity'), `Completion offered ${offered.join(', ')}`);
+
   await vscode.workspace
     .getConfiguration('promptscript')
     .update('diagnostics.enable', false, vscode.ConfigurationTarget.Global);
