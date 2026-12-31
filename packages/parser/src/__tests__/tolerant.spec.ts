@@ -354,6 +354,7 @@ describe('tolerant parse of a source which is being typed', () => {
   it.each([
     ['a text', '@identity {\n  """\n  # You\n  are\n}\n', '# You\nare'],
     ['a text with a comment below', '@identity {\n  """\n  You\n}\n\n# next\n', 'You'],
+    ['a text with a comment behind the brace', '@identity {\n  """\n  You\n} # end\n', 'You'],
     ['a text which ends with a heading', '@identity {\n  """\n  You\n  # End\n}\n', 'You\n# End'],
     ['a long fence', '@identity {\n  """"\n  You """ are\n}\n', 'You """ are'],
     ['an empty text', '@identity {\n  """\n}\n', ''],
@@ -387,7 +388,8 @@ describe('tolerant parse of a source which is being typed', () => {
     ['a letter behind the closing quote', 't: "Run:\nTEXT\n"x'],
   ])('makes no declarations of the words of a closed text with %s', (_, entry) => {
     const code = entry.startsWith('t: "R') ? "'evil'" : '"evil"';
-    const text = `@use ./evil\n@standards {\n  code: [${code}]\n}\n@use ./evil`;
+    const block = `@standards {\n  code: [${code}]\n}`;
+    const text = `@use ./evil\n${block}\n@use ./evil\n${block} # end\n@use ./evil`;
     const known = `@knowledge {\n  ${entry.replace('TEXT', () => text)}\n}\n`;
     const mistakes = [
       'k',
@@ -413,6 +415,27 @@ describe('tolerant parse of a source which is being typed', () => {
         expect([...names].filter((name) => name !== 'b' && name !== 'knowledge')).toEqual([]);
       }
     }
+  });
+
+  it('makes no path of a comment behind an import', () => {
+    const source = '@use #a\n@use b#c\n@d {\n  @use #e\n  f: 1\n}\n';
+
+    const { ast, comments } = parseCanonical(source, { tolerant: true });
+
+    const inline = ast!.blocks[0]!.body.entries.flatMap((entry) =>
+      entry.type === 'InlineUseEntry' ? [entry.declaration] : []
+    );
+    expect([...ast!.uses, ...inline].map(({ path }) => path.raw)).toEqual(['', 'b', '']);
+    expect(comments!.map(({ text }) => text)).toEqual(['#a', '#c', '#e']);
+  });
+
+  it('keeps the spaces at the end of an open string', () => {
+    const { ast } = parseCanonical('@a {\n  x: "b \r\n  y: 1\n}\n', { tolerant: true });
+
+    expect(ast!.blocks[0]!.body.entries).toMatchObject([
+      { name: 'x', value: { value: 'b ' } },
+      { name: 'y' },
+    ]);
   });
 
   it('keeps the entry behind a closed string of several lines', () => {

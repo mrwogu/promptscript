@@ -144,7 +144,12 @@ describe('parseForEditor', () => {
 
       expect(result.errors).toEqual([]);
       expect(result.ast).toEqual(parseCanonical(source, { filename: file }).ast);
-      const missing = offsetsIn(result.ast.operations).filter((at) => !result.ranges.has(at));
+      const { meta, operations } = result.ast;
+      const offsets = offsetsIn([operations, meta?.params]);
+      if (meta) offsets.push(meta.loc.offset!);
+      for (const { offset } of Object.values(meta?.fieldLocs ?? {})) offsets.push(offset!);
+      expect(offsets).not.toEqual([]);
+      const missing = offsets.filter((at) => !result.ranges.has(at));
       // The body of a block has its place in the "body" of the block
       const bodies = new Set([...result.ranges.values()].map(({ body }) => body?.start));
       expect(missing.filter((at) => !bodies.has(at))).toEqual([]);
@@ -266,6 +271,22 @@ describe('parseForEditor', () => {
 
   it('reports what the parser accepts and the visitor refuses', () => {
     expect(marked('@identity { a!: 1 }')).toMatchObject([['!', expect.stringContaining("'!'")]]);
+  });
+
+  it('reports what the visitor refuses next to a syntax error of another block', () => {
+    const refused = ['!', expect.stringContaining("'!'")];
+
+    expect(marked('@identity { a!: 1 }\n@broken')).toEqual([
+      refused,
+      [expect.any(String), expect.any(String)],
+    ]);
+    expect(marked('@broken\n@identity { a!: 1 }')).toContainEqual(refused);
+  });
+
+  it('does not report what is only wrong because the recovery left it out', () => {
+    const errors = marked('@meta { id: "a" }\n@override a.b {\n  c:\n}\n');
+
+    expect(errors).toEqual([['}', expect.not.stringContaining('non-empty')]]);
   });
 
   it('has an error whenever the strict parse has one', () => {

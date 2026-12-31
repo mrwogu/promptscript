@@ -5,6 +5,7 @@ import { LBrace, Meta, RBrace, TextBlock } from './lexer/tokens.js';
 import { collectComments, type Comment } from './comments.js';
 import { acquireParser, releaseParser } from './grammar/parser-pool.js';
 import { emptyNode, recoverSource } from './grammar/recover.js';
+import type { OffsetRange } from './ranges.js';
 import { createVisitor, type EnvProvider } from './grammar/visitor.js';
 import { describeParseErrors, visible } from './grammar/error-messages.js';
 import type { CanonicalProgram, Program } from '@promptscript/core';
@@ -114,7 +115,13 @@ export function parseCanonical(source: string, options: ParseOptions = {}): Cano
 
 /** A result with the syntax tree it was made of. */
 interface Reading extends CanonicalParseResult {
-  syntax?: { lexResult: ILexingResult; cst: CstNode; isRecovered: boolean };
+  syntax?: {
+    lexResult: ILexingResult;
+    cst: CstNode;
+    isRecovered: boolean;
+    /** What the visitor refuses in the declarations which parse as they are. */
+    refused: readonly ParseError[];
+  };
 }
 
 /** Without such a line there is no long fence, so there is nothing to read another way. */
@@ -361,9 +368,10 @@ function parseSource(source: string, options: ParseOptions, lexer: Lexer): Readi
   errors.push(...parsed.errors);
 
   const isRecovered = errors.length > 0;
+  let broken: readonly OffsetRange[] = [];
   if (isRecovered) {
     if (!isRecoveryMode) return { ast: null, errors, comments };
-    ({ lexResult, cst } = recoverSource(source));
+    ({ lexResult, cst, broken } = recoverSource(source));
     comments = collectComments(lexResult, filename, source);
   }
 
@@ -371,13 +379,17 @@ function parseSource(source: string, options: ParseOptions, lexer: Lexer): Readi
   try {
     const requestVisitor = visitorFor(options);
     const ast = requestVisitor.visit(cst, filename) as CanonicalProgram;
-    for (const diagnostic of requestVisitor.takeDiagnostics()) {
-      errors.push(new ParseError(diagnostic.message, diagnostic.loc));
-    }
+    const refused = requestVisitor
+      .takeDiagnostics()
+      .map(({ message, loc }) => new ParseError(message, loc));
+    errors.push(...refused);
     if (errors.length > 0 && !isRecoveryMode) {
       return { ast: null, errors, comments };
     }
-    return { ast, errors, comments, syntax: { lexResult, cst, isRecovered } };
+    const isInWhole = ({ location }: ParseError): boolean =>
+      !broken.some(({ start, end }) => location!.offset! >= start && location!.offset! < end);
+    const syntax = { lexResult, cst, isRecovered, refused: refused.filter(isInWhole) };
+    return { ast, errors, comments, syntax };
   } catch (err) {
     errors.push(
       new ParseError(`AST transformation: ${err instanceof Error ? err.message : String(err)}`, {
@@ -392,7 +404,7 @@ function parseSource(source: string, options: ParseOptions, lexer: Lexer): Readi
       ast: createCanonicalProgram({ operations: [], loc }),
       errors,
       comments,
-      syntax: { lexResult, cst: emptyNode('program'), isRecovered: false },
+      syntax: { lexResult, cst: emptyNode('program'), isRecovered: false, refused: [] },
     };
   }
 }
