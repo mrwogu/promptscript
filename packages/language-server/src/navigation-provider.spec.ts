@@ -56,8 +56,12 @@ describe('navigation over LSP', () => {
       new StreamMessageWriter(toServer)
     );
     messages = [];
-    client.onNotification(ShowMessageNotification.type, (message) => void messages.push(message));
-    client.onNotification(LogMessageNotification.type, (message) => void messages.push(message));
+    client.onNotification(ShowMessageNotification.type, (message) => {
+      messages.push(message);
+    });
+    client.onNotification(LogMessageNotification.type, (message) => {
+      messages.push(message);
+    });
     client.onRequest(ShowMessageRequest.type, (message) => {
       messages.push(message);
       return null;
