@@ -1,4 +1,4 @@
-import { CstParser, EOF } from 'chevrotain';
+import { CstParser, EOF, type CstNode, type IToken } from 'chevrotain';
 import {
   allTokens,
   At,
@@ -44,6 +44,9 @@ import {
 } from '../lexer/tokens.js';
 import { createErrorMessages } from './error-messages.js';
 
+/** Stops a parse which already has enough errors. */
+class ErrorLimitReached extends Error {}
+
 /**
  * PromptScript CST Parser.
  *
@@ -58,14 +61,41 @@ export class PromptScriptParser extends CstParser {
    */
   public source = '';
 
+  private errorsLeft = Infinity;
+
   constructor() {
     super(allTokens, {
       recoveryEnabled: true,
       maxLookahead: 3,
       nodeLocationTracking: 'full',
-      errorMessageProvider: createErrorMessages(() => this.source),
+      errorMessageProvider: createErrorMessages(() => {
+        // The parser asks for the text of each error before it saves it
+        if (this.errorsLeft-- <= 0) throw new ErrorLimitReached();
+        return this.source;
+      }),
     });
     this.performSelfAnalysis();
+  }
+
+  /**
+   * Parse tokens until there are more errors than `limit`. An error costs much more than a token,
+   * and a text with a missing quote can have one in each line. Without a tree the limit is reached.
+   *
+   * @internal
+   */
+  public parseUpTo(limit: number, tokens: IToken[]): CstNode | undefined {
+    this.input = tokens;
+    this.errorsLeft = limit;
+    try {
+      return this.program();
+    } catch (error) {
+      if (!(error instanceof ErrorLimitReached)) throw error;
+      // Chevrotain adds one for the tokens which are left
+      this.errors = this.errors.slice(0, limit);
+      return undefined;
+    } finally {
+      this.errorsLeft = Infinity;
+    }
   }
 
   /**
