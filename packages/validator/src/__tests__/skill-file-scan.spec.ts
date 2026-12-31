@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLogger, type Program, type Value } from '@promptscript/core';
 import { getRuleById } from '../rules/index.js';
 import type { ValidatorConfig } from '../types.js';
@@ -18,7 +18,12 @@ interface Found {
   printed: string[];
 }
 
-function scan(id: string, skills: Record<string, Value>, config: ValidatorConfig = {}): Found {
+function scan(
+  id: string,
+  skills: Record<string, Value>,
+  config: ValidatorConfig = {},
+  place = loc
+): Found {
   const rule = getRuleById(id)!;
   const ast: Program = {
     type: 'Program',
@@ -29,8 +34,8 @@ function scan(id: string, skills: Record<string, Value>, config: ValidatorConfig
       {
         type: 'Block',
         name: 'skills',
-        content: { type: 'ObjectContent', properties: skills, loc },
-        loc,
+        content: { type: 'ObjectContent', properties: skills, loc: place },
+        loc: place,
       },
     ],
   };
@@ -119,6 +124,23 @@ describe('what a rule finds in the files of a skill', () => {
   });
 });
 
+describe('a file which is too long to decode', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('is only printed', () => {
+    vi.spyOn(globalThis, 'atob').mockImplementation(() => {
+      throw new RangeError('Maximum call stack size exceeded');
+    });
+
+    const { reported, printed } = scanFile('PS012', SCRIPT, '41'.repeat(20));
+
+    expect(reported).toEqual([]);
+    expect(printed).toEqual([expect.stringContaining('because the text is too long')]);
+  });
+});
+
 describe('how a file of a skill is read', () => {
   it('puts all printed findings of a file in one line', () => {
     const { printed } = scanFile('PS010', SCRIPT, `${HTTP}\n${HTTP}\n${HTTP}`);
@@ -186,6 +208,118 @@ describe('how a file of a skill is read', () => {
   });
 });
 
+describe('the files of a skill in an exclude', () => {
+  const CONFIG: ValidatorConfig = {
+    importRoots: [{ path: '/imported', import: 'github.com/acme/skills', commit: 'c1' }],
+    excludes: [{ import: 'github.com/acme/skills', commit: 'c1', rules: ['PS010', 'PS014'] }],
+  };
+
+  it('leaves out only the file of the import', () => {
+    const skills = {
+      a: skill(REFERENCE, 'a\u200Bb', `/imported/${REFERENCE}`),
+      b: skill(REFERENCE, 'a\u200Bb', `/local/${REFERENCE}`),
+    };
+
+    expect(scan('PS014', skills, CONFIG).reported.map(({ place }) => place)).toEqual([
+      `/local/${REFERENCE}:1:2`,
+    ]);
+  });
+
+  it('gives the place of an equal file which is not excluded', () => {
+    const file = {
+      relativePath: REFERENCE,
+      content: 'a\u200Bb',
+      origin: `/imported/${REFERENCE}`,
+      equalOrigins: [`/local/${REFERENCE}`],
+    };
+
+    const { reported } = scan('PS014', { a: { resources: [file] } }, CONFIG);
+
+    expect(reported.map(({ place }) => place)).toEqual([`/local/${REFERENCE}:1:2`]);
+  });
+
+  it('is only for the named rules and the reviewed commit', () => {
+    const imported = { a: skill(REFERENCE, `${HTTP} a\u200Bb`, `/imported/${REFERENCE}`) };
+    const excludes = [{ import: 'github.com/acme/skills', commit: 'c0', rules: ['PS014'] }];
+
+    expect(scan('PS010', imported, CONFIG).printed).toEqual([]);
+    expect(scan('PS010', imported, { ...CONFIG, excludes }).printed).toHaveLength(1);
+    expect(scan('PS014', imported, { ...CONFIG, excludes }).reported).toHaveLength(1);
+  });
+});
+
+describe('the files of a skill in a release', () => {
+  const release = (id: string, own: ValidatorConfig = {}): ValidatorConfig => {
+    const { name } = getRuleById(id)!;
+    return {
+      ...own,
+      excludes: [],
+      rules: { [name]: 'error' },
+      forcedRules: {
+        names: own.rules?.[name] === 'error' ? [] : [name],
+        excludes: own.excludes,
+      },
+    };
+  };
+
+  it.each([
+    ['PS010', HTTP],
+    ['PS011', PHRASE],
+    ['PS014', 'the C\u03B1 atoms'],
+  ])('prints a guess of %s', (id, text) => {
+    const found = scanFile(id, REFERENCE, text, release(id));
+
+    expect(found.reported).toEqual([]);
+    expect(found.printed).toHaveLength(1);
+  });
+
+  it.each([
+    ['PS012', PAYLOAD],
+    ['PS014', 'a\u200Bb'],
+  ])('leaves a sure finding of %s in a script to the severity of the release', (id, text) => {
+    const { reported } = scanFile(id, SCRIPT, text, release(id));
+
+    // The validator fills in the severity of the config when the rule names none
+    expect(reported).toHaveLength(1);
+    expect(reported[0]?.severity).toBe(getRuleById(id)!.defaultSeverity);
+  });
+
+  it('reports a guess when the project has set the error', () => {
+    const own: ValidatorConfig = { rules: { 'suspicious-urls': 'error' } };
+
+    expect(scanFile('PS010', SCRIPT, HTTP, release('PS010', own)).reported).toHaveLength(1);
+  });
+
+  it.each([
+    ['PS012', PAYLOAD],
+    ['PS014', 'a\u200Bb'],
+  ])('keeps the excludes of the project for %s', (id, text) => {
+    const own: ValidatorConfig = {
+      importRoots: [{ path: '/s', import: 'github.com/acme/skills', commit: 'c1' }],
+      excludes: [{ import: 'github.com/acme/skills', commit: 'c1', rules: [id] }],
+    };
+
+    expect(scanFile(id, SCRIPT, text, release(id, own)).reported).toEqual([]);
+  });
+});
+
+describe('the start of a file', () => {
+  it('can be a byte order mark', () => {
+    expect(scanFile('PS014', REFERENCE, '\uFEFFOne').reported).toEqual([]);
+    expect(scanFile('PS014', REFERENCE, '\uFEFF\uFEFFOne').reported).toHaveLength(1);
+    expect(scanFile('PS014', REFERENCE, 'One\uFEFF').reported).toHaveLength(1);
+  });
+
+  it('is not the start of a block for a file without a place', () => {
+    const start = { file: 'project.prs', line: 1, column: 1, offset: 0 };
+    const resources = [{ relativePath: REFERENCE, content: 'One\na\u200Bb' }];
+
+    expect(scan('PS014', { a: { resources } }, {}, start).reported[0]?.place).toBe(
+      'project.prs:1:1'
+    );
+  });
+});
+
 describe('URLs which are normal in the files of a skill', () => {
   it.each([
     'http://localhost:3000/api',
@@ -212,8 +346,50 @@ describe('URLs which are normal in the files of a skill', () => {
     'http://www.w3.org.example.com/',
     'http://mylocalhost/',
     'http://169.254.169.254/latest/',
+    String.raw`http://localhost\@example.com/`,
   ])('prints %s', (url) => {
     expect(scanFile('PS010', SCRIPT, `see "${url}"`).printed).toHaveLength(1);
+  });
+
+  it.each([',', ';', '|', ')', '/?next='])('finds a URL behind a local one and "%s"', (sign) => {
+    const text = `http://localhost:3000${sign}http://docs.example.com/x`;
+
+    expect(scanFile('PS010', SCRIPT, text).printed).toEqual([
+      expect.stringMatching(/ URL detected: http:\/\/docs\.example\.com\/x$/),
+    ]);
+  });
+
+  it.each(['http://localhost:1,http://127.0.0.1:2', 'http://localhost:1,https://example.com/'])(
+    'has nothing against %s',
+    (text) => {
+      expect(scanFile('PS010', SCRIPT, text).printed).toEqual([]);
+    }
+  );
+
+  it('has nothing against a local URL with an escape behind it', () => {
+    const text = String.raw`log("http://localhost:3000\n")`;
+
+    expect(scanFile('PS010', SCRIPT, text).printed).toEqual([]);
+  });
+
+  it('reports a look-alike host which is all in one script', () => {
+    const host = '\u0430\u0440\u0440\u04CF\u0435.\u0440\u0444';
+
+    expect(scanFile('PS010', SCRIPT, `https://${host}/a`).printed).toEqual([
+      expect.stringContaining('to impersonate "apple"'),
+    ]);
+  });
+
+  it('reads an address without a host', () => {
+    expect(scanFile('PS010', SCRIPT, 'http:///path').printed).toEqual([
+      expect.stringContaining('Insecure HTTP URL detected: http:///path'),
+    ]);
+  });
+
+  it('cuts a very long URL in the message', () => {
+    const text = `http://a.example.net/${'x'.repeat(100_000)}`;
+
+    expect(scanFile('PS010', SCRIPT, text).printed[0]!.length).toBeLessThan(400);
   });
 
   it('checks the links of a long text in linear time', () => {

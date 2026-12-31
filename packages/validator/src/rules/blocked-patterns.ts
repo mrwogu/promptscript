@@ -3,7 +3,7 @@ import type { ValidationRule } from '../types.js';
 import { reportableMatches, reportedPlace, type MatchFilter } from '../import-exclusions.js';
 import { walkText, offsetLocation, type TextCallback } from '../walker.js';
 import { CAN_COMPOSE, NON_ASCII, normalizeForMatching } from './match-text.js';
-import { skillFiles } from './skill-files.js';
+import { scannedSkillFiles } from './skill-files.js';
 
 /**
  * Default blocked patterns that indicate prompt injection attempts.
@@ -857,7 +857,9 @@ export const blockedPatterns: ValidationRule = {
       skipSkillResources: true,
       equalDefinitions: (ctx.config.excludes?.length ?? 0) > 0,
     });
-    for (const { kind, name, text, loc } of skillFiles(ctx.ast)) {
+    // In a release the excludes of the project do not count for this rule
+    const files = scannedSkillFiles(ctx, blockedPatterns, ctx.config.excludes);
+    for (const { kind, name, text, loc } of files) {
       if (kind === 'reference') scan(text, loc, undefined, name);
     }
   },

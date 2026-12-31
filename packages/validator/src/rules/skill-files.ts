@@ -12,6 +12,10 @@ export interface SkillFile {
   text: string;
   /** The start of the file, or the place of the block when the file is not known */
   loc: SourceLocation;
+  /** Whether `loc` is in the file itself */
+  isPlaced: boolean;
+  /** Other files with the same text, which the skill lists for the same path */
+  equalFiles: string[];
 }
 
 /** What a rule finds in a text */
@@ -26,40 +30,60 @@ function isReferenceFile(path: string): boolean {
   return `/${path}`.includes('/references/') || /\.(?:md|mdx|txt)$/i.test(path);
 }
 
+function startOf(file: string): SourceLocation {
+  return { file, line: 1, column: 1, offset: 0 };
+}
+
 /** The text files of all skills with their place. A file of two skills is there once. */
-export function skillFiles(ast: Program): SkillFile[] {
+function skillFiles(ast: Program): SkillFile[] {
   const seen = new Set<string>();
   return skillObjects(ast).flatMap(({ skillName, skill, loc }) => {
     const resources: unknown[] = Array.isArray(skill['resources']) ? skill['resources'] : [];
     return resources.flatMap((resource): SkillFile[] => {
-      const { relativePath, content, origin } = (resource ?? {}) as Record<string, unknown>;
+      const { relativePath, content, origin, equalOrigins } = (resource ?? {}) as Record<
+        string,
+        unknown
+      >;
       if (typeof relativePath !== 'string' || typeof content !== 'string') return [];
       // On Windows the resolver gives a path with backslashes
       const path = relativePath.replaceAll('\\', '/');
       const kind = isReferenceFile(path) ? 'reference' : 'other';
       const name = `"${path}" of the skill "${skillName}"`;
-      if (typeof origin !== 'string') return [{ kind, name, text: content, loc }];
+      if (typeof origin !== 'string')
+        return [{ kind, name, text: content, loc, isPlaced: false, equalFiles: [] }];
       // The same file can be a reference of one skill and no reference of another one
-      const key = `${kind}\n${origin}\n${content}`;
+      const key = [kind, origin, equalOrigins, content].join('\n');
       if (seen.has(key)) return [];
       seen.add(key);
-      return [{ kind, name, text: content, loc: { file: origin, line: 1, column: 1, offset: 0 } }];
+      const equalFiles = Array.isArray(equalOrigins) ? (equalOrigins as string[]) : [];
+      return [{ kind, name, text: content, loc: startOf(origin), isPlaced: true, equalFiles }];
     });
   });
 }
 
-/** The skill files which a rule has to read: those which no exclude of the project covers. */
-export function scannedSkillFiles(ctx: RuleContext, rule: ValidationRule): SkillFile[] {
-  return skillFiles(ctx.ast).filter(({ loc }) => !isRuleExcludedForLocation(rule, loc, ctx.config));
+/**
+ * The skill files which a rule has to read: those which no exclude of the project covers. When an
+ * exclude covers only one of two equal files, the place is in the other one.
+ */
+export function scannedSkillFiles(
+  ctx: RuleContext,
+  rule: ValidationRule,
+  excludes = ctx.config.forcedRules?.excludes ?? ctx.config.excludes
+): SkillFile[] {
+  const config = { ...ctx.config, excludes };
+  return skillFiles(ctx.ast).flatMap((file) => {
+    const loc = [file.loc, ...file.equalFiles.map(startOf)].find(
+      (place) => !isRuleExcludedForLocation(rule, place, config)
+    );
+    return loc ? [{ ...file, loc }] : [];
+  });
 }
 
 /** The places of findings, in the order of the text. The text is read once for all of them. */
 function placed(
-  { text, loc }: SkillFile,
+  { text, loc, isPlaced }: SkillFile,
   findings: readonly TextFinding[]
 ): { finding: TextFinding; line: number; location: SourceLocation }[] {
-  // Without an origin the location is the one of the block, which has no line of the file
-  const startsFile = loc.offset === 0 && loc.line === 1;
   let line = 1;
   let lineStart = 0;
   let lineEnd = text.indexOf('\n');
@@ -72,7 +96,7 @@ function placed(
         lineEnd = text.indexOf('\n', lineStart);
       }
       const column = finding.index - lineStart + 1;
-      const location = startsFile ? { ...loc, line, column, offset: finding.index } : loc;
+      const location = isPlaced ? { ...loc, line, column, offset: finding.index } : loc;
       return { finding, line, location };
     });
 }
@@ -102,7 +126,7 @@ export function reportInFile(
 /**
  * Print what is only a guess in a skill file, as one warning for the file. It goes to the logger
  * like the warnings of the resolver, so `--strict` does not fail because of it. A project which
- * sets the rule to `error` gets errors.
+ * sets the rule to `error` gets errors. A release does this too, but not for a guess.
  */
 export function printInFile(
   ctx: RuleContext,
@@ -110,7 +134,8 @@ export function printInFile(
   file: SkillFile,
   findings: readonly TextFinding[]
 ): void {
-  if (ctx.config.rules?.[rule.name] === 'error') {
+  const isForced = ctx.config.forcedRules?.names.includes(rule.name) ?? false;
+  if (ctx.config.rules?.[rule.name] === 'error' && !isForced) {
     reportInFile(ctx, file, findings);
     return;
   }

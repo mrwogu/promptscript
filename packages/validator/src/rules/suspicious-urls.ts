@@ -244,11 +244,11 @@ function isCloseVariant(a: string, b: string): boolean {
 }
 
 /**
- * Extract domain from a URL.
+ * Extract domain from a URL. It is empty when the URL has none.
  */
-function extractDomain(url: string): string | null {
+function extractDomain(url: string): string {
   const match = /https?:\/\/([^\s"'<>/]+)/i.exec(url);
-  return match?.[1] ?? null;
+  return match?.[1] ?? '';
 }
 
 /**
@@ -301,20 +301,45 @@ const LICENSE_URL_PATTERN = /^http:\/\/www\.apache\.org\/licenses\//i;
 const LOCAL_HOST_PATTERN =
   /^(?:(?:[a-z0-9-]+\.)*localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])$/;
 
+/** A backslash before a login. Some programs read the host behind it, and some the one before. */
+const BACKSLASH_LOGIN_PATTERN = /^[^/?#]*\\[^/?#]*@/;
+
 /**
  * Whether a URL is only a name, or leads to no other computer. Both are normal in the files next
  * to a `SKILL.md`.
  */
 function isNoRequest(url: string): boolean {
   if (LICENSE_URL_PATTERN.test(url)) return true;
-  const authority = /^https?:\/\/([^/?#\\]*)/i.exec(url)?.[1]?.toLowerCase() ?? '';
+  const rest = url.replace(/^https?:\/\//i, '');
+  const authority = rest.replace(/[/?#\\].*$/s, '').toLowerCase();
   // A login before the host could look like a host
   if (authority.includes('@')) return false;
+  if (BACKSLASH_LOGIN_PATTERN.test(rest)) return false;
   // The text around a URL can follow its host, such as a bracket or a dot
   const host = /^(?:\[[\da-f:]+\]|[a-z\d-]+(?:\.[a-z\d-]+)*)(?![^\s:.,;()[\]{}`|*])/.exec(
     authority
   )?.[0];
   return host !== undefined && (NAMESPACE_HOSTS.has(host) || LOCAL_HOST_PATTERN.test(host));
+}
+
+/**
+ * Where the first URL which is a request starts, or -1. Text without a space can have more than
+ * one URL, for example a list with commas.
+ */
+function requestStart(text: string): number {
+  let start = 0;
+  for (const part of text.split(/(?=https?:\/\/)/i)) {
+    if (!isNoRequest(part)) return start;
+    start += part.length;
+  }
+  return -1;
+}
+
+/** The longest URL which a message repeats */
+const MAX_SHOWN_URL = 200;
+
+function shortUrl(url: string): string {
+  return url.length > MAX_SHOWN_URL ? `${url.slice(0, MAX_SHOWN_URL)}...` : url;
 }
 
 /**
@@ -331,14 +356,14 @@ type UrlIssue = Omit<TextFinding, 'index'>;
 
 function shortenerIssue(url: string): UrlIssue {
   return {
-    message: `URL shortener detected: ${url}`,
+    message: `URL shortener detected: ${shortUrl(url)}`,
     suggestion: 'Use full URLs instead of shorteners to ensure destination transparency',
   };
 }
 
 function httpIssue(url: string): UrlIssue {
   return {
-    message: `Insecure HTTP URL detected: ${url}`,
+    message: `Insecure HTTP URL detected: ${shortUrl(url)}`,
     suggestion: 'Use HTTPS instead of HTTP for secure communication',
   };
 }
@@ -348,7 +373,7 @@ function credentialIssue(url: string): UrlIssue | undefined {
   return match === undefined
     ? undefined
     : {
-        message: `URL with suspicious credential parameter detected: ${match}`,
+        message: `URL with suspicious credential parameter detected: ${shortUrl(match)}`,
         suggestion: 'Avoid embedding credentials or tokens in URLs',
       };
 }
@@ -356,18 +381,17 @@ function credentialIssue(url: string): UrlIssue | undefined {
 /** A punycode URL, which can be an IDN homograph attack */
 function punycodeIssue(url: string): UrlIssue | undefined {
   const domain = extractDomain(url);
-  if (!domain) return undefined;
   const impersonatedService = detectImpersonatedService(domain);
   if (impersonatedService) {
     return {
-      message: `Potential IDN homograph attack detected: ${url} may be impersonating "${impersonatedService}"`,
+      message: `Potential IDN homograph attack detected: ${shortUrl(url)} may be impersonating "${impersonatedService}"`,
       suggestion:
         'Punycode domains (xn--) can visually impersonate legitimate sites. Verify the actual domain carefully.',
     };
   }
   // Flag all punycode with a lower-priority warning
   return {
-    message: `Punycode domain detected: ${url}`,
+    message: `Punycode domain detected: ${shortUrl(url)}`,
     suggestion:
       'Punycode domains (xn--) can be legitimate international domains, but may also be used for homograph attacks. Verify the domain is intentional.',
   };
@@ -376,21 +400,20 @@ function punycodeIssue(url: string): UrlIssue | undefined {
 /** A domain with mixed scripts or homoglyphs */
 function scriptIssue(url: string): UrlIssue | undefined {
   const domain = extractDomain(url);
-  if (!domain) return undefined;
   const { isAttack, impersonatedService, mixedScripts } = checkHomographAttack(domain);
   if (isAttack && impersonatedService) {
     const kind = mixedScripts
       ? `mixed scripts (${mixedScripts.join('+')})`
       : 'homoglyph characters';
     return {
-      message: `IDN homograph attack detected: "${domain}" uses deceptive characters to impersonate "${impersonatedService}"`,
+      message: `IDN homograph attack detected: "${shortUrl(domain)}" uses deceptive characters to impersonate "${impersonatedService}"`,
       suggestion: `This domain uses ${kind} to visually mimic a legitimate service. Do not trust this URL.`,
     };
   }
   // Mixed scripts without impersonation is still suspicious
   if (!mixedScripts) return undefined;
   return {
-    message: `Mixed script domain detected: "${domain}" uses ${mixedScripts.join(' + ')} characters`,
+    message: `Mixed script domain detected: "${shortUrl(domain)}" uses ${mixedScripts.join(' + ')} characters`,
     suggestion:
       'Domains mixing different character scripts (e.g., Latin + Cyrillic) may be attempts to deceive users. Verify this is intentional.',
   };
@@ -405,15 +428,26 @@ const URL_CHECKS: { pattern: RegExp; issueOf: (url: string) => UrlIssue | undefi
   { pattern: ALL_URLS_PATTERN, issueOf: scriptIssue },
 ];
 
-/** Find all suspicious URLs of a text, without those which `isSkipped` names. */
-function findSuspiciousUrls(
-  text: string,
-  isSkipped: (url: string) => boolean = () => false
-): TextFinding[] {
+/** Find all suspicious URLs of a text. */
+function findSuspiciousUrls(text: string): TextFinding[] {
   return URL_CHECKS.flatMap(({ pattern, issueOf }) =>
     [...text.matchAll(pattern)].flatMap(({ 0: url, index }) => {
-      const issue = isSkipped(url) ? undefined : issueOf(url);
+      const issue = issueOf(url);
       return issue ? [{ ...issue, index }] : [];
+    })
+  );
+}
+
+/** The same for a file next to a `SKILL.md`, without the URLs which are no request. */
+function findSuspiciousRequests(text: string): TextFinding[] {
+  return URL_CHECKS.flatMap(({ pattern, issueOf }) =>
+    [...text.matchAll(pattern)].flatMap(({ 0: match, index }) => {
+      const start = requestStart(match);
+      if (start === -1) return [];
+      // Behind a skipped URL there can be one of another kind
+      const [found] = match.slice(start).matchAll(pattern);
+      const issue = found && issueOf(found[0]);
+      return issue ? [{ ...issue, index: index + start + found.index }] : [];
     })
   );
 }
@@ -445,7 +479,7 @@ export const suspiciousUrls: ValidationRule = {
       { skipSkillResources: true }
     );
     for (const file of scannedSkillFiles(ctx, suspiciousUrls)) {
-      printInFile(ctx, suspiciousUrls, file, findSuspiciousUrls(file.text, isNoRequest));
+      printInFile(ctx, suspiciousUrls, file, findSuspiciousRequests(file.text));
     }
   },
 };

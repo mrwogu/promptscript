@@ -1,4 +1,3 @@
-import { TEXT_PARTS, type SourceLocation } from '@promptscript/core';
 import type { ValidationRule } from '../types.js';
 import { walkText, offsetLocation } from '../walker.js';
 import {
@@ -245,11 +244,14 @@ function findBidiChars(text: string): Array<{ char: string; description: string;
   return results;
 }
 
+// The `v` flag needs ES2024 in a literal, and the target is ES2022
+const JOINED_EMOJI_SOURCE = String.raw`^\p{RGI_Emoji_ZWJ_Sequence}$`;
+
 /**
  * Emojis which are joined to one, such as a person with a laptop. Unicode lists all of them, so
  * a joiner in another sequence of emojis is still reported and cannot carry a hidden text.
  */
-const JOINED_EMOJI_PATTERN = new RegExp(String.raw`^\p{RGI_Emoji_ZWJ_Sequence}$`, 'v');
+const JOINED_EMOJI_PATTERN = new RegExp(JOINED_EMOJI_SOURCE, 'v');
 
 /** What can be a joined emoji. Each part can have a skin tone or the mark for the emoji style. */
 const JOINER_RUN_PATTERN =
@@ -293,11 +295,6 @@ function findZeroWidthChars(
 interface UnicodeFinding extends TextFinding {
   /** A letter of another script in a word, which is only a guess: science has such words too */
   isLookalike?: true;
-}
-
-/** Whether a text is at the very start of its file. */
-function isFileStart(loc: SourceLocation): boolean {
-  return loc.line === 1 && loc.column === 1 && !loc[TEXT_PARTS];
 }
 
 /** Find the hidden and look-alike characters of a text, one finding for each kind. */
@@ -409,7 +406,8 @@ export const unicodeSecurity: ValidationRule = {
     walkText(
       ctx.ast,
       (text, loc) => {
-        for (const finding of findUnicodeIssues(text, isFileStart(loc))) {
+        // No text of a block is a whole file, so a byte order mark is none here
+        for (const finding of findUnicodeIssues(text, false)) {
           const { message, index, suggestion } = finding;
           ctx.report({ message, location: offsetLocation(loc, text, index), suggestion });
         }
@@ -417,7 +415,7 @@ export const unicodeSecurity: ValidationRule = {
       { skipSkillResources: true }
     );
     for (const file of scannedSkillFiles(ctx, unicodeSecurity)) {
-      const findings = findUnicodeIssues(file.text, isFileStart(file.loc));
+      const findings = findUnicodeIssues(file.text, file.isPlaced);
       const guesses = findings.filter(({ isLookalike }) => isLookalike);
       const hidden = findings.filter(({ isLookalike }) => !isLookalike);
       // Code can need such a character, for example in a table of characters

@@ -810,12 +810,8 @@ describe('characters which PS014 allows in every text', () => {
     ]);
   });
 
-  it('allows a byte order mark only as the first character of a file', () => {
-    const start = { file: 'SKILL.md', line: 1, column: 1 };
-
-    expect(issues('\uFEFFOne', start)).toEqual([]);
-    expect(issues('\uFEFF\uFEFFOne', start)).toHaveLength(1);
-    expect(issues('One\uFEFF', start)).toHaveLength(1);
+  it('allows no byte order mark in a text of a block, also when its place is 1:1', () => {
+    expect(issues('\uFEFFOne', { file: 'rows.jsonl', line: 1, column: 1 })).toHaveLength(1);
     expect(issues('\uFEFFOne')).toHaveLength(1);
   });
 });

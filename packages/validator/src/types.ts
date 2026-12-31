@@ -105,6 +105,19 @@ export interface ValidatorTarget {
 }
 
 /**
+ * What a release sets, apart from what the project has written.
+ */
+export interface ForcedRules {
+  /** Names of the rules which are errors only because of the release */
+  names: readonly string[];
+  /**
+   * The excludes of the project. In a release they do not cover the text of prompts, but still
+   * the files next to a `SKILL.md`, which no bundle has.
+   */
+  excludes?: ValidationExclude[];
+}
+
+/**
  * Validator configuration options.
  */
 export interface ValidatorConfig {
@@ -154,6 +167,8 @@ export interface ValidatorConfig {
    * can never mute its own scan.
    */
   excludes?: ValidationExclude[];
+  /** Set for a release, which runs the security rules as errors */
+  forcedRules?: ForcedRules;
   /**
    * Pattern sources exempt from blocked-patterns detection. A blocked pattern
    * is subtracted from the active set when its source text matches an entry
