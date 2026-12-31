@@ -358,7 +358,7 @@ async function findMigrationCandidates(
   services: CliServices
 ): Promise<MigrationCandidate[]> {
   const candidates: MigrationCandidate[] = [];
-  const foreignRules = new Set(foreign?.ruleFiles);
+  const ruleTools = new Map(foreign?.ruleFiles.map((file) => [file, foreign.toolName]));
   const named: Record<Origin, string[]> = { user: [], tool: [], unsure: [], personal: [] };
   const seen = new Set<string>();
   for (const file of inForeignOrder(await discoverInstructionFiles(services), foreign)) {
@@ -368,8 +368,7 @@ async function findMigrationCandidates(
     seen.add(identity);
     const content = await readCandidate(file, services);
     if (isPromptScriptGenerated(content)) continue;
-    const isForeignRule = foreignRules.has(file);
-    const origin = isForeignRule ? 'user' : (foreign?.originOf(content) ?? 'user');
+    const origin = ruleTools.has(file) ? 'user' : (foreign?.originOf(content) ?? 'user');
     named[origin].push(file);
     if (origin === 'tool' || origin === 'personal') continue;
     if (origin === 'unsure') foreign?.mixedFiles.set(file, content);
@@ -379,23 +378,28 @@ async function findMigrationCandidates(
       format: detectFormat(file),
       sizeBytes,
       sizeHuman: formatFileSize(sizeBytes),
-      toolName: foreign && isForeignRule ? foreign.toolName : toolNameForFile(file),
+      toolName: ruleTools.get(file) ?? toolNameForFile(file),
     });
   }
-  if (foreign && named.unsure.length > 0) {
+  if (foreign) noteOrigins(foreign, named);
+  return candidates;
+}
+
+/** Say which files of the project can have text of the other tool. */
+function noteOrigins(foreign: ForeignSource, named: Record<Origin, string[]>): void {
+  if (named.unsure.length > 0) {
     foreign.notes.push(
       `These files were imported, because they have text which is not in the sources of ` +
         `${foreign.toolName}: ${named.unsure.join(', ')}. The same rules can be there twice now. When a file is ` +
         'only an old output, delete it and run the command again. Else delete its old part.'
     );
   }
-  if (foreign && named.personal.length > 0) {
+  if (named.personal.length > 0) {
     foreign.notes.push(
       `These files were not imported, because ${foreign.toolName} can have written your personal ` +
         `rules into them: ${named.personal.join(', ')}. Use "prs import <file>" for one with other text.`
     );
   }
-  return candidates;
 }
 
 /**

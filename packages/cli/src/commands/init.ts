@@ -235,12 +235,12 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
         : RULES_FOR_ALL;
     printForeignNotes(rulePlan);
     // A prompt has no place for the targets of a rule
-    const omitted = [
+    const omitted = new Set([
       ...rulePlan.leftOut,
       ...(migrationMode === 'llm' ? Object.keys(rulePlan.onlyFor) : []),
-    ];
+    ]);
     aiToolsDetection.migrationCandidates = aiToolsDetection.migrationCandidates.filter(
-      ({ path }) => !omitted.includes(path)
+      ({ path }) => !omitted.has(path)
     );
     const project = await taken?.read(config.targets);
     if (project) printForeignNotes(project);

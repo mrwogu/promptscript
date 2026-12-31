@@ -1,5 +1,5 @@
 /** Escapes and character classes first, so that their letters are no names. */
-const TOKENS = /\\.|\[(?:\\.|[^\]\\])*\]|[\w-]+/gs;
+const TOKENS = /\\.|\[(?:\\.|[^\]\\])*(?:\]|$)|[\w-]+/gs;
 const NAME_LIST = /^[\w\-, |]+$/;
 
 const OPENCODE_NAMES = new Map([

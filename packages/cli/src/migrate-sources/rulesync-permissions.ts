@@ -96,6 +96,10 @@ function noteSections(json: Table, notes: string[]): void {
   }
 }
 
+function isEverything(category: string, pattern: string): boolean {
+  return category === '*' && pattern === '*';
+}
+
 /** The permissions as settings of Claude Code, the one target which takes them. */
 export function claudePermissions(json: Table, notes: string[]): ToolPermissions | undefined {
   noteSections(json, notes);
@@ -110,7 +114,7 @@ export function claudePermissions(json: Table, notes: string[]): ToolPermissions
       if (problem) {
         notes.push(problem);
         // Without `*` as the category and the pattern Claude Code asks, so that is not wider
-        if (known !== 'allow' && (category !== '*' || pattern !== '*')) open.add(category);
+        if (known !== 'allow' && !isEverything(category, pattern)) open.add(category);
       } else if (known === 'allow') {
         allowed.push([category, claudeRule(category, pattern)]);
       } else {

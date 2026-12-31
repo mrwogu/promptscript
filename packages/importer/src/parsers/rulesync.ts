@@ -14,7 +14,7 @@ import type { FormatParser } from './types.js';
 /** Up to the last rules folder. `old.rulesync` is another folder. */
 const RULES_DIR = /^(?:.*\/)?\.rulesync\/rules\//s;
 const EVERY_FILE = new Set(['**', '**/*']);
-const READ_KEYS = ['root', 'localRoot', 'globs', 'targets', 'agentsmd'];
+const READ_KEYS = new Set(['root', 'localRoot', 'globs', 'targets', 'agentsmd']);
 
 type Fields = Record<string, unknown>;
 
@@ -96,7 +96,7 @@ function warningsOf({ data, notes }: Frontmatter, isScoped: boolean, isLimited: 
   const others = Object.keys(fieldsOf(data['agentsmd'])).filter((key) => key !== 'subprojectPath');
   const dropped = Object.keys(data).filter(
     (key) =>
-      !READ_KEYS.includes(key) &&
+      !READ_KEYS.has(key) &&
       !(key === 'description' && (isScoped || data['root'] === true)) &&
       !isEmptyItem(data[key] ?? null)
   );

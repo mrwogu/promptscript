@@ -469,7 +469,7 @@ describe('migrate a rulesync project', () => {
 
     expect(await read('.promptscript/project.prs')).toContain('Rule of Ruler.');
     expectWarning('.rulesync folder was not read');
-    const paths = [...readFile.mock.calls, ...readdir.mock.calls].map(([path]) => String(path));
+    const paths = [...readFile.mock.calls, ...readdir.mock.calls].map(([path]) => path as string);
     expect(paths.some((path) => path.includes('.ruler'))).toBe(true);
     expect(paths.filter((path) => path.includes('.rulesync'))).toEqual([]);
   });
@@ -1471,7 +1471,7 @@ describe('migrate a rulesync project', () => {
       );
       await put('.promptscript/project.prs', entry);
       await skill('release', 'factorydroid:\n  enabled: false');
-      const errors = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => {});
+      const errors = vi.spyOn(ConsoleOutput, 'error').mockReturnValue(undefined);
 
       await migrateCommand({ static: true });
 

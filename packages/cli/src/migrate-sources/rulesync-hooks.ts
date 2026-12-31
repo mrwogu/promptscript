@@ -72,6 +72,17 @@ function withoutHooksFor(names: readonly string[], tools: RulesyncTools): Rulesy
   };
 }
 
+function sectionsWithHooks(json: Table): string[] {
+  return Object.keys(json).filter((key) => isTable(tableOf(json[key])['hooks']));
+}
+
+/** The hooks of a tool for an event replace the shared ones. */
+function toolsWithOwnHooks(json: Table, event: string): string[] {
+  return sectionsWithHooks(json).filter((key) =>
+    Object.hasOwn(tableOf(tableOf(json[key])['hooks']), event)
+  );
+}
+
 /**
  * The hooks as a `@hooks` block. A command of rulesync is a shell line, and `@hooks` takes
  * no shell syntax, so each line becomes a script.
@@ -83,7 +94,7 @@ export function readRulesyncHooks(
   notes: string[]
 ): ForeignBlock[] {
   const { json } = source;
-  const sections = Object.keys(json).filter((key) => isTable(tableOf(json[key])['hooks']));
+  const sections = sectionsWithHooks(json);
   if (switches.length > 0) {
     notes.push(
       `All hooks are turned off for ${switches.join(', ')} in the files of rulesync, so they stay ` +
@@ -93,26 +104,15 @@ export function readRulesyncHooks(
   const entries: Record<string, ForeignEntry> = {};
   for (const [event, list] of Object.entries(tableOf(json['hooks']))) {
     const hooks = Array.isArray(list) ? list : [];
-    const target = EVENTS.get(event);
-    if (target === undefined) {
-      if (hooks.length > 0) notes.push(`Hooks of the event ${event} were not taken.`);
-      continue;
-    }
-    // The hooks of a tool for an event replace the shared ones
-    const replaced = sections.filter((key) =>
-      Object.hasOwn(tableOf(tableOf(json[key])['hooks']), event)
-    );
-    if (replaced.length > 0 && hooks.length > 0) {
+    if (hooks.length === 0) continue;
+    const replaced = toolsWithOwnHooks(json, event);
+    const tools = withoutHooksFor([...switches, ...replaced], allTools);
+    if (EVENTS.has(event) && replaced.length > 0) {
       notes.push(
         `${replaced.join(', ')} has its own hooks for ${event}, so the shared ones are off there.`
       );
     }
-    const tools = withoutHooksFor([...switches, ...replaced], allTools);
-    for (const [index, raw] of hooks.entries()) {
-      const name = `${target}-${index + 1}`;
-      const hook = hookEntry(name, target, raw, { source, tools, notes });
-      if (hook) entries[name] = hook;
-    }
+    Object.assign(entries, eventEntries(event, hooks, { source, tools, notes }));
   }
   if (sections.length > 0) {
     notes.push(`Hooks which only some tools have were not taken: ${sections.join(', ')}.`);
@@ -122,11 +122,37 @@ export function readRulesyncHooks(
   return [{ name: 'hooks', label: 'Hook', entries }];
 }
 
+interface HookContext {
+  source: JsonSource;
+  tools: RulesyncTools;
+  notes: string[];
+}
+
+/** The shared hooks of one event. */
+function eventEntries(
+  event: string,
+  hooks: readonly unknown[],
+  context: HookContext
+): Record<string, ForeignEntry> {
+  const target = EVENTS.get(event);
+  if (target === undefined) {
+    context.notes.push(`Hooks of the event ${event} were not taken.`);
+    return {};
+  }
+  const entries: Record<string, ForeignEntry> = {};
+  for (const [index, raw] of hooks.entries()) {
+    const name = `${target}-${index + 1}`;
+    const hook = hookEntry(name, target, raw, context);
+    if (hook) entries[name] = hook;
+  }
+  return entries;
+}
+
 function hookEntry(
   name: string,
   event: string,
   raw: unknown,
-  { source, tools, notes }: { source: JsonSource; tools: RulesyncTools; notes: string[] }
+  { source, tools, notes }: HookContext
 ): ForeignEntry | undefined {
   const hook = tableOf(raw);
   const { command, type } = hook;

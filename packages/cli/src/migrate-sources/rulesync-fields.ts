@@ -41,6 +41,12 @@ function textsOf(value: Table, where: string, notes: string[]): Table | undefine
   return Object.fromEntries(kept.map(([name, item]) => [name, String(item)]));
 }
 
+function fittingText(key: string, value: unknown, where: string, notes: string[]): unknown {
+  if (key === 'model' && Array.isArray(value)) return firstModel(value, where, notes);
+  if (key === 'compatibility' && isTextList(value)) return value;
+  return isScalar(value) ? String(value) : undefined;
+}
+
 /** The value in a form which a compile reads, or undefined when it has none. */
 function fitting(
   key: string,
@@ -51,9 +57,7 @@ function fitting(
 ): unknown {
   switch (shape) {
     case 'text':
-      if (key === 'model' && Array.isArray(value)) return firstModel(value, where, notes);
-      if (key === 'compatibility' && isTextList(value)) return value;
-      return isScalar(value) ? String(value) : undefined;
+      return fittingText(key, value, where, notes);
     case 'list':
       return typeof value === 'string' || isTextList(value) ? value : undefined;
     case 'switch':
@@ -278,10 +282,10 @@ export function agentFields(
     if (target === undefined || !isTable(value)) return [];
     return losesLimit(target, value, takenOf.get(tool) ?? {}) ? [target] : [];
   });
-  const off = [...limited, ...targetsWithout(source, writers)];
+  const off = new Set([...limited, ...targetsWithout(source, writers)]);
   const list = listFor(
     file,
-    writers.filter((it) => off.includes(it))
+    writers.filter((it) => off.has(it))
   );
   if (list?.length === 0) return undefined;
   // Fields for a target which does not get the agent have no effect

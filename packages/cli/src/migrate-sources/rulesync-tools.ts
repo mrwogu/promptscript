@@ -97,8 +97,8 @@ function getsRule(features: Set<string>, options: Table, { name, isRoot }: RuleN
   if (isRoot && options['includeRoot'] === false) return false;
   const { include } = options;
   if (!Array.isArray(include)) return true;
-  const names = include.map((item) => String(item).replace(/\.md$/, ''));
-  return names.includes('*') || names.includes(name);
+  const names = new Set(include.map((item) => String(item).replace(/\.md$/, '')));
+  return names.has('*') || names.has(name);
 }
 
 export function readTools(config: Table, notes: string[]): RulesyncConfig {

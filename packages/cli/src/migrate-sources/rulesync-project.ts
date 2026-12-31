@@ -108,13 +108,13 @@ function planRules(
   tools: RulesyncTools,
   targets: readonly ParsedTarget[]
 ): RulePlan {
-  const writers = targets.filter(writesScopedRules).map(({ name }) => name);
+  const writers = new Set(targets.filter(writesScopedRules).map(({ name }) => name));
   const plan: RulePlan = { leftOut: [], onlyFor: {}, notes: [] };
   const names: string[] = [];
   for (const file of files) {
     const { fields, ...rule } = sources.get(file)!;
     const off = new Set([...tools.withoutRule(rule), ...targetsWithoutRule(fields, tools.targets)]);
-    const isWriter = (name: string): boolean => writers.includes(name);
+    const isWriter = (name: string): boolean => writers.has(name);
     const list = targetList({ kind: 'guards', targets: tools.targets, off, isWriter });
     if (list === undefined) continue;
     if (list.length === 0) {
@@ -165,9 +165,21 @@ function withoutMixedFiles(
   return { ...plan, leftOut: [...plan.leftOut, ...files], notes: [...plan.notes, note] };
 }
 
-/** What a rules file with the references to the other rules has at its start */
-const REFERENCES =
-  /^Please also reference the following rules as needed[^\n]*\n(?:\n|rules\[[^\n]*\n|[ \t]+[^\n]*\n|@[^\n]* description: [^\n]*\n)*/;
+/** How a rules file starts when it has a list of the other rules */
+const REFERENCES = 'Please also reference the following rules as needed';
+
+function isReference(line: string): boolean {
+  if (line === '' || line.startsWith('rules[') || /^[ \t]/.test(line)) return true;
+  return line.startsWith('@') && line.includes(' description: ');
+}
+
+/** The text without the list of the other rules at its start. */
+function withoutReferences(text: string): string {
+  if (!text.startsWith(REFERENCES)) return text;
+  const lines = text.split('\n').slice(1);
+  const end = lines.findIndex((line) => !isReference(line));
+  return end === -1 ? '' : lines.slice(end).join('\n');
+}
 
 /**
  * Rulesync puts no mark into its files. One is its output when it has nothing but the text of the
@@ -177,7 +189,7 @@ function originOf(content: string, { texts, hasPersonal }: Rules): Origin {
   if (texts.length === 0 && !hasPersonal) return 'user';
   const header = parseFrontmatter(content);
   const text = `${content.slice(header?.bodyStart ?? 0).trimStart()}\n`;
-  const rest = withoutParts(text.replace(REFERENCES, ''), texts);
+  const rest = withoutParts(withoutReferences(text), texts);
   if (rest === '') return 'tool';
   return hasPersonal ? 'personal' : 'unsure';
 }
@@ -572,9 +584,9 @@ function noteSettings(config: Table, notes: string[]): void {
 /** Checks, models, workflows and ignore files have no place in PromptScript. */
 function noteOtherFiles(files: string[], notes: string[]): void {
   const known = [RULES_DIR, COMMANDS_DIR, AGENTS_DIR, `${SKILLS_DIR}/`];
-  const names = ['mcp', 'hooks', 'permissions'].flatMap(sourcesOf);
+  const names = new Set(['mcp', 'hooks', 'permissions'].flatMap(sourcesOf));
   const left = files.filter(
-    (file) => !names.includes(file) && !known.some((dir) => file.startsWith(dir))
+    (file) => !names.has(file) && !known.some((dir) => file.startsWith(dir))
   );
   if (left.length > 0) notes.push(`These files were not taken: ${left.join(', ')}.`);
 }

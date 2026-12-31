@@ -10,13 +10,13 @@ function isSwitchedOff(section: Table): boolean {
 
 /** Fields of a rule which a tool loads only when the user asks for it, or never. */
 const MODE_KEYS = ['trigger', 'type', 'inclusion', 'apply'];
-const NOT_LOADED = ['manual', 'manually', 'off'];
+const NOT_LOADED = new Set(['manual', 'manually', 'off']);
 
 /** Whether a rule is no part of the instructions which a tool always has. */
 function isNoInstruction(section: Table): boolean {
   // A channel makes it a prompt of /loop, an output style or another file with a use of its own
   if (section['channel'] !== undefined) return true;
-  return MODE_KEYS.some((key) => NOT_LOADED.includes(String(section[key])));
+  return MODE_KEYS.some((key) => NOT_LOADED.has(String(section[key])));
 }
 
 /** The sections of a file for one target. Two tools of rulesync can be the same target. */
