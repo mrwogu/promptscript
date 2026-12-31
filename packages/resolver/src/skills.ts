@@ -31,6 +31,7 @@ import {
   stripLeadingHtmlMarker,
   TEMPLATE_VARIABLE_PATTERN,
   valueToText,
+  FilledText,
   BOUND_NAMES_KEY,
   FILE_PATH_KEY,
   FILE_VALUES_KEY,
@@ -74,6 +75,7 @@ import {
   otherFields,
   findSealedMergeErrors,
 } from '@promptscript/core';
+import { compileGlob } from './glob-match.js';
 import type { SkillOwners } from './skill-owners.js';
 import { hasLostExecutableBit } from './vendor-manifest.js';
 import { isReservedKey, reservedKeyMessage } from './reserved-keys.js';
@@ -1350,7 +1352,8 @@ export function interpolateSkillContent(
 function skillReplacer(
   params: ParamDefinition[],
   args: Record<string, Value>,
-  { skill, deferred = false, composedIn }: SkillInterpolation
+  { skill, deferred = false, composedIn, filled = new FilledText() }: SkillInterpolation,
+  placeOf?: ArgumentPlace
 ): (match: string, name: string) => string {
   // Build bound values map: args override defaults
   const bound = new Map<string, Value>();
@@ -1387,7 +1390,11 @@ function skillReplacer(
         template.loc
       );
     }
-    return valueToText(value);
+    const text = valueToText(value);
+    const { loc } = params.find((param) => param.name === varName)!;
+    const place = placeOf?.(varName) ?? loc;
+    filled.add(text, varName, loc.file, 'loc' in place ? place.loc : place);
+    return text;
   };
 }
 
@@ -1407,12 +1414,12 @@ function skillPartFill(
   how: SkillInterpolation,
   placeOfArgument: ArgumentPlace
 ): { fillPart: PartFill; fillOwn: PartFill } {
-  const own = params?.length ? skillReplacer(params, args, how) : undefined;
   // A default is no argument, so it stays with SKILL.md
   const placeOf = (name: string): SourceLocation | TextPart | undefined =>
     params?.some((param) => param.name === name) && Object.hasOwn(args, name)
       ? placeOfArgument(name)
       : undefined;
+  const own = params?.length ? skillReplacer(params, args, how, placeOf) : undefined;
   const bound = boundNamesReplacer(skill);
   const fillOwn: PartFill = (part) =>
     own ? replacedText(part, SKILL_VARIABLE_PATTERN, own, placeOf) : part;
@@ -1461,6 +1468,8 @@ export interface SkillInterpolation {
   deferred?: boolean;
   /** Where to write an `@extend` for the skill of a composed file. */
   composedIn?: string;
+  /** Counts what parameters fill, for the whole resolution. */
+  filled?: FilledText;
 }
 
 /**
@@ -1733,76 +1742,14 @@ const SKIP_DIRS = new Set([
 ]);
 
 /**
- * Convert a simple gitignore-style glob pattern to a RegExp.
- *
- * Supports: `*` (any non-slash chars), `**` (any path), `?` (single char),
- * trailing `/` (directory match), and character classes `[abc]`.
- *
- * Patterns without a `/` match against the basename only.
- * Patterns with a `/` match against the full relative path.
- */
-function globToRegex(pattern: string): { regex: RegExp; matchPath: boolean } {
-  // If pattern ends with /, it matches directories (we match path prefixes)
-  const isDirPattern = pattern.endsWith('/');
-  const cleanPattern = isDirPattern ? pattern.slice(0, -1) : pattern;
-
-  // Determine if pattern should match against full path or just basename
-  const matchPath = cleanPattern.includes('/');
-
-  let regexStr = '';
-  let i = 0;
-  while (i < cleanPattern.length) {
-    const char = cleanPattern[i]!;
-    if (char === '*') {
-      if (cleanPattern[i + 1] === '*') {
-        // ** matches any path segment(s)
-        if (cleanPattern[i + 2] === '/') {
-          regexStr += '(?:.+/)?';
-          i += 3;
-        } else {
-          regexStr += '.*';
-          i += 2;
-        }
-      } else {
-        // * matches anything except /
-        regexStr += '[^/]*';
-        i++;
-      }
-    } else if (char === '?') {
-      regexStr += '[^/]';
-      i++;
-    } else if (char === '[') {
-      // Character class - pass through until ]
-      const closeIdx = cleanPattern.indexOf(']', i + 1);
-      if (closeIdx > i) {
-        regexStr += cleanPattern.slice(i, closeIdx + 1);
-        i = closeIdx + 1;
-      } else {
-        regexStr += '\\[';
-        i++;
-      }
-    } else if ('.+^${}()|\\'.includes(char)) {
-      regexStr += '\\' + char;
-      i++;
-    } else {
-      regexStr += char;
-      i++;
-    }
-  }
-
-  if (isDirPattern) {
-    // Directory pattern matches the dir name or anything under it
-    return { regex: new RegExp(`^${regexStr}(?:/|$)`), matchPath: true };
-  }
-
-  return { regex: new RegExp(`^${regexStr}$`), matchPath };
-}
-
-/**
  * A compiled set of .skillignore rules for matching relative paths.
  */
 interface SkillIgnoreRules {
-  patterns: Array<{ regex: RegExp; matchPath: boolean; negated: boolean }>;
+  patterns: Array<{
+    matches: (name: string) => boolean;
+    matchPath: boolean;
+    negated: boolean;
+  }>;
 }
 
 /**
@@ -1825,8 +1772,8 @@ function parseSkillIgnore(content: string): SkillIgnoreRules {
     const pattern = negated ? line.slice(1) : line;
     if (!pattern) continue;
 
-    const { regex, matchPath } = globToRegex(pattern);
-    patterns.push({ regex, matchPath, negated });
+    // A pattern with a slash, a trailing one too, is matched against the whole path
+    patterns.push({ matches: compileGlob(pattern), matchPath: pattern.includes('/'), negated });
   }
 
   return { patterns };
@@ -1840,9 +1787,9 @@ function isIgnoredByRules(relPath: string, rules: SkillIgnoreRules): boolean {
   const basename = relPath.split('/').pop() ?? relPath;
   let ignored = false;
 
-  for (const { regex, matchPath, negated } of rules.patterns) {
+  for (const { matches, matchPath, negated } of rules.patterns) {
     const target = matchPath ? relPath : basename;
-    if (regex.test(target)) {
+    if (matches(target)) {
       ignored = !negated;
     }
   }
@@ -2327,6 +2274,12 @@ async function fileExists(path: string): Promise<boolean> {
  * Options for native skill resolution.
  */
 export interface NativeSkillOptions {
+  /**
+   * Counts what parameters fill, for the whole resolution.
+   *
+   * @internal
+   */
+  filled?: FilledText;
   /**
    * Path to the universal directory for auto-discovering skills and commands.
    * When set, skills are discovered from `<universalDir>/skills/` and commands from `<universalDir>/commands/`.
@@ -3312,6 +3265,8 @@ interface SkillFillOptions {
   deferParams: boolean;
   /** A file which uses this one can still fill a `{{template}}`. */
   deferTemplates: boolean;
+  /** Counts what parameters fill, for the whole resolution. */
+  filled: FilledText | undefined;
   /** A later file can add a removed reference again, so only the entry leaves its file out. */
   isFinal: boolean;
   /** The .prs value of a key. */
@@ -3342,10 +3297,10 @@ interface FileFill {
 function fillOfFile(
   skill: Record<string, Value>,
   { params }: ParsedSkillMd,
-  { skillName, extendIn, deferParams, deferTemplates, prsValue }: SkillFillOptions
+  { skillName, extendIn, deferParams, deferTemplates, filled, prsValue }: SkillFillOptions
 ): FileFill {
   const args = extractSkillArgs(skill);
-  const how = { skill: skillName, deferred: deferTemplates, composedIn: extendIn };
+  const how = { skill: skillName, deferred: deferTemplates, composedIn: extendIn, filled };
   const waits = deferParams && lacksArgument(params, args);
   const asWritten: PartFill = (part) => part;
   const { fillPart, fillOwn } = waits
@@ -3367,6 +3322,7 @@ function fillOptionsOf(
     extendIn: composed ? composedPlace(skillsBlock) : undefined,
     deferParams: options.deferParams === true && !composed,
     deferTemplates: options.deferTemplates === true,
+    filled: options.filled,
     isFinal: options.deferParams !== true,
     prsValue: (key) => valueNode(skillName, key),
     blockFile: skillsBlock?.loc.file ?? sourceFile,
