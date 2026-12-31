@@ -195,4 +195,12 @@ describe('compareProvenance', () => {
     expect(moved.get('s[1]')).toBe('s[1]');
     expect(blockContentToBody(plain(['a']).content).entries).toHaveLength(1);
   });
+
+  it('compares only the first one of two blocks with the same name', () => {
+    const [first, second] = [block(listOf([['a', 2]])), block(listOf([['b', 5]]))];
+
+    const { moved, removed } = compareProvenance([first, second], [first, second]);
+
+    expect([moved.size, removed]).toEqual([0, []]);
+  });
 });

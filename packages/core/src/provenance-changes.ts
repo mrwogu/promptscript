@@ -95,17 +95,24 @@ function partsOfBody(body: BlockBody): Parts {
   };
 }
 
-/** The place of each value below the path. */
-function collectPlaces(parts: Parts, path: string, places: Map<string, SourceLocation>): void {
-  parts.texts.forEach(({ loc }, index) => places.set(`${path}.text[${index}]`, loc));
+/** Each value below the path. */
+function collectParts(parts: Parts, path: string, found: Map<string, Part>): void {
+  parts.texts.forEach((text, index) => found.set(`${path}.text[${index}]`, text));
   const nested: [string, Part][] = [
     ...parts.items.map((item, index): [string, Part] => [`${path}[${index}]`, item]),
     ...[...parts.fields].map(([name, field]): [string, Part] => [`${path}.${name}`, field]),
   ];
-  for (const [nestedPath, { loc, value }] of nested) {
-    places.set(nestedPath, loc);
-    collectPlaces(partsOfValue(value), nestedPath, places);
+  for (const [nestedPath, part] of nested) {
+    found.set(nestedPath, part);
+    collectParts(partsOfValue(part.value), nestedPath, found);
   }
+}
+
+/** The place of each value below the path. */
+function placesBelow(parts: Parts, path: string): Map<string, SourceLocation> {
+  const found = new Map<string, Part>();
+  collectParts(parts, path, found);
+  return new Map([...found].map(([nestedPath, { loc }]) => [nestedPath, loc]));
 }
 
 /** The authored fields of a text with fields. */
@@ -276,7 +283,8 @@ class BlockComparison {
     newPath: string
   ): void {
     const found = matchItems(before, after);
-    this.findMisplaced(before, after, found, { path, newPath });
+    const fromOf = new Map(found.map((to, from) => [to, from]));
+    this.findMisplaced(before, after, fromOf, { path, newPath });
     for (const to of found) this.taken.add(`${newPath}[${to}]`);
     found.forEach((to, from) => {
       const itemPath = `${path}[${from}]`;
@@ -293,12 +301,12 @@ class BlockComparison {
   private findMisplaced(
     before: readonly Part[],
     after: readonly Part[],
-    found: readonly number[],
+    fromOf: ReadonlyMap<number, number>,
     { path, newPath }: { path: string; newPath: string }
   ): void {
     for (const to of misplacedItems(before, after)) {
       const { text } = after[to]!;
-      const from = found.indexOf(to);
+      const from = fromOf.get(to) ?? -1;
       // A changed map keeps the places of its other fields
       if (from >= 0 && before[from]!.text !== text) continue;
       this.found.misplaced.push({
@@ -354,8 +362,10 @@ export function compareProvenance(
   for (const block of before) {
     const { name } = block;
     const changed = after.find((candidate) => candidate.name === name);
-    if (!changed || changed === block || seen.has(name)) continue;
+    // Of two blocks with the same name only the first one is used
+    const isFirst = !seen.has(name);
     seen.add(name);
+    if (!isFirst || !changed || changed === block) continue;
     const parts = partsOfBody(bodyOf(changed));
     const blockPlaces = placesOf(name, bodyOf(changed)).set(name, changed.loc);
     for (const [path, loc] of blockPlaces) places.set(path, loc);
@@ -371,9 +381,60 @@ export function compareProvenance(
  * @internal Used by the history.
  */
 export function placesOf(name: string, body: BlockBody): Map<string, SourceLocation> {
-  const places = new Map<string, SourceLocation>();
-  collectPlaces(partsOfBody(body), name, places);
-  return places;
+  return placesBelow(partsOfBody(body), name);
+}
+
+/** Data which a value has next to what somebody wrote. */
+const isWritten = (name: string, value: unknown): unknown =>
+  isInternalProperty(name) || name === 'loc' ? undefined : value;
+
+/**
+ * The values of blocks by their path, each block read when it is asked for.
+ *
+ * @internal Used by the history.
+ */
+export class PlacedValues {
+  private readonly blocks = new Map<string, Map<string, Part>>();
+
+  constructor(private readonly source: readonly Block[]) {}
+
+  placeOf(path: string): SourceLocation | undefined {
+    return this.partsOf(path).get(path)?.loc;
+  }
+
+  /** The value as a text. The places in it do not count. */
+  textOf(path: string): string | undefined {
+    const part = this.partsOf(path).get(path);
+    if (!part) return undefined;
+    return part.value ? JSON.stringify(valueNodeToValue(part.value), isWritten) : part.text;
+  }
+
+  /** The places of the values at and below a path, by the rest of their paths. */
+  below(path: string): [string, SourceLocation][] {
+    const parts = this.partsOf(path);
+    const part = parts.get(path);
+    if (!part) return [];
+    return [['', part.loc], ...placesBelow(partsOfValue(part.value), '')];
+  }
+
+  private partsOf(path: string): Map<string, Part> {
+    const name = path.split(/[.[]/)[0]!;
+    const known = this.blocks.get(name);
+    if (known) return known;
+    const parts = new Map<string, Part>();
+    const block = this.source.find((candidate) => candidate.name === name);
+    if (block) {
+      const body = partsOfBody(bodyOf(block));
+      const text = JSON.stringify(
+        [...body.items, ...body.texts, ...body.fields.values()],
+        isWritten
+      );
+      parts.set(name, { loc: block.loc, text });
+      collectParts(body, name, parts);
+    }
+    this.blocks.set(name, parts);
+    return parts;
+  }
 }
 
 /**

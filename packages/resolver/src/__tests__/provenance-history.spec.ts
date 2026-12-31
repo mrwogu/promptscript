@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { ProvenanceEntry, SourceLocation } from '@promptscript/core';
+import type { ObjectContent, ProvenanceEntry, SourceLocation } from '@promptscript/core';
 import { Resolver } from '../resolver.js';
 
 const BASE = `@standards {
@@ -389,6 +389,24 @@ describe('the targets of an entry', () => {
     expect([...entries.keys()].filter((path) => path.includes('__'))).toEqual([]);
   });
 
+  it.each([
+    ['@extend guards.g { onlyFor: ["cursor"] }'],
+    ['@extend guards { g: { onlyFor: ["cursor"] } }'],
+    ['@extend guards.g.onlyFor {\n- "cursor"\n}'],
+  ])('are replaced by an @extend: %s', async (statement) => {
+    const files = {
+      'base.prs': '@guards { g: { applyTo: ["a"] content: "x" onlyFor: ["claude"] } }\n',
+      'project.prs': `@inherit ./base\n${statement}\n`,
+    };
+    const entries = await resolveEntries(files, '1.8.0');
+
+    const step = entries.get('guards.g.onlyFor')!.history.find(({ operation, action }) => {
+      return operation === 'extend' && action !== 'removed';
+    });
+    expect(step).toMatchObject({ action: 'replaced', strategy: 'replace' });
+    expect(entries.has('guards.g.onlyFor[1]')).toBe(false);
+  });
+
   it('are told as removed by an @override without a list', async () => {
     const files = {
       'base.prs': '@skills { s: { description: "d" content: "x" onlyFor: ["claude"] } }\n',
@@ -399,5 +417,70 @@ describe('the targets of an entry', () => {
     expect(steps(entries.get('skills.s'))).toContain(
       'override removed project.prs:3 - skills.s.onlyFor base.prs:2'
     );
+  });
+});
+
+/** The file, the line and the column of what a statement took away. */
+const removedPlaces = (entry: ProvenanceEntry | undefined): string[] =>
+  entry?.history.flatMap(({ removed }) =>
+    removed ? [`${removed.path} ${place(removed.source)}:${removed.source.column}`] : []
+  ) ?? [];
+
+describe('the place of a value which an import brings', () => {
+  const OLD = '@standards { style: "old" }\n';
+  const files = {
+    'base.prs': OLD,
+    'mid.prs': '@inherit ./base\n@override standards.style { "new" }\n',
+  };
+
+  it.each([
+    ['@inherit ./base\n@use ./mid\n'],
+    ['@inherit ./mid\n@use ./base\n'],
+    ['@use ./base\n@use ./mid\n'],
+    ['@use ./mid\n@use ./base\n'],
+    ['@use ./base\n@inherit ./mid\n'],
+  ])('is the one of the value which is left: %j', async (project) => {
+    const root = join(directory, 'project.prs');
+    const entries = await resolveEntries({ ...files, 'project.prs': project });
+
+    const { ast } = await new Resolver({
+      registryPath: join(directory, 'r'),
+      localPath: directory,
+    }).resolve(root);
+    const content = ast!.blocks.find(({ name }) => name === 'standards')!.content;
+    const { style } = (content as ObjectContent).properties;
+    expect(exact(entries.get('standards.style'))).toBe(
+      style === 'new' ? 'mid.prs:3:29' : 'base.prs:2:14'
+    );
+  });
+
+  it.each(['inherit', 'use'])('is named when it is taken away, after @%s', async (keyword) => {
+    const entries = await resolveEntries({
+      ...files,
+      'project.prs': `@${keyword} ./mid\n@override standards { code: ["c"] }\n`,
+    });
+
+    expect(removedPlaces(entries.get('standards'))).toEqual(['standards.style mid.prs:3:29']);
+  });
+
+  it('is kept through one more file', async () => {
+    const entries = await resolveEntries({
+      ...files,
+      'top.prs': '@inherit ./mid\n',
+      'project.prs': '@inherit ./top\n@override standards { code: ["c"] }\n',
+    });
+
+    expect(removedPlaces(entries.get('standards'))).toEqual(['standards.style mid.prs:3:29']);
+  });
+
+  it('has the declaration of a block next to its later @override', async () => {
+    const entries = await resolveEntries({
+      'project.prs': `${OLD}@override standards { style: "new" }\n`,
+    });
+
+    expect(steps(entries.get('standards'))?.slice(0, 2)).toEqual([
+      'declaration selected project.prs:2',
+      'override replaced project.prs:3',
+    ]);
   });
 });

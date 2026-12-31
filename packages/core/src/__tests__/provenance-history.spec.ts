@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createValueNode, normalizeProgram } from '../canonical-ast.js';
 import { collectExtensionEvents } from '../extension-provenance.js';
 import { normalizeProvenanceFiles } from '../provenance-files.js';
@@ -16,7 +16,7 @@ import type {
   ProvenanceTrace,
   Value,
 } from '../types/index.js';
-import { at, block, fieldOf, listOf, textOf } from './provenance-blocks.js';
+import { at, block, fieldOf, listOf, textOf, type Item } from './provenance-blocks.js';
 
 const program = (blocks: Block[]): Program => ({
   type: 'Program',
@@ -53,8 +53,8 @@ const lineOf = ({ entries }: ProvenanceTrace, path: string): number | undefined 
 const statement = (type: ProgramOperation['type'], line: number): ProgramOperation =>
   ({ type, loc: at(line), extension: { body: { entries: [] } } }) as unknown as ProgramOperation;
 
-const blockStatement = ({ name, canonicalBody: body }: Block): ProgramOperation =>
-  ({ type: 'BlockOperation', block: { name, body } }) as unknown as ProgramOperation;
+const blockStatement = ({ name, canonicalBody: body, loc }: Block): ProgramOperation =>
+  ({ type: 'BlockOperation', block: { name, body, loc } }) as unknown as ProgramOperation;
 
 /** The trace of a file with these blocks. */
 const traceOf = (blocks: Block[]): ProvenanceTrace =>
@@ -339,10 +339,30 @@ describe('ProvenanceHistory', () => {
     ]);
   });
 
+  it('reads a block as often for a long list as for a short one', () => {
+    const readsFor = (count: number): number => {
+      const items = Array.from({ length: count }, (_, index): Item => [`i${index}`, index + 2]);
+      // The first item is gone, and a merge gave the others the places by their index
+      const cut = block(listOf(items.slice(1).map(([value], index) => [value, index + 2])));
+      const before = block(listOf(items));
+      const read = vi.fn(() => before.canonicalBody);
+      const counted = Object.defineProperty({ ...before }, 'canonicalBody', { get: read });
+      const history = new ProvenanceHistory([]);
+      history.follow({ before: [counted], after: [cut] }, statement('ExtendOperation', 99));
+      const { provenance } = history.collect(program([cut]), 'p.prs');
+      expect(lineOf(provenance, 's[0]')).toBe(3);
+      expect(lineOf(provenance, `s[${count - 2}]`)).toBe(count + 1);
+      return read.mock.calls.length;
+    };
+
+    expect(readsFor(60)).toBe(readsFor(6));
+  });
+
   it('has the steps in the order of the statements only for a file which has one', () => {
     const run = (orderedFile?: string): string[] | undefined => {
       const history = new ProvenanceHistory([]);
-      const [own, imported] = [block(listOf([['a', 3]])), block(listOf([['b', 9]]))];
+      const own = { ...block(listOf([['a', 3]])), loc: at(2) };
+      const imported = block(listOf([['b', 9]]));
       const both = block(
         listOf([
           ['a', 3],

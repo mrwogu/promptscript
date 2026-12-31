@@ -12,7 +12,13 @@ import type {
   SourceLocation,
   ValueNode,
 } from './types/index.js';
-import { bodyOf, compareProvenance, movedPath, placesOf } from './provenance-changes.js';
+import {
+  bodyOf,
+  compareProvenance,
+  movedPath,
+  PlacedValues,
+  placesOf,
+} from './provenance-changes.js';
 import type { MisplacedItem, ProvenanceChanges } from './provenance-changes.js';
 import {
   cloneLocation,
@@ -72,7 +78,7 @@ interface ChangingStatement {
   /** What it writes, by its value */
   readonly written: ReadonlyMap<string, SourceLocation>;
   /** The block which it writes */
-  readonly block?: Pick<CanonicalBlock, 'name' | 'body'>;
+  readonly block?: Pick<CanonicalBlock, 'name' | 'body' | 'loc'>;
 }
 
 const OPERATION_NAMES = {
@@ -112,7 +118,7 @@ function itemPlaces(
  */
 function changingStatement(statement: ProgramOperation): ChangingStatement {
   if (statement.type === 'BlockOperation') {
-    const block = statement.block as Pick<CanonicalBlock, 'name' | 'body'>;
+    const block = statement.block as Pick<CanonicalBlock, 'name' | 'body' | 'loc'>;
     return { operation: 'declaration', block, written: new Map() };
   }
   const { type, loc: source } = statement;
@@ -141,6 +147,17 @@ function nearestEvent(
     .map((parent) => events.get(parent))
     .find((event) => event !== undefined);
 }
+
+/** Finds the path which a value had before the statement. */
+function pathsBefore({ moved }: ProvenanceChanges): (path: string) => string {
+  const before = new Map(
+    [...moved].flatMap(([from, to]): [string, string][] => (to === undefined ? [] : [[to, from]]))
+  );
+  return (path) => movedPath(path, before) ?? path;
+}
+
+const isAt = (left: SourceLocation, right: SourceLocation): boolean =>
+  sourceKey(left) === sourceKey(right);
 
 const hasSameBlocks = (left: readonly Block[], right: readonly Block[]): boolean =>
   left.length === right.length && left.every((block, index) => block === right[index]);
@@ -189,8 +206,12 @@ export class ProvenanceHistory {
   private entries: ImportedEntry[] = [];
   private events: ProvenanceEvent[] = [];
   private corrected = new Map<string, CorrectedPlace>();
+  /** The corrected places before the last import was merged, until its statement is followed */
+  private correctedBefore?: ReadonlyMap<string, CorrectedPlace>;
   /** Index of the first entry of the last import */
   private firstImported = 0;
+  /** Where the values of the last import are written, by their path in the imported file */
+  private importedSources: ReadonlyMap<string, SourceLocation> = new Map();
   private compared?: { readonly blocks: ChangedBlocks; readonly changes: ProvenanceChanges };
 
   /**
@@ -207,6 +228,9 @@ export class ProvenanceHistory {
     const places = new Map(contributions.entries.map(({ path, source }) => [path, source]));
     this.recordedEntries.push(...prefixProvenance(contributions, link).entries);
     this.firstImported = this.entries.length;
+    this.importedSources = new Map(
+      imported.provenance.entries.map(({ path, source }) => [path, source])
+    );
     for (const entry of prefixProvenance(imported.provenance, link).entries) {
       this.entries.push({ entry, place: places.get(entry.path)! });
     }
@@ -229,16 +253,54 @@ export class ProvenanceHistory {
         return kept.has(`skills.${name}`);
       return kept.has(root!);
     };
+    const changes = this.compare({ before, after });
+    const importedChanges = compareProvenance(imported, after);
+    const arrived = this.followEntries(
+      this.entries.slice(this.firstImported).filter(isKept),
+      importedChanges
+    );
     this.entries = [
-      ...this.followEntries(
-        this.entries.slice(0, this.firstImported),
-        this.compare({ before, after })
-      ),
-      ...this.followEntries(
-        this.entries.slice(this.firstImported).filter(isKept),
-        compareProvenance(imported, after)
-      ),
+      ...this.followEntries(this.entries.slice(0, this.firstImported), changes),
+      ...arrived,
     ];
+    this.correctedBefore = this.corrected;
+    this.corrected = this.mergeCorrections(arrived, changes, importedChanges, {
+      before: new PlacedValues(before),
+      imported: new PlacedValues(imported),
+      after: new PlacedValues(after),
+    });
+  }
+
+  /**
+   * The corrected places after an import. The place of a value comes in together with it, and
+   * goes when the value of the other side is the one which is left.
+   */
+  private mergeCorrections(
+    arrived: readonly ImportedEntry[],
+    changes: ProvenanceChanges,
+    importedChanges: ProvenanceChanges,
+    values: Record<'before' | 'imported' | 'after', PlacedValues>
+  ): Map<string, CorrectedPlace> {
+    const kept = this.followCorrections(changes);
+    const misplaced = arrived.filter(({ entry, place }) => !isAt(entry.source, place));
+    if (kept.size === 0 && misplaced.length === 0) return kept;
+    const [oldPath, importedPath] = [pathsBefore(changes), pathsBefore(importedChanges)];
+    const isImported = (path: string): boolean => {
+      const text = values.after.textOf(path);
+      return (
+        values.imported.textOf(importedPath(path)) === text &&
+        values.before.textOf(oldPath(path)) !== text
+      );
+    };
+    const corrected = new Map([...kept].filter(([path]) => !isImported(path)));
+    for (const { entry, place } of misplaced) {
+      const { path, source } = entry;
+      const inAst = values.after.placeOf(path);
+      if (!inAst || !isAt(inAst, place)) continue;
+      const isNew = values.before.placeOf(oldPath(path)) === undefined;
+      if (isNew || isImported(path)) corrected.set(path, { inAst, written: source });
+    }
+    return corrected;
   }
 
   /** Follow the values after a statement of a file whose statements are applied in their order. */
@@ -260,19 +322,27 @@ export class ProvenanceHistory {
   /** The blocks of a file up to syntax 1.5.x replaced values of its parent. */
   followBlocks({ before, after }: ChangedBlocks): void {
     this.takeEvents();
-    this.addRemoved(compareProvenance(before, after), { operation: 'declaration' }, new Map());
+    const changes = compareProvenance(before, after);
+    const removed = changes.removed.map((value) => ({
+      ...value,
+      source: this.importedSources.get(value.path) ?? value.source,
+    }));
+    this.addRemoved({ ...changes, removed }, { operation: 'declaration' }, new Map());
   }
 
   /** Remember where the blocks of the file write their values, before a statement changes them. */
   declare(
-    written: readonly Pick<CanonicalBlock, 'name' | 'body'>[],
+    written: readonly Pick<CanonicalBlock, 'name' | 'body' | 'loc'>[],
     after: readonly Block[]
   ): void {
     this.takeEvents();
-    for (const { name, body } of written) {
-      const own = new Set([...placesOf(name, body).values()].map(sourceKey));
+    for (const { name, body, loc } of written) {
+      const own = new Set([loc, ...placesOf(name, body).values()].map(sourceKey));
       for (const block of after.filter((candidate) => candidate.name === name)) {
-        for (const [path, source] of placesOf(name, bodyOf(block))) {
+        for (const [path, source] of [
+          [name, block.loc] as const,
+          ...placesOf(name, bodyOf(block)),
+        ]) {
           if (!own.has(sourceKey(source))) continue;
           this.events.push({ path, operation: 'declaration', action: 'selected', source });
         }
@@ -343,8 +413,6 @@ export class ProvenanceHistory {
     const corrected = this.corrected.get(path);
     const written =
       corrected && sourceKey(corrected.inAst) === sourceKey(source) ? corrected.written : source;
-    const isAt = (left: SourceLocation, right: SourceLocation): boolean =>
-      sourceKey(left) === sourceKey(right);
     const selected = imported.find(
       ({ entry, place }) => isAt(place, source) || isAt(entry.source, written)
     );
@@ -361,7 +429,7 @@ export class ProvenanceHistory {
     return {
       path,
       kind,
-      source: cloneLocation(written === source ? (selected?.entry.source ?? source) : written),
+      source: cloneLocation(written),
       history: orderedFile ? inStatementOrder(history, orderedFile) : history,
     };
   }
@@ -396,7 +464,8 @@ export class ProvenanceHistory {
     for (const event of own) {
       if (event.operation === statement.operation) byPath.set(event.path, event);
     }
-    const before = this.corrected;
+    const isImport = statement.operation === 'inherit' || statement.operation === 'use';
+    const before = (isImport && this.correctedBefore) || this.corrected;
     const removed = changes.removed.map((value) => ({
       ...value,
       source: before.get(value.path)?.written ?? value.source,
@@ -406,14 +475,16 @@ export class ProvenanceHistory {
       return path === undefined ? [] : [path === event.path ? event : { ...event, path }];
     });
     this.events.push(...own);
-    this.corrected = this.followCorrections(changes);
+    // The merge of an import has followed them already
+    if (!isImport || !this.correctedBefore) this.corrected = this.followCorrections(changes);
+    this.correctedBefore = undefined;
+    const oldValues = new PlacedValues(blocks.before);
     for (const item of changes.misplaced) {
-      this.correct(item, blocks.before, before, changes, statement, byPath);
+      this.correct(item, oldValues, before, changes, statement, byPath);
     }
     this.correctOverridden(own, changes);
     if (statement.block) this.declare([statement.block], blocks.after);
     this.addRemoved({ ...changes, removed }, statement, byPath);
-    const isImport = statement.operation === 'inherit' || statement.operation === 'use';
     if (!isImport) this.entries = this.followEntries(this.entries, changes);
   }
 
@@ -470,7 +541,7 @@ export class ProvenanceHistory {
   /** Correct the place of a list item, and of the values in it. */
   private correct(
     { path, from, text }: MisplacedItem,
-    blocks: readonly Block[],
+    oldValues: PlacedValues,
     corrected: ReadonlyMap<string, CorrectedPlace>,
     { places }: ProvenanceChanges,
     { written }: ChangingStatement,
@@ -484,13 +555,11 @@ export class ProvenanceHistory {
       this.events.push({ ...event, path, source });
       return;
     }
-    const block = blocks.find(({ name }) => name === from.split(/[.[]/)[0])!;
-    for (const [oldPath, place] of placesOf(block.name, bodyOf(block))) {
-      if (movedPath(oldPath, new Map([[from, undefined]])) !== undefined) continue;
-      const newPath = path + oldPath.slice(from.length);
-      const inAst = places.get(newPath);
+    for (const [rest, place] of oldValues.below(from)) {
+      const inAst = places.get(path + rest);
       if (!inAst) continue;
-      this.corrected.set(newPath, { inAst, written: corrected.get(oldPath)?.written ?? place });
+      const written = corrected.get(from + rest)?.written ?? place;
+      this.corrected.set(path + rest, { inAst, written });
     }
   }
 

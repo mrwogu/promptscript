@@ -8,11 +8,12 @@ const BASE = `@standards {
   style: "tabs"
 }
 `;
+const OVER = '@inherit ./base\n@override standards.style { "new" }\n';
 const MID = '@standards { code: ["From mid"] }\n';
 
 /** The steps and the place of each entry. The first line of a file is its `@meta`. */
 async function resolveSteps(project: string, syntax: string): Promise<Record<string, string[]>> {
-  const files = { 'base.prs': BASE, 'mid.prs': MID, 'project.prs': project };
+  const files = { 'base.prs': BASE, 'mid.prs': MID, 'over.prs': OVER, 'project.prs': project };
   const fs = new VirtualFileSystem(
     Object.fromEntries(
       Object.entries(files).map(([name, text]) => [
@@ -102,5 +103,26 @@ describe('the history of a value in the playground', () => {
     expect(steps['standards.code']!.at(-1)).toBe(
       'declaration removed project.prs:3 - standards.code[0]'
     );
+  });
+
+  it.each([
+    ['@inherit ./base\n@use ./over\n', 'over.prs:3'],
+    ['@use ./base\n@use ./over\n', 'over.prs:3'],
+  ])('has the place of the imported value which is left: %j', async (project, place) => {
+    const steps = await resolveSteps(project, '1.6.0');
+
+    expect(steps['standards.style']![0]).toBe(place);
+  });
+
+  it('has the declaration of a block next to its later @override', async () => {
+    const steps = await resolveSteps(
+      '@standards { style: "old" }\n@override standards { style: "new" }\n',
+      '1.6.0'
+    );
+
+    expect(steps['standards']!.slice(1, 3)).toEqual([
+      'declaration selected project.prs:2',
+      'override replaced project.prs:3',
+    ]);
   });
 });

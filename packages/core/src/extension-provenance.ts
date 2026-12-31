@@ -1,5 +1,6 @@
 import type { BlockContent, ExtendBlock, Block, ProvenanceEvent, Value } from './types/index.js';
 import { SKILL_REPLACE_PROPERTY_NAMES } from './block-override.js';
+import { canLimitEntries, isTargetListField, onlyForTargets } from './only-for.js';
 import { collectProvenanceEvents, type ProvenanceEventOptions } from './provenance.js';
 import { SKILL_APPEND_PROPERTIES, SKILL_MERGE_PROPERTIES } from './skill-layers.js';
 import { isContentNode, isNodeOfType } from './utils/index.js';
@@ -147,6 +148,20 @@ function skillLayerDetails(
   };
 }
 
+/** Finds an `onlyFor` list which was there before. A new one replaces it, also without `!`. */
+function replacedListDetails(
+  base: Block | undefined
+): (path: string) => Pick<ProvenanceEvent, 'action' | 'strategy'> | undefined {
+  const entries = base && canLimitEntries(base.name) ? getSkillProperties(base.content) : undefined;
+  return (path) => {
+    const [, name, field, ...rest] = path.split('.');
+    if (!entries || !name || !field || rest.length > 0) return undefined;
+    if (!isTargetListField(field.split('[')[0]!)) return undefined;
+    if (!Object.hasOwn(entries, name) || !onlyForTargets(entries[name])) return undefined;
+    return { action: 'replaced', strategy: 'replace' };
+  };
+}
+
 /**
  * The events of an applied `@extend`. A field of a skill is replaced, appended or merged, as
  * its kind says. A field with `!` is replaced.
@@ -165,19 +180,23 @@ export function collectExtensionEvents(
   const rootName = targetPath.split('.')[0];
   const base = blocks.before.find(({ name }) => name === rootName);
   const final = blocks.after.find(({ name }) => name === rootName);
+  const listDetails = replacedListDetails(base);
+  const skillDetails = skillLayerDetails(final?.content, targetPath, extension.loc.file);
+  const isList = listDetails(targetPath) !== undefined;
+  const defaultStrategy = rootName === 'skills' ? 'mixed' : 'merge';
   return collectProvenanceEvents(
     extension.canonicalBody,
     targetPath,
     'extend',
     extension.loc,
-    'merged',
-    rootName === 'skills' ? 'mixed' : 'merge',
+    isList ? 'replaced' : 'merged',
+    isList ? 'replace' : defaultStrategy,
     {
       finalContent: final && contentAtPath(final.content, targetPath),
       finalBody: final?.canonicalBody,
       baseContent: base?.content,
       replacedFields: extension.replacements?.map(({ property }) => property),
-      resolveDetails: skillLayerDetails(final?.content, targetPath, extension.loc.file),
+      resolveDetails: (path, node) => listDetails(path) ?? skillDetails?.(path, node),
     }
   );
 }

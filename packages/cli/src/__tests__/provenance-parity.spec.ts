@@ -32,6 +32,9 @@ const BASE = `@identity { """You help.""" }
 const MID = `@standards { code: ["From mid", "No any"] testing: ["mid"] }
 @identity { """Mid.""" }
 `;
+const OVER = `@inherit ./base
+@override standards.style { "new" }
+`;
 const DOCS = { 'a.md': 'a', 'b.md': 'b', 'c.md': 'c' };
 
 /** Each kind of statement which changes a value, and `!` where a field can have it. */
@@ -39,6 +42,8 @@ const STATEMENTS: Record<string, string> = {
   block: '@standards { code: ["Own", "Strict mode"] style: "spaces" }',
   'block of another shape': '@standards { code: "none" }',
   import: '@use ./mid',
+  'import of the base again': '@use ./base(exclude: ["skills"])',
+  'import which changes the base': '@use ./over(exclude: ["skills"])',
   'import with only': '@use ./mid(only: ["identity"]) as other',
   extend: '@extend standards { code: ["More"] review: { steps: ["fix"] } }',
   'extend with !': '@extend standards { testing!: ["Use Vitest"] code: ["More"] }',
@@ -54,10 +59,14 @@ const STATEMENTS: Record<string, string> = {
   'override of a skill field': '@override skills.s.references { ["./b.md"] }',
 };
 const NAMES = Object.keys(STATEMENTS);
-// Up to syntax 1.5.x there is no @override
-const LEGACY = NAMES.filter((name) => !name.startsWith('override'));
+// Older syntax has no @override, and up to 1.4.x the statements have another order
+const LEGACY = NAMES.filter(
+  (name) => !name.startsWith('override') && name !== 'import which changes the base'
+);
 const CASES = [
-  ...LEGACY.map((name) => ['1.5.0', name, 'import'] as const),
+  ...['1.4.0', '1.5.0'].flatMap((syntax) =>
+    LEGACY.map((name) => [syntax, name, 'import'] as const)
+  ),
   ...NAMES.flatMap((first) => NAMES.map((second) => ['1.6.0', first, second] as const)).filter(
     // The second one has no list any more
     ([, first, second]) => first !== 'override of a block' || second !== 'override of a list'
@@ -77,6 +86,7 @@ describe('the history in the CLI and in the playground', () => {
       ...DOCS,
       'base.prs': meta + BASE,
       'mid.prs': meta + MID,
+      'over.prs': meta + OVER,
       'project.prs': [`${meta}@inherit ./base`, STATEMENTS[first], STATEMENTS[second], ''].join(
         '\n'
       ),
@@ -94,7 +104,7 @@ describe('the history in the CLI and in the playground', () => {
       'project.prs'
     );
 
-    expect([cli.errors.length, playground.errors.length]).toEqual([0, 0]);
+    expect([...cli.errors, ...playground.errors].map(({ message }) => message)).toEqual([]);
     expect(entriesOf(playground.provenance)).toEqual(entriesOf(cli.provenance, root));
   });
 });
