@@ -85,14 +85,33 @@ function sameKeys(value: object | undefined, expected: string[]): boolean {
   return JSON.stringify(Object.keys(value ?? {})) === JSON.stringify(expected);
 }
 
+/** What a package exports besides its main entry and its manifest. */
+const EXTRA_EXPORTS: Record<string, string[]> = { parser: ['./editor'] };
+
+const extraExports = (name: string): string[] => EXTRA_EXPORTS[name] ?? [];
+
+function checkExtraExport(label: string, key: string, manifest: Manifest, dir: string): void {
+  const entry = manifest.exports?.[key];
+  if (typeof entry !== 'object' || !sameKeys(entry, ['types', 'default'])) {
+    fail(`${label}: exports["${key}"] must be exactly "types" and "default"`);
+    return;
+  }
+  for (const file of Object.values(entry)) {
+    if (!existsSync(join(dir, file))) fail(`${label}: ${file} is missing from the tarball`);
+  }
+}
+
 function checkManifest(name: string, manifest: Manifest, dir: string): void {
   const label = `${SCOPE}/${name}`;
   const entry = manifest.exports?.['.'];
   const entryObject = typeof entry === 'object' ? entry : undefined;
   if (manifest.type !== 'module') fail(`${label}: type must be "module"`);
-  if (!sameKeys(manifest.exports, ['.', './package.json'])) {
-    fail(`${label}: exports must be exactly "." and "./package.json"`);
+  const keys = ['.', ...extraExports(name), './package.json'];
+  if (!sameKeys(manifest.exports, keys)) {
+    const allowed = keys.map((key) => JSON.stringify(key)).join(', ');
+    fail(`${label}: exports must be exactly ${allowed}`);
   }
+  for (const key of extraExports(name)) checkExtraExport(label, key, manifest, dir);
   if (!sameKeys(entryObject, ['types', 'default'])) {
     fail(`${label}: exports["."] must be exactly "types" and "default"`);
   }
@@ -223,6 +242,9 @@ function installTarballs(smoke: string, tarballs: string[]): boolean {
 // Plain Node, no loader: bare specifiers resolve from the smoke project.
 function importAndCompile(smoke: string): void {
   const names = JSON.stringify(PACKAGES.map((name) => `${SCOPE}/${name}`));
+  const extras = JSON.stringify(
+    PACKAGES.flatMap((name) => extraExports(name).map((key) => `${SCOPE}/${name}${key.slice(1)}`))
+  );
   writeFileSync(
     join(smoke, 'project.prs'),
     '@meta {\n  id: "smoke"\n  syntax: "1.0.0"\n}\n\n@identity {\n  """\n  You are a smoke test.\n  """\n}\n'
@@ -237,6 +259,9 @@ for (const name of names) {
   await import(name + '/package.json', { with: { type: 'json' } });
   const deep = await import(name + '/src/index.js').catch((error) => error);
   if (deep?.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw new Error(name + ' allows deep imports');
+}
+for (const extra of ${extras}) {
+  if (Object.keys(await import(extra)).length === 0) throw new Error(extra + ' has no exports');
 }
 const { compile } = await import('${SCOPE}/compiler');
 const nodeResult = await compile('project.prs');
