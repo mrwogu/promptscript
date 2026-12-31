@@ -183,6 +183,17 @@ describe('withoutOnlyFor', () => {
     expect(withoutOnlyFor(frontmatter)).toBe(expected);
   });
 
+  it.each([
+    ['before the field', 'notes: |+\n  Hello\n\nonly-for: claude'],
+    ['after a field with an explicit key', '? only-for\n: claude\nnotes: |+\n  Hello\n\n'],
+  ])('keeps the empty lines of a text %s', (_name, frontmatter) => {
+    const raw = `name: s\ndescription: d\n${frontmatter}`;
+    const skill = { onlyFor: ['codex'], __rawFrontmatter: raw };
+
+    expect(parseDocument(withoutOnlyFor(raw)).toJS()).toHaveProperty('notes', 'Hello\n\n');
+    expect(writtenFields(new CodexFormatter(), skill)).toHaveProperty('notes', 'Hello\n\n');
+  });
+
   it.each(['only-for: claude', '{only-for: claude}', '? only-for\n: claude'])(
     'leaves nothing of %j',
     (frontmatter) => {

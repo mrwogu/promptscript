@@ -99,6 +99,12 @@ function valuesText(frontmatter: string): string {
   return stringify(doc.toJS() ?? {});
 }
 
+/** The text without its last line break, when no value needs it. The end of a `|+` text does. */
+function withoutLastBreak(text: string): string {
+  const cut = text.replace(/\r?\n$/, '');
+  return valuesText(cut) === valuesText(text) ? cut : text;
+}
+
 /** The text without the lines from the key of a field to the end of its value. */
 function cutField(text: string, { key, value }: Pair<Node, Node | null>): string {
   const start = key.range![0];
@@ -107,7 +113,7 @@ function cutField(text: string, { key, value }: Pair<Node, Node | null>): string
   const isFirstOnLine = text.slice(lineStart, start).trim() === '';
   const head = text.slice(0, isFirstOnLine ? lineStart : start);
   const tail = text.slice(end);
-  return tail === '' ? head.replace(/\r?\n$/, '') : head + tail;
+  return tail === '' ? withoutLastBreak(head) : head + tail;
 }
 
 /**
@@ -128,5 +134,5 @@ export function withoutOnlyFor(frontmatter: string): string {
   const rest = stringify(doc.toJS());
   const cut = cutField(text, field);
   if (valuesText(cut) === rest) return cut;
-  return contents.items.length === 0 ? '' : rest.trimEnd();
+  return contents.items.length === 0 ? '' : withoutLastBreak(rest);
 }
