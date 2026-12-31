@@ -118,6 +118,19 @@ describe('getOnlyForFileWarnings', () => {
     ]);
   });
 
+  it.each([
+    ['cursor', 'AGENTS.md', true],
+    ['cursor', 'OTHER.md', false],
+    ['claude', '.claude/agents/g.md', true],
+    ['claude', '.claude/agents/more/g.md', false],
+  ])('knows from the catalog if %s reads %s', (name, path, isRead) => {
+    const folder = path.endsWith('/g.md') ? path.slice(0, -'g.md'.length) : path;
+
+    expect(messages(['a'], [target('a', folder), target(name, 'own.md')])).toEqual(
+      isRead ? [expect.stringContaining(`'${name}' reads '${path}' too`)] : []
+    );
+  });
+
   it('is quiet when each target has what its list says', () => {
     expect(messages(['a', 'b'], [a, b])).toEqual([]);
     expect(messages(['c'], [a, b])).toEqual([]);

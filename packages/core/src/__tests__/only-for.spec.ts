@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   canLimitEntries,
+  findPhaseTargetErrors,
   getMinimumVersionForFeature,
   hasTargetLists,
   limitedEntries,
+  limitedPhases,
   normalizeProgram,
   onlyForTargets,
   programForTarget,
@@ -116,6 +118,8 @@ describe('onlyFor lists', () => {
     expect(namesFor(withTargetList(input, { block: 'guards', name: 'a' }, []), 'claude')).toEqual([
       'b',
     ]);
+    const canonical = withTargetList(normalizeProgram(input), { block: 'guards', name: 'a' }, []);
+    expect(namesFor(canonical, 'claude')).toEqual(['b']);
   });
 
   it('gives the frontmatter of a file to the cleaner of the caller', () => {
@@ -162,5 +166,76 @@ describe('a program with an older syntax version', () => {
       a: { onlyFor: ['claude'] },
       b: { onlyFor: ['claude'] },
     });
+  });
+});
+
+describe('the phases of a skill', () => {
+  const phase = (fields: Record<string, Value>): Value => ({
+    name: 'p',
+    source: './p',
+    composedBlocks: ['content'],
+    ...fields,
+  });
+  const messages = (skill: Record<string, Value>, syntax = '1.8.0'): string[] =>
+    findPhaseTargetErrors({
+      ...program('skills', { s: skill, plain: { content: 'x' } }),
+      meta: { type: 'MetaBlock', fields: { syntax }, loc },
+    }).map(({ message }) => message);
+
+  it.each<[string, Record<string, Value>, string | undefined]>([
+    ['no list in both', {}, undefined],
+    ['the same targets', { onlyFor: ['cursor', 'claude'] }, undefined],
+    ['fewer targets', { onlyFor: ['claude'] }, 'is for "claude".'],
+    [
+      'more targets',
+      { onlyFor: ['claude', 'cursor', 'codex'] },
+      'is for "claude", "cursor", "codex".',
+    ],
+    ['no list', { noList: true }, 'is for every target.'],
+  ])('are compared with a skill with %s', (_name, { noList, ...skill }, expected) => {
+    const hasList = noList === true || skill['onlyFor'] !== undefined;
+    const phases = [phase(hasList ? { onlyFor: ['claude', 'cursor'] } : {})];
+
+    expect(messages({ ...skill, __composedFrom: phases })).toEqual(
+      expected ? [expect.stringContaining(expected)] : []
+    );
+  });
+
+  it('are checked below a phase too', () => {
+    const inner = phase({ name: 'inner', onlyFor: ['claude'] });
+
+    expect(messages({ __composedFrom: [phase({ phases: [inner] })] })).toEqual([
+      expect.stringContaining('The phase "inner" is only for "claude", but the skill "p"'),
+    ]);
+  });
+
+  it('count with an older syntax only when they have the feature themselves', () => {
+    const skill = (fields: Record<string, Value>): Record<string, Value> => ({
+      __composedFrom: [phase({ onlyFor: ['claude'], ...fields })],
+    });
+
+    expect(messages(skill({}), '1.7.0')).toEqual([]);
+    expect(messages(skill({ hasTargetLists: true }), '1.7.0')).toHaveLength(1);
+  });
+
+  it('are kept with their lists when the skill is a phase itself', () => {
+    const inner = phase({ onlyFor: ['claude'] });
+    const phases = [
+      phase({ name: 'plain' }),
+      phase({ name: 'listed', onlyFor: ['claude'], hasTargetLists: true, loc }),
+      phase({ name: 'outer', phases: [inner] }),
+    ];
+
+    expect(limitedPhases({ __composedFrom: phases })).toEqual([
+      {
+        name: 'listed',
+        source: './p',
+        composedBlocks: [],
+        loc,
+        onlyFor: ['claude'],
+        hasTargetLists: true,
+      },
+      { name: 'outer', source: './p', composedBlocks: [], phases: [inner] },
+    ]);
   });
 });
