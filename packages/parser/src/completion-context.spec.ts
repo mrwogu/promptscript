@@ -3,7 +3,7 @@ import { getCompletionContext, type CompletionContext } from './completion-conte
 
 function context(marked: string): CompletionContext {
   const offset = marked.indexOf('|');
-  return getCompletionContext(marked.replace('|', ''), offset);
+  return getCompletionContext(marked.slice(0, offset) + marked.slice(offset + 1), offset);
 }
 
 describe('getCompletionContext', () => {
