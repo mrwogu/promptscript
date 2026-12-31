@@ -156,9 +156,9 @@ function guardSection(
 ): MarkdownSection {
   const entryName = entryNameOf(filename);
   const content = trimBlankLines(body);
-  let description = textOf(data?.['description']);
-  // Also for one with no text in it
-  if (!description) description = extractDescription(content, entryName);
+  const own = textOf(data?.['description']);
+  const hasOwn = own !== undefined && own !== '';
+  const description = hasOwn ? own : extractDescription(content, entryName);
   return {
     heading: entryName,
     level: 1,
