@@ -31,8 +31,9 @@ describe('the files of imports', () => {
 
   function write(files: Record<string, string>): void {
     for (const [name, content] of Object.entries(files)) {
-      mkdirSync(dirname(join(root, name)), { recursive: true });
-      writeFileSync(join(root, name), content);
+      const path = join(root, name);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, content);
     }
   }
 
