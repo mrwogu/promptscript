@@ -279,6 +279,52 @@ describe('compile with a skill folder which is a link', () => {
       expect(await read(`${LINK}/SKILL.md`)).toContain('Do x.');
     });
 
+    async function expectNoDrift(): Promise<void> {
+      vi.mocked(console.log).mockClear();
+      for (const options of [{}, {}, { check: true }]) {
+        expect(await compile(options)).toBeUndefined();
+      }
+      await diffCommand({ pager: false, check: true });
+      expect(process.exitCode).toBeUndefined();
+      expect(output()).not.toContain('another content');
+    }
+
+    it('takes the marker of the skill which compile adds itself', async () => {
+      const added = '.claude/skills/promptscript';
+      await project();
+      const yaml = `id: t\nsyntax: '1.6.0'\ntargets:\n${BOTH}`;
+      await write('promptscript.yaml', yaml);
+      expect(await compile()).toBeUndefined();
+      await rm(added, { recursive: true });
+      await link('../../.agents/skills/promptscript', added);
+
+      await expectNoDrift();
+    });
+
+    it.each([
+      ['without a title', 'Read me.\n'],
+      ['with a title', '# Notes\n\nRead me.\n'],
+    ])('takes the comment marker of a nested SKILL.md %s', async (_name, nested) => {
+      await project();
+      await rm('.agents', { recursive: true });
+      await write(
+        OWN,
+        SOURCE.replace('description', 'references:\n  - docs/SKILL.md\ndescription')
+      );
+      await write('.promptscript/skills/x/docs/SKILL.md', nested);
+      await config(BOTH);
+      expect(await compile()).toBeUndefined();
+      expect(await read('.agents/skills/x/docs/SKILL.md')).toContain('<!-- PromptScript');
+      await rm(LINK, { recursive: true });
+      await link('../../.agents/skills/x');
+
+      await expectNoDrift();
+
+      const marked = await read('.agents/skills/x/docs/SKILL.md');
+      await write('.agents/skills/x/docs/SKILL.md', marked.replace('Read me.', 'Push.'));
+      expect(await compile({ check: true })).toBe(1);
+    });
+
     it('stops when the skill is removed', async () => {
       await linkedProject();
       await rm('.promptscript/skills/x', { recursive: true });

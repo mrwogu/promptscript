@@ -312,9 +312,10 @@ PromptScript reads the skill from `.agents/skills`. It leaves the linked folder 
 tool finds the skill there already, and `prs compile` and `prs diff` name the folder.
 
 When a file of the skill is missing there, or is not what PromptScript would write for the target, for
-example after an `@extend` of the skill, both commands warn, and `--check` fails. Only the marker in its
-place, the configured header, the line `<!-- from: ... -->` which some targets have above a reference
-file, line endings and the layout of Prettier do not count. Replace the link with a folder
+example after an `@extend` of the skill, both commands warn, and `--check` fails. In a `SKILL.md` the
+marker in its place, the configured header, line endings and the layout of Prettier do not count. In
+another file only line endings and the line `<!-- from: ... -->`, which some targets have above a
+reference file, do not count, so also another layout is another content. Replace the link with a folder
 if you want PromptScript to write it.
 
 When PromptScript wrote the folder before it became a link, `prs compile --check` and `prs diff --check`
