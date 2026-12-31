@@ -464,7 +464,7 @@ PromptScript selects a deterministic native matcher or event and reports
 | Factory Droid            | Guaranteed                      | `Execute`                                            |
 | Codex                    | Guaranteed                      | `Bash`                                               |
 | Windsurf                 | Guaranteed                      | `pre_run_command`                                    |
-| Cursor                   | Best effort (`PS4002`)          | `run_terminal_cmd`                                   |
+| Cursor                   | Best effort (`PS4002`)          | `Shell` or `run_terminal_cmd`                        |
 | Gemini CLI               | Best effort (`PS4002`)          | `run_shell_command`                                  |
 | VS Code Agent            | Best effort (`PS4002`)          | `run_in_terminal`, filtered inside the command       |
 | GitHub Copilot CLI/cloud | Unsupported (`PS4002`, omitted) | Tool coverage differs                                |
