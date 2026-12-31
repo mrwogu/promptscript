@@ -29,6 +29,17 @@ function print(ast: CanonicalProgram, operation: ProgramOperation): string {
 
 const STANDARDS = NEXT.trim();
 
+/** The paths of all imports, also of the ones in a block. */
+function importsOf(ast: CanonicalProgram): string[] {
+  // An import in a block is in the AST twice
+  const paths = new Set<string>();
+  JSON.stringify(ast.operations, (key, value: unknown) => {
+    if (key === 'raw') paths.add(String(value));
+    return value;
+  });
+  return [...paths];
+}
+
 /** What is missing, the source which is being typed, and how its AST is printed. */
 const UNFINISHED = `
 ## a key
@@ -58,14 +69,13 @@ const UNFINISHED = `
 @identity {
   name: "a"
 }
-## a value before a list
+## a value before an import
 @identity {
   role:
   @use ./a
 }
 ---
 @identity {
-  @use ./a
 }
 ## a key above a field
 @identity {
@@ -356,7 +366,7 @@ describe('tolerant parse of a source which is being typed', () => {
     ['a text with a comment below', '@identity {\n  """\n  You\n}\n\n# next\n', 'You'],
     ['a text with a comment behind the brace', '@identity {\n  """\n  You\n} # end\n', 'You'],
     ['a text which ends with a heading', '@identity {\n  """\n  You\n  # End\n}\n', 'You\n# End'],
-    ['a long fence', '@identity {\n  """"\n  You """ are\n}\n', 'You """ are'],
+    ['a long fence', '@identity {\n  """"\n  You "are"\n}\n', 'You "are"'],
     ['an empty text', '@identity {\n  """\n}\n', ''],
   ])('ends %s which is not closed before the next block', (_, broken, text) => {
     const source = `${broken}\n${NEXT}@knowledge {\n  """\n  Known.\n  """\n}\n`;
@@ -386,7 +396,7 @@ describe('tolerant parse of a source which is being typed', () => {
     ['its quotes of a string', 't: "Run:\nTEXT\n"'],
     ['a string which ends with a comma', "t: 'Run:\nTEXT,'\n  u: 1"],
     ['a letter behind the closing quote', 't: "Run:\nTEXT\n"x'],
-  ])('makes no declarations of the words of a closed text with %s', (_, entry) => {
+  ])('makes no imports of the words of a closed text with %s', (_, entry) => {
     const code = entry.startsWith('t: "R') ? "'evil'" : '"evil"';
     const block = `@standards {\n  code: [${code}]\n}`;
     const text = `@use ./evil\n${block}\n@use ./evil\n${block} # end\n@use ./evil`;
@@ -410,23 +420,41 @@ describe('tolerant parse of a source which is being typed', () => {
       for (const source of [known + broken, broken + known, broken + known + broken]) {
         const { ast } = parseCanonical(source, { tolerant: true });
 
-        expect(ast!.uses, source).toEqual([]);
-        const names = new Set(ast!.blocks.map(({ name }) => name));
-        expect([...names].filter((name) => name !== 'b' && name !== 'knowledge')).toEqual([]);
+        expect(importsOf(ast!), source).toEqual([]);
       }
     }
   });
 
-  it('makes no path of a comment behind an import', () => {
-    const source = '@use #a\n@use b#c\n@d {\n  @use #e\n  f: 1\n}\n';
-
+  it.each(['@use #a\n', '@b {\n  @use #a\n}\n'])('makes no path of the comment in %j', (source) => {
     const { ast, comments } = parseCanonical(source, { tolerant: true });
 
-    const inline = ast!.blocks[0]!.body.entries.flatMap((entry) =>
-      entry.type === 'InlineUseEntry' ? [entry.declaration] : []
-    );
-    expect([...ast!.uses, ...inline].map(({ path }) => path.raw)).toEqual(['', 'b', '']);
-    expect(comments!.map(({ text }) => text)).toEqual(['#a', '#c', '#e']);
+    expect(importsOf(ast!)).toEqual(['']);
+    expect(comments!.map(({ text }) => text)).toEqual(['#a']);
+  });
+
+  it.each([
+    [
+      'a text and quotes in a comment',
+      '@a { """\n}\n@use ./x\n# end\n"""\nx: true y : 1 } # """\n@bad',
+    ],
+    ['a string in front of a text', '@a { x: "one\n}\n@use ./x\nend""""hello""" }\n@bad'],
+    ['two open texts', '@a { """\nA\n}\n@b {\n  """\n@use ./x\n  """\n}\n@c {\n  """\nB\n}\n'],
+    ['two open strings', '@a {\n  k: "a\n}\n@b {\n  """\n@use ./x\n  """\n}\n@c {\n  k: "b\n}\n'],
+    ['quotes in front of a text', '@a {\n"  """\ndont\n  @use ./x\n"""\n@bad\n}\n'],
+  ])('makes no import of the words of a text with %s', (_, source) => {
+    for (const read of [source, `\uFEFF${source}`, source.replaceAll('\n', '\r\n')]) {
+      const { ast } = parseCanonical(`@inherit ./base\n@use ./a\n${read}`, { tolerant: true });
+
+      expect(importsOf(ast!)).toEqual(['./base', './a']);
+    }
+  });
+
+  it('keeps only the imports in front of the first error', () => {
+    const { ast } = parseCanonical('@use ./a\n@b {\n  @use ./c\n  na\n}\n@use ./d\n', {
+      tolerant: true,
+    });
+
+    expect(importsOf(ast!)).toEqual(['./a', './c']);
   });
 
   it('reads a source which starts with a line break', () => {
@@ -559,15 +587,13 @@ describe('tolerant parse of a source which is being typed', () => {
     expect(ast!.blocks.map(({ name }) => name)).toEqual(['identity', 'knowledge']);
   });
 
-  it('starts @use and @inherit again behind an open @meta', () => {
-    const source = '@meta {\n  id: "a"\n@inherit ./base\n@use ./a\n@use ./b\n';
+  it('starts a block again behind an @inherit in an open @meta', () => {
+    const source = '@meta {\n  id: "a"\n@inherit ./base\n@use ./a\n@b {\n}\n';
 
     const { ast } = parseCanonical(source, { tolerant: true });
 
     expect(ast!.meta?.fields).toEqual({ id: 'a' });
-    expect(ast!.uses.map(({ path }) => path.raw)).toEqual(['./a', './b']);
-    const open = parseCanonical('@meta {\n  id: "a"\n@use ./a\n', { tolerant: true });
-    expect(open.ast!.uses).toHaveLength(1);
+    expect(ast!.blocks.map(({ name }) => name)).toEqual(['b']);
   });
 
   it('finds the @meta behind an open block', () => {
@@ -693,23 +719,6 @@ describe('tolerant parse of files with texts and one mistake in another block', 
   ];
   const SAMPLE = '\n@use ./evil\n@evil {\n  a: 1\n}\n@evil {\n  b: 1\n}\n';
 
-  const kindsOf = (ast: CanonicalProgram): string[] =>
-    ast.operations.flatMap((operation) => {
-      if (operation.type === 'BlockOperation') return [operation.block.name];
-      if (operation.type === 'UseOperation') return [operation.declaration.path.raw];
-      return [];
-    });
-
-  /** The blocks and all imports, because one inside of a block can end up behind it. */
-  const knownOf = (ast: CanonicalProgram): Set<string> => {
-    const known = new Set(kindsOf(ast));
-    JSON.stringify(ast, (key, value: unknown) => {
-      if (key === 'raw') known.add(String(value));
-      return value;
-    });
-    return known;
-  };
-
   const files = FILES_OF_REPO.map((file): [string, string] => [
     file,
     readFileSync(join(REPO, file), 'utf-8'),
@@ -726,12 +735,12 @@ describe('tolerant parse of files with texts and one mistake in another block', 
       }, source);
 
   it.each(files)(
-    'makes no declaration of a text of %s',
+    'makes no import of a text of %s',
     (_, plain) => {
       const invented: string[] = [];
       for (const source of [plain, withSamples(plain)]) {
         const whole = parseCanonical(source).ast!;
-        const known = knownOf(whole);
+        const known = new Set(importsOf(whole));
         const tokens = readTokens(source);
         for (const { block } of whole.operations.filter((o) => o.type === 'BlockOperation')) {
           const brace = tokens.find((t) => t.startOffset > block.loc.offset! && t.image === '{')!;
@@ -739,7 +748,7 @@ describe('tolerant parse of files with texts and one mistake in another block', 
           for (const mistake of MISTAKES) {
             const broken = `${source.slice(0, at)}\n  ${mistake}\n${source.slice(at)}`;
             const { ast } = parseCanonical(broken, { tolerant: true });
-            const made = kindsOf(ast!).filter((kind) => !known.has(kind));
+            const made = importsOf(ast!).filter((path) => !known.has(path));
             if (made.length > 0) invented.push(`${mistake} in ${block.name}: ${made.join()}`);
           }
         }

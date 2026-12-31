@@ -37,18 +37,6 @@ const FIELD_VALUES = [
 /** A word or a dash alone on its line can be an entry which is being typed. */
 const TYPED_ENTRY = /(?:[\w-]+[?!]?|-)[ \t]*(?:[\r\n]|$)/y;
 
-type Verdict = 'closed' | 'open' | 'undecided';
-
-/** What is known about the end of a string or a text, the payload of its token. */
-interface QuoteState {
-  /** The closing quotes when they are not in the source. */
-  readonly missing?: string;
-  /** Whether the end can also be another one. */
-  readonly isUndecided?: boolean;
-}
-
-const stateOf = ({ payload }: IToken): QuoteState => (payload ?? {}) as QuoteState;
-
 /** What the matchers know about the whole source, read once for each run of the lexer. */
 interface SourceFacts {
   /** Offsets of the declaration lines which come behind a closed block, in order. */
@@ -136,8 +124,6 @@ function isBelowCode(text: string, start: number, closer: number): boolean {
 
 /** Quotes with a closer, which can also be the start of the next string or text. */
 interface Quoted {
-  readonly start: number;
-  readonly closer: number;
   readonly end: number;
   /** Whether quotes of this kind are left over in the source. */
   readonly hasOpen: boolean;
@@ -146,23 +132,13 @@ interface Quoted {
 }
 
 /**
- * Decide whether the quotes at `closer` close what starts at `start`, or open the next string or
- * text because the closing ones are missing.
- *
- * A mistake somewhere else must not open closed quotes, because then the words of a text are read
- * as declarations. So quotes are only open when all signs say so. When the signs do not agree,
- * the text stays whole.
+ * Whether the quotes at `closer` do not close what starts at `start`, but open the next string or
+ * text. Only when all signs say so, else the text stays whole.
  */
-function judge(text: string, facts: SourceFacts, quoted: Quoted): Verdict {
-  const { start, closer, end, hasOpen, isOpener } = quoted;
+function isOpen(text: string, { end, hasOpen, isOpener }: Quoted): boolean {
+  if (!hasOpen || !isOpener) return false;
   const isTouched = end < text.length && !matchesAt(TOUCHES_CLOSER, text, end);
-  const sentence = isTouched || isSentence(text, end);
-  if (sentence && hasOpen) return isOpener ? 'open' : 'undecided';
-  const hasBlock = nextStart(text, facts, start) < closer;
-  // Two mistakes can hide each other, so quotes which are all closed are no proof
-  const isClear = !sentence && !hasOpen;
-  const isSuspect = isClear ? hasBlock && isOpener : hasBlock || isOpener;
-  return isSuspect || isTouched ? 'undecided' : 'closed';
+  return isTouched || isSentence(text, end);
 }
 
 /**
@@ -197,22 +173,15 @@ function endOfText(text: string, start: number, limit: number): number {
   return start + text.slice(start, end).trimEnd().length;
 }
 
-/** The quotes which close the text are added, so that it reads like any other one. */
+/** A string or a text without its closing quotes, which are the payload of the token. */
 function openToken(
   text: string,
   start: number,
   end: number,
-  state: QuoteState
+  missing: string
 ): CustomPatternMatcherReturn {
   const match: CustomPatternMatcherReturn = [text.slice(start, end)];
-  match.payload = state;
-  return match;
-}
-
-/** The match of quotes which are closed or can be. */
-function closedToken(image: string, verdict: Verdict): CustomPatternMatcherReturn {
-  const match: CustomPatternMatcherReturn = [image];
-  match.payload = { isUndecided: verdict === 'undecided' } satisfies QuoteState;
+  match.payload = missing;
   return match;
 }
 
@@ -231,19 +200,16 @@ const matchString: CustomPatternMatcherFunc = (text, offset, _tokens, groups) =>
     const cutsText = image.split('"""').length % 2 === 0;
     const isOnOwnLine = before === '' && nextStart(text, facts, offset) > closer;
     const quoted = {
-      start: offset,
-      closer,
       end,
       hasOpen: cutsText || facts.open.has(quote),
       isOpener: image.includes('"""') || isOnOwnLine || BEFORE_STRING.test(before),
     };
     // No string ends in front of a quote, so there the next string or text starts
-    const verdict = text[end] === quote ? 'open' : judge(text, facts, quoted);
-    if (verdict !== 'open') return closedToken(image, verdict);
+    if (text[end] !== quote && !isOpen(text, quoted)) return [image];
   }
   REST_OF_LINE.lastIndex = offset;
   const [line] = REST_OF_LINE.exec(text)!;
-  return openToken(text, offset, offset + line.length, { missing: quote });
+  return openToken(text, offset, offset + line.length, quote);
 };
 
 const matchText: CustomPatternMatcherFunc = (text, offset, tokens, groups) => {
@@ -258,24 +224,14 @@ const matchText: CustomPatternMatcherFunc = (text, offset, tokens, groups) => {
     const end = offset + image.length;
     const closer = end - quotes.length;
     const isOpener = isBelowCode(text, start, closer);
-    const verdict = judge(text, facts, {
-      start,
-      closer,
-      end,
-      hasOpen: facts.open.has('"""'),
-      isOpener,
-    });
-    if (verdict !== 'open') return closedToken(image, verdict);
+    if (!isOpen(text, { end, hasOpen: facts.open.has('"""'), isOpener })) return [image];
     const limit = Math.min(lineStart(text, closer), nextStart(text, facts, start));
-    return openToken(text, offset, endOfText(text, start, limit), { missing: quotes });
+    return openToken(text, offset, endOfText(text, start, limit), quotes);
   }
   const next = nextStart(text, facts, start);
   const fence = nextFence(text, start);
-  // Behind the quotes of another text the next declaration can be one of its words
-  const isFirst = fence !== undefined && fence < next;
-  const isUndecided = isFirst && !isBelowCode(text, start, fence);
-  const limit = isFirst ? lineStart(text, fence) : next;
-  return openToken(text, offset, endOfText(text, start, limit), { missing: quotes, isUndecided });
+  const limit = fence !== undefined && fence < next ? lineStart(text, fence) : next;
+  return openToken(text, offset, endOfText(text, start, limit), quotes);
 };
 
 const OPEN_MATCHERS = new Map<TokenType, CustomPatternMatcherFunc>([
@@ -294,16 +250,7 @@ const OpenQuotesLexer = new Lexer(
 
 /** The closing quotes of a string or a text when they are missing in the source. */
 export function missingQuotes(token: IToken): string | undefined {
-  return stateOf(token).missing;
-}
-
-/**
- * The tokens up to the first quotes for which it is not clear whether they are closed. Behind
- * them the words of a text can look like declarations.
- */
-export function certainTokens(tokens: IToken[]): IToken[] {
-  const last = tokens.findIndex((token) => stateOf(token).isUndecided);
-  return last < 0 ? tokens : tokens.slice(0, last + 1);
+  return token.payload as string | undefined;
 }
 
 /**

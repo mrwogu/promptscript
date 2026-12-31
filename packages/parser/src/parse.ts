@@ -293,12 +293,16 @@ export function parseTokens(
   tokens: IToken[],
   source: string,
   filename: string
-): { cst: CstNode; errors: ParseError[] } {
+): { cst: CstNode; errors: ParseError[]; brokenAt: number } {
   const requestParser = acquireParser();
   try {
     requestParser.input = tokens;
     requestParser.source = source;
     const cst = requestParser.program();
+
+    // The end of the file has the offset -1
+    const places = requestParser.errors.map(({ token }) => token.startOffset);
+    const brokenAt = places.find((offset) => offset >= 0) ?? Infinity;
 
     // Errors must be drained before release because releasing resets the instance
     const parseAgain = (fixed: IToken[]): typeof requestParser.errors => {
@@ -309,7 +313,7 @@ export function parseTokens(
     const errors = describeParseErrors(requestParser.errors, tokens, parseAgain, source).map(
       ({ message, line, column }) => new ParseError(message, { file: filename, line, column })
     );
-    return { cst, errors };
+    return { cst, errors, brokenAt };
   } finally {
     releaseParser(requestParser);
   }
@@ -333,7 +337,7 @@ export function parseTokensTolerant(
       line: 1,
       column: 1,
     });
-    return { cst: emptyNode('program'), errors: [error] };
+    return { cst: emptyNode('program'), errors: [error], brokenAt: 0 };
   }
 }
 
@@ -372,7 +376,7 @@ function parseSource(source: string, options: ParseOptions, lexer: Lexer): Readi
   let broken: readonly OffsetRange[] = [];
   if (isRecovered) {
     if (!isRecoveryMode) return { ast: null, errors, comments };
-    ({ lexResult, cst, broken } = recoverSource(source));
+    ({ lexResult, cst, broken } = recoverSource(source, { lexResult, brokenAt: parsed.brokenAt }));
     comments = collectComments(lexResult, filename, source);
   }
 

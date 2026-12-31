@@ -1,7 +1,7 @@
 import type { ILexingResult, IToken } from 'chevrotain';
 import { ParseError, type CanonicalProgram } from '@promptscript/core';
 import type { Comment } from './comments.js';
-import { certainTokens, missingQuotes } from './lexer/open-quotes.js';
+import { missingQuotes } from './lexer/open-quotes.js';
 import { TextBlock } from './lexer/tokens.js';
 import { parseTokensTolerant, readSource, toLexError } from './parse.js';
 import { collectRanges, type NodeRanges, type OffsetRange } from './ranges.js';
@@ -106,16 +106,7 @@ function recoveredErrors(source: string, lexResult: ILexingResult, file: string)
     return new ParseError(message, { file, line: token.startLine!, column: token.startColumn! });
   });
   const unread = lexResult.errors.map((error) => toLexError(error, source, file));
-  const errors = [...open, ...unread, ...parseTokensTolerant(tokens, source, file).errors];
-
-  const certain = certainTokens(tokens);
-  if (certain.length === tokens.length) return errors;
-  // Behind the last certain quotes a word of a text can look like an error, so one is enough
-  const lastLine = certain.at(-1)!.endLine!;
-  const known = errors.filter(({ location }) => location!.line <= lastLine);
-  if (known.length > 0) return known;
-  errors.sort((left, right) => left.location!.line - right.location!.line);
-  return errors.slice(0, 1);
+  return [...open, ...unread, ...parseTokensTolerant(tokens, source, file).errors];
 }
 
 /** Turns errors into ranges, one for each line, because one mistake can make several errors. */
@@ -167,6 +158,10 @@ function addTitledTexts(ast: CanonicalProgram, ranges: Map<number, NodeRanges>):
 
 /**
  * Parse the text of an open file. It never throws, reads no files and always returns an AST.
+ *
+ * While the source is broken, an import is only given when everything in front of it is valid and
+ * has no text or string of several lines. Blocks can be wrong then: a word of a text can be read as
+ * one when quotes are missing.
  *
  * All ranges are 0-based offsets in UTF-16 code units and index `source` as it is given, so a
  * byte order mark and both characters of a CRLF count. The `line` and `column` of a `loc` are

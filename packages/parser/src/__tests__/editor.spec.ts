@@ -216,14 +216,13 @@ describe('parseForEditor', () => {
     expect(open.map(({ start, end }) => source.slice(start, end))).toEqual([image]);
   });
 
-  it('gives one error behind quotes for which it is not clear whether they are closed', () => {
+  it('reads a closed text whole and gives the errors behind it', () => {
     const text = 'See:\n@a {\n  b: 1\n}\n@c {\n  d: 1\n}\nOutput:';
     const source = `@knowledge {\n  """\n${text}\n  """\n}\n@e {\n  f\n  g h\n}\n`;
 
-    expect(marked(source)).toHaveLength(1);
-    expect(marked(`@e {\n  f\n}\n@g {\n  h\n}\n${source}`)).toHaveLength(2);
+    expect(marked(source)).toHaveLength(2);
     const { ast } = parseForEditor(source);
-    expect(ast.blocks.map(({ name }) => name)).toEqual(['knowledge']);
+    expect(ast.blocks.map(({ name }) => name)).toEqual(['knowledge', 'e']);
     expect(ast.blocks[0]!.body.entries).toMatchObject([{ text }]);
   });
 
@@ -281,6 +280,10 @@ describe('parseForEditor', () => {
       [expect.any(String), expect.any(String)],
     ]);
     expect(marked('@broken\n@identity { a!: 1 }')).toContainEqual(refused);
+  });
+
+  it('does not report a missing body when its import was left out', () => {
+    expect(marked('@bad\n@override a.b {\n  @use ./c\n}\n')).toHaveLength(1);
   });
 
   it('does not report what is only wrong because the recovery left it out', () => {
