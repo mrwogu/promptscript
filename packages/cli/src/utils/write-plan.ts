@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import type { CliServices } from '../services.js';
@@ -127,10 +128,17 @@ function isSameContent(current: FileContent, next: FileContent): boolean {
   return current.equals(next);
 }
 
+/** The text of a file, or undefined for bytes which are no text. */
+function textOf(content: string | Buffer): string | undefined {
+  if (typeof content === 'string') return content;
+  return isUtf8(content) && !content.includes(0) ? content.toString('utf-8') : undefined;
+}
+
 /** Like above, but a checkout on Windows can have other line ends in a text. */
 function isSameText(current: string | Buffer, next: string | Buffer): boolean {
-  if (typeof current !== 'string' || typeof next !== 'string') return isSameContent(current, next);
-  return current.replaceAll('\r\n', '\n') === next.replaceAll('\r\n', '\n');
+  if (isSameContent(current, next)) return true;
+  const [first, second] = [current, next].map((it) => textOf(it)?.replaceAll('\r\n', '\n'));
+  return first !== undefined && first === second;
 }
 
 /** What is at the path now, in the form of the planned content. */

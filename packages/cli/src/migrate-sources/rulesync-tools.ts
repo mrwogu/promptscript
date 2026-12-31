@@ -94,11 +94,18 @@ function enabledFeatures(value: unknown): Set<string> {
 /** Whether a tool with these features and options gets a rule. */
 function getsRule(features: Set<string>, options: Table, { name, isRoot }: RuleName): boolean {
   if (!features.has('*') && !features.has('rules')) return false;
-  if (isRoot && options['includeRoot'] === false) return false;
-  const { include } = options;
-  if (!Array.isArray(include)) return true;
+  const { include, includeRoot = true } = options;
+  if (isRoot && includeRoot !== true) return false;
+  if (include === undefined) return true;
+  if (!Array.isArray(include)) return false;
   const names = new Set(include.map((item) => String(item).replace(/\.md$/, '')));
   return names.has('*') || names.has(name);
+}
+
+/** Whether an option which selects the rules is not understood. */
+function isUnclear({ include, includeRoot }: Table): boolean {
+  const isList = include === undefined || Array.isArray(include);
+  return !isList || !(includeRoot === undefined || typeof includeRoot === 'boolean');
 }
 
 export function readTools(config: Table, notes: string[]): RulesyncConfig {
@@ -140,13 +147,22 @@ export function readTools(config: Table, notes: string[]): RulesyncConfig {
       `rulesync.jsonc turns nothing on for ${offTargets.join(', ')}, so these are no targets.`
     );
   }
+  const forOthers = { name: '*', features: shared, options: tableOf(tableOf(all)['rules']) };
+  const unclear = [...tools, ...(isOpen ? [forOthers] : [])].filter(({ options }) =>
+    isUnclear(options)
+  );
+  if (unclear.length > 0) {
+    notes.push(
+      `The value of "include" or "includeRoot" in rulesync.jsonc is unknown for ` +
+        `${unclear.map(({ name }) => name).join(', ')}, so no rule which it selects was taken for them.`
+    );
+  }
   const has = (features: Set<string>, name: string): boolean =>
     features.has('*') || features.has(name);
   // Without names rulesync writes for all its tools. What it does not write for gets nothing.
   const featuresOf = (name: string): Set<string> =>
     byTarget.get(name) ?? (isOpen && KNOWN_TARGETS.has(name) ? shared : new Set());
   const everyone = isOpen ? [shared, ...byTarget.values()] : [...byTarget.values()];
-  const forOthers = { features: shared, options: tableOf(tableOf(all)['rules']) };
   const isUnnamed = (name: string): boolean =>
     !byTarget.has(name) && !(isOpen && KNOWN_TARGETS.has(name));
   return {

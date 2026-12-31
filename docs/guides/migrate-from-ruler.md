@@ -62,7 +62,8 @@ the targets which only Ruler had, and the targets which need `version: full`.
 - `@mcpServers` needs syntax 1.4.0. An older entry file is raised to it.
 - With `--backup` the files which are replaced are first copied to `.prs-backup/`, byte for byte.
 
-`--files` imports only the rule files you name, without skills, agents, servers and targets. Servers
+`--files` imports only the rule files you name, without skills, agents, servers and targets. Only when
+the project has neither a config nor a file of a known tool, the targets are those of `ruler.toml`. Servers
 of an earlier migration stay. `--llm` covers the rule files only.
 
 ### A Second Run
@@ -76,6 +77,9 @@ replaces keeps its own `@use` lines. A warning names an `@use` inside a block wh
 A last warning names the files in `.promptscript/migrated/` which this run did not write, for example
 because their rule is gone. They stay as they are. Delete them and their `@use` line when you do not
 need them. With `--files` there is no such warning.
+
+When a rule file is gone, or with `--files`, a kept `@use` line can move to the end of its file, so the
+next run can ask for `--force` once although no text has changed.
 
 ## What Changes
 

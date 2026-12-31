@@ -19,13 +19,38 @@ function withNames(matcher: string, names: ReadonlyMap<string, string>): string 
   return matcher.replaceAll(TOKENS, (token) => names.get(token) ?? token);
 }
 
+/** A name, or the start of one */
+const NAME = /^[\w-]+(?:\.\*)?$/;
+
+/** The items of a list, also one with spaces around them. */
+function itemsOf(text: string): string[] {
+  const items = text.split(/[|,]/).map((item) => item.trim());
+  return items.filter((item) => item !== '');
+}
+
 /** A list of names as an expression, and nothing for a matcher which takes every tool. */
 export function sharedMatcher(matcher: string): string | undefined {
   const text = matcher.trim();
   if (text === '' || text === '*') return undefined;
-  if (!NAME_LIST.test(text)) return text;
-  const names = text.split(/[|,]/).map((name) => name.trim());
-  return names.filter((name) => name !== '').join('|') || undefined;
+  const items = itemsOf(text);
+  if (NAME_LIST.test(text)) return items.join('|') || undefined;
+  if (!/[, ]/.test(text) || !items.every((item) => NAME.test(item))) return text;
+  // An expression can match a part of a name, and a name in a list is the whole one
+  return `^(?:${items.join('|')})$`;
+}
+
+/** Whether a comma is there which is no part of an expression, so no name can match. */
+export function isUnclearList(matcher: string): boolean {
+  const text = sharedMatcher(matcher);
+  if (text === undefined) return false;
+  const plain = text.replaceAll(/\\.|\[(?:\\.|[^\]\\])*\]|\{[\d, ]*\}/gs, '');
+  let depth = 0;
+  for (const char of plain) {
+    if (char === '(') depth += 1;
+    if (char === ')') depth -= 1;
+    if (char === ',' && depth <= 0) return true;
+  }
+  return false;
 }
 
 /** The matcher for the tools of OpenCode, whose names are in lower case. */

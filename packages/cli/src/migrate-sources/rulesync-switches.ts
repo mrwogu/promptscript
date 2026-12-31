@@ -32,6 +32,31 @@ function isListed({ targets }: Table, target: string): boolean {
   return targets.some((name) => name === '*' || targetOf(String(name)) === target);
 }
 
+/** Limits in the section of a tool which no file of PromptScript has a place for. */
+const FILE_LIMITS = [
+  'disallowed-tools',
+  'disallowedTools',
+  'permission',
+  'permissions',
+  'sandbox_mode',
+  'readonly',
+];
+
+/** The targets where a skill or a command could do more without its limits. */
+export function targetsWithLimits(fields: Table, targets: readonly string[]): string[] {
+  return targets.filter((target) =>
+    sectionsOf(fields, target).some((section) => FILE_LIMITS.some((key) => isLimit(section[key])))
+  );
+}
+
+/** Whether the value of a field keeps a tool from something. */
+export function isLimit(value: unknown): boolean {
+  if (isTable(value)) return Object.values(value).some((item) => item !== true);
+  return ![undefined, null, false, 'danger-full-access', 'bypassPermissions'].includes(
+    value as string
+  );
+}
+
 /** The targets which do not get a file of rulesync, or get it switched off. */
 export function targetsWithout(fields: Table, targets: readonly string[]): string[] {
   return targets.filter(

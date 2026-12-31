@@ -1,7 +1,8 @@
 import type { ForeignBlock, ForeignEntry } from './foreign-blocks.js';
-import { canHaveSecret } from './mcp-secrets.js';
+import { canCommandHaveSecret, canHaveSecret } from './mcp-secrets.js';
 import { isTable, quoted, tableOf, type Table } from './foreign-project.js';
-import { factoryMatcher, opencodeMatcher, sharedMatcher } from './hook-matchers.js';
+import { factoryMatcher, isUnclearList, opencodeMatcher, sharedMatcher } from './hook-matchers.js';
+import { isNameList } from './rulesync-header.js';
 import { targetOf, type RulesyncTools } from './rulesync-tools.js';
 
 const EVENTS = new Map(
@@ -17,7 +18,20 @@ const EVENTS = new Map(
   })
 );
 
-const READ_KEYS = new Set(['type', 'command', 'matcher', 'timeout', 'enabled', 'name']);
+const READ_KEYS = new Set(['type', 'command', 'args', 'matcher', 'timeout', 'enabled']);
+/** Fields which change what a hook runs, when it runs or what an error does. */
+const CHANGING_KEYS = [
+  'if',
+  'when',
+  'commandRegex',
+  'sessionTypes',
+  'once',
+  'env',
+  'shell',
+  'source',
+  'failClosed',
+  'blockOnError',
+];
 
 /** Targets which PromptScript writes hooks for. */
 const HOOK_TARGETS =
@@ -47,14 +61,19 @@ export interface JsonSource {
   json: Table;
 }
 
+function isSet(value: unknown): boolean {
+  if (isTable(value)) return Object.keys(value).length > 0;
+  return ![undefined, null, false, ''].includes(value as string);
+}
+
 /** The tools which have all their hooks turned off. */
 export function hookSwitches(sources: readonly JsonSource[]): string[] {
   const names = sources.flatMap(({ json }) =>
     Object.keys(json).filter((name) => {
       const { hooksDisabled, disableAllHooks, hooks } = tableOf(json[name]);
-      return (
-        hooksDisabled === true || disableAllHooks === true || tableOf(hooks)['enabled'] === false
-      );
+      const { enabled = true } = tableOf(hooks);
+      // Also with a value which nobody knows
+      return isSet(hooksDisabled) || isSet(disableAllHooks) || enabled !== true;
     })
   );
   return [...new Set(names)];
@@ -167,7 +186,8 @@ function hookEntry(
     );
     return undefined;
   }
-  const problem = event === TERMINAL_EVENT ? terminalProblem(hook, tools) : undefined;
+  const problem =
+    hookProblem(hook) ?? (event === TERMINAL_EVENT ? terminalProblem(hook, tools) : undefined);
   if (problem) {
     notes.push(`The hook ${name} was not taken: ${problem}.`);
     return undefined;
@@ -184,9 +204,13 @@ function hookEntry(
     notes.push(`The hook ${name} was not taken: none of your targets can have it.`);
     return undefined;
   }
-  const lost = Object.keys(hook).filter((key) => !READ_KEYS.has(key));
+  const lost = Object.keys(hook).filter(
+    (key) => !READ_KEYS.has(key) && !CHANGING_KEYS.includes(key)
+  );
+  if (hook['timeout'] !== undefined && typeof hook['timeout'] !== 'number') lost.push('timeout');
   if (lost.length > 0) notes.push(`Hook ${name}: these fields were not taken: ${lost.join(', ')}.`);
-  if (command.includes('.rulesync/')) {
+  const line = commandLine(hook);
+  if (line.includes('.rulesync/')) {
     notes.push(
       `Hook ${name} runs a file in .rulesync/. Move that file before you delete the folder, and ` +
         `change its path in .promptscript/scripts/${name}.sh.`
@@ -209,13 +233,51 @@ function hookEntry(
     ...overrideLines(overridesOf({ name, event, matcher, timeoutMs }, off, tools, notes)),
     '  }',
   ];
-  return { lines, file: { path, content: `${command}\n`, mode: 0o755 } };
+  return { lines, file: { path, content: `${line}\n`, mode: 0o755 } };
 }
 
 /** The file and line of a text. A text with other escapes than usual has only the file. */
 function placeOf(command: string, { path, text }: JsonSource): string {
   const offset = text.indexOf(JSON.stringify(command));
   return offset < 0 ? path : `${path}:${text.slice(0, offset).split('\n').length}`;
+}
+
+/** A command which is one word, so that `args` can stand after it */
+const ONE_WORD = /^[\w./@+-]+$/;
+
+/** Why the arguments of a hook have no place in a script, if they have none. */
+function argsProblem({ command, args }: Table): string | undefined {
+  if (args === undefined) return undefined;
+  if (!isNameList(args)) return 'its "args" are no list of texts';
+  const texts = args as string[];
+  if (texts.length > 0 && !ONE_WORD.test(command as string)) {
+    return 'it has "args", and its command is more than one word';
+  }
+  // Some tools put a value there before they start the command, and a script does not
+  if (texts.some((text) => text.includes('$'))) return 'its "args" have a "$" in them';
+  if (canCommandHaveSecret([command as string, ...texts])) {
+    return 'its "args" can have a literal secret. Read the value from a variable in a script';
+  }
+  return undefined;
+}
+
+/** Why a hook would not do the same as before, if it would not. */
+function hookProblem(hook: Table): string | undefined {
+  const { enabled = true, matcher = '' } = hook;
+  if (typeof enabled !== 'boolean') return 'the value of "enabled" is unknown';
+  if (typeof matcher !== 'string') return 'its "matcher" is no text';
+  if (isUnclearList(matcher)) {
+    return 'its "matcher" is a list with an expression, which no name of a tool can match';
+  }
+  const changing = CHANGING_KEYS.filter((key) => isSet(hook[key]));
+  if (changing.length > 0) return `PromptScript has no place for ${changing.join(', ')}`;
+  return argsProblem(hook);
+}
+
+/** The command with its arguments, each one as it is. */
+function commandLine({ command, args = [] }: Table): string {
+  const texts = (args as string[]).map((text) => `'${text.replaceAll("'", String.raw`'\''`)}'`);
+  return [command as string, ...texts].join(' ');
 }
 
 /** Why a hook for terminal commands has no place, if it has none. */

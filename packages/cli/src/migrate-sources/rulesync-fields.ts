@@ -1,7 +1,14 @@
-import { readHeader, withFrontmatter } from './frontmatter.js';
+import { withFrontmatter } from './frontmatter.js';
+import { readHeader } from './rulesync-header.js';
 import { targetsWithoutLimits } from './agent-limits.js';
 import { isTable, tableOf, type Table } from './foreign-project.js';
-import { sharedSwitches, targetsWithout, targetsWithoutModel } from './rulesync-switches.js';
+import {
+  isLimit,
+  sharedSwitches,
+  targetsWithLimits,
+  targetsWithout,
+  targetsWithoutModel,
+} from './rulesync-switches.js';
 import { targetOf, type RulesyncTools } from './rulesync-tools.js';
 
 /** Decides which targets get a file. */
@@ -69,6 +76,15 @@ function fitting(
   }
 }
 
+/** Switches of a section which decide who gets the file, so they are not lost. */
+const SECTION_SWITCHES = ['enabled', 'disabled', 'disable'];
+
+/** The names of a field without a place, or of each one below it. */
+function pathsOf(key: string, value: unknown): string[] {
+  const names = Object.keys(tableOf(value));
+  return names.length === 0 ? [key] : names.map((name) => `${key}.${name}`);
+}
+
 /** The known fields in their forms. The others go to `lost`. */
 function pick(
   fields: Table,
@@ -80,8 +96,9 @@ function pick(
     if (value === undefined || value === null) continue;
     const shape = Object.hasOwn(shapes, key) ? shapes[key] : undefined;
     const taken = shape && fitting(key, shape, value, `${file}: ${prefix}${key}`, notes);
-    if (taken === undefined) lost.push(prefix + key);
-    else result[key] = taken;
+    if (taken !== undefined) result[key] = taken;
+    else if (shape) lost.push(prefix + key);
+    else lost.push(...pathsOf(prefix + key, value));
   }
   return result;
 }
@@ -96,22 +113,52 @@ function noteLost(keys: string[], file: string, notes: string[]): void {
 
 const GRANT = 'allowed-tools';
 
+interface FlatOptions {
+  file: string;
+  /** The targets which get the file */
+  readers: readonly string[];
+  /** Fields which are read in another place */
+  used: readonly string[];
+  notes: string[];
+}
+
+/** Fields without those which are read in another place, also in the sections of the tools. */
+function withoutUsed(fields: Table, used: readonly string[]): Table {
+  const entries = Object.entries(without(fields, ['targets', ...used]));
+  return Object.fromEntries(
+    entries.map(([key, value]) => {
+      if (targetOf(key) === undefined || !isTable(value)) return [key, value];
+      const rest = without(value, [...SECTION_SWITCHES, ...used]);
+      return [key, Object.keys(rest).length > 0 ? rest : undefined];
+    })
+  );
+}
+
 /**
- * Fields of the file itself, then those of its Claude Code section. A compile writes a grant for
- * every target, so it stays only where Claude Code alone gets the file.
+ * Fields of the file itself. A compile writes one value for every target, so those of the Claude Code
+ * section replace them only where Claude Code alone gets the file.
  */
 function flatFile(
   fields: Table,
   shapes: Shapes,
-  { file, readers, notes }: { file: string; readers: readonly string[]; notes: string[] }
+  { file, readers, used, notes }: FlatOptions
 ): Table {
   const lost: string[] = [];
-  const own = without(fields, ['targets', 'claudecode']);
+  const { claudecode, ...own } = withoutUsed(fields, used);
   const shared = pick(own, shapes, { prefix: '', file, lost, notes });
-  const claude = tableOf(fields['claudecode']);
+  const claude = tableOf(claudecode);
   const section = pick(claude, shapes, { prefix: 'claudecode.', file, lost, notes });
   noteLost(lost, file, notes);
   const isForOthers = readers.some((name) => name !== 'claude');
+  const other = Object.keys(section).filter(
+    (key) => key !== GRANT && JSON.stringify(section[key]) !== JSON.stringify(shared[key])
+  );
+  if (isForOthers && other.length > 0) {
+    notes.push(
+      `${file}: ${other.map((key) => `claudecode.${key}`).join(', ')} was not taken, because ` +
+        'PromptScript has one value for all targets, and other tools read the file too.'
+    );
+  }
   const left = [
     ...(GRANT in shared ? [GRANT] : []),
     ...(isForOthers && GRANT in section ? [`claudecode.${GRANT}`] : []),
@@ -122,9 +169,10 @@ function flatFile(
         'tools where rulesync does not. The tools ask for them now.'
     );
   }
-  return { ...without(shared, [GRANT]), ...without(section, isForOthers ? [GRANT] : []) };
+  return { ...without(shared, [GRANT]), ...(isForOthers ? {} : section) };
 }
 
+const COMMAND_SWITCHES = ['disable-model-invocation'];
 const COMMAND_SHAPES: Shapes = {
   description: 'text',
   'argument-hint': 'text',
@@ -148,20 +196,20 @@ export function commandFields(
   const off = [
     ...targetsWithout(fields, limits.targets),
     ...targetsWithoutModel(fields, limits.targets),
+    ...targetsWithLimits(fields, limits.targets),
   ];
   const list = limits.listFor(file, off);
   if (list?.length === 0) return undefined;
   const readers = list ?? limits.targets;
-  return withList(flatFile(fields, COMMAND_SHAPES, { file, readers, notes }), list);
+  const options = { file, readers, used: COMMAND_SWITCHES, notes };
+  return withList(flatFile(fields, COMMAND_SHAPES, options), list);
 }
 
-const SKILL_SWITCHES = ['disable-model-invocation', 'user-invocable'];
+const SKILL_SWITCHES = ['disable-model-invocation', 'user-invocable', 'policy'];
 const SKILL_SHAPES: Shapes = {
   name: 'text',
   description: 'text',
   'allowed-tools': 'list',
-  'disable-model-invocation': 'switch',
-  'user-invocable': 'switch',
   license: 'text',
   compatibility: 'text',
   metadata: 'texts',
@@ -179,13 +227,16 @@ export function skillFile(
   const source = header.fields;
   // Codex reads the switch for the model from a file which PromptScript does not write
   const ofCodex = targetsWithoutModel(source, limits.targets).filter((name) => name === 'codex');
-  const list = limits.listFor(file, [...targetsWithout(source, limits.targets), ...ofCodex]);
+  const list = limits.listFor(file, [
+    ...targetsWithout(source, limits.targets),
+    ...ofCodex,
+    ...targetsWithLimits(source, limits.targets),
+  ]);
   if (list?.length === 0) return undefined;
   const readers = list ?? limits.targets;
-  const taken = flatFile(source, SKILL_SHAPES, { file, readers, notes });
-  const switches = sharedSwitches(source, readers, file, notes);
-  const fields = { ...without(taken, SKILL_SWITCHES), ...switches };
-  return withFrontmatter(withList(fields, list), text.slice(header.bodyStart));
+  const taken = flatFile(source, SKILL_SHAPES, { file, readers, used: SKILL_SWITCHES, notes });
+  const fields = { ...taken, ...sharedSwitches(source, readers, file, notes) };
+  return withFrontmatter(withList(fields, list), header.body);
 }
 
 /** Fields of a subagent which PromptScript can set for one target. */
@@ -243,13 +294,6 @@ function claudeOnly(shared: Table, tools: RulesyncTools, file: string, notes: st
   );
 }
 
-function isLimit(value: unknown): boolean {
-  if (isTable(value)) return Object.values(value).some((item) => item !== true);
-  return ![undefined, null, false, 'danger-full-access', 'bypassPermissions'].includes(
-    value as string
-  );
-}
-
 /** Whether a target would give the agent more than its section in the file allows. */
 function losesLimit(target: string, section: Table, taken: Table): boolean {
   const isLost = LIMIT_KEYS.some((key) => !(key in taken) && isLimit(section[key]));
@@ -282,11 +326,11 @@ export function agentFields(
   for (const [tool, value] of sections) {
     const target = isTable(value) ? targetOf(tool) : undefined;
     if (target === undefined || seen.has(target)) {
-      lost.push(tool);
+      lost.push(...pathsOf(tool, value));
       continue;
     }
     seen.add(target);
-    const section = tableOf(value);
+    const section = without(tableOf(value), SECTION_SWITCHES);
     const isClaude = target === 'claude';
     const shapes = isClaude ? { ...TARGET_SHAPES, ...CLAUDE_SHAPES } : TARGET_SHAPES;
     const taken = pick(section, shapes, { prefix: `${tool}.`, file, lost, notes });

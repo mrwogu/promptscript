@@ -117,9 +117,15 @@ switch, it is now on for all targets, and a warning says so.
 ### Fields of Subagents and Skills
 
 A subagent keeps the `model`, `tools`, `disallowedTools` and `reasoningEffort` of each tool under
-`targets.<name>`. Of a list of models only the first one is taken. Commands and skills get the fields
-of their `claudecode` section. A field in a form which PromptScript cannot read, such as a table in
-`compatibility`, is left out.
+`targets.<name>`. Of a list of models only the first one is taken. Commands and skills have one value
+for all targets. So the fields of their `claudecode` section replace the shared ones only when Claude
+Code is the only target which reads the file, and a warning names them otherwise. A skill or command
+with a limit in the section of a tool, such as `disallowed-tools`, is not given to that tool. A field in
+a form which PromptScript cannot read, such as a table in `compatibility`, is left out.
+
+A rule has one list of globs for all targets. `claudecode.paths` replaces it only when Claude Code is
+the only target which gets the rule. The other fields in the section of a tool, such as
+`cursor.alwaysApply`, are named and not taken.
 
 `skills` in the `claudecode` section of a subagent is not taken when the project also has Codex, which
 would get it too.
@@ -128,10 +134,11 @@ would get it too.
 `claudecode` section of a skill or command when Claude Code is the only target which reads the file. Else
 it is left out and named, and so is one at the top of the header.
 
-A file with a header which is no valid YAML is left out as a whole, and a warning names it. The
-warnings have the file and the line, but never the text of it. Of a list in `globs` only the texts are
-taken, and a warning names the file when there is something else in it. The `description` of a rule for
-the whole project has no place and is named too.
+A rule, command, subagent or skill with a header which is not understood is left out as a whole, and a
+warning names it, because a limit can be in it. This is a header which is no valid YAML, has no end or
+is over 64 KB, and also one with an unknown value for a limit, for example `targets: claudecode` in place
+of a list or `enabled: "false"` in place of a switch. The warnings never have the text of the file. The
+`description` of a rule for the whole project has no place and is named too.
 
 ### In a Project with a Config
 
@@ -148,7 +155,9 @@ with the name of an own `@guards` entry gets a new name. After the migration the
 project again, and a warning names each line of the rules which is not in it. With `--dry-run` there is
 no such check, and also not when the project does not resolve.
 
-`--files` imports only the rule files you name, also with the targets which they have in rulesync. `--llm` covers the rule files only, and not
+`--files` imports only the rule files you name, also with the targets which they have in rulesync. Only
+when the project has neither a config nor a file of a known tool, its targets are those of
+`rulesync.jsonc`. `--llm` covers the rule files only, and not
 those which only some targets have. A warning names them.
 
 ## What Changes
@@ -165,13 +174,20 @@ that is left out is printed as a warning. These are the common ones:
 - **Permissions.** Only Claude Code gets them. The other targets have no allow, ask or deny rules
   after the migration, so set them in the tool itself. When `claudecode.permission` and the shared
   rules differ, the stricter one is taken: `deny` before `ask` before `allow`. When a `deny` or `ask`
-  rule cannot be written, the `allow` rules of the same tool are left out too. A rule with a variable
+  rule cannot be written, the `allow` rules which Claude Code checks together with it are left out too:
+  those for `edit`, `write` and `notebookedit`, those for `read`, `glob` and `grep`, or those for all MCP
+  tools. The warning says which ones and why. A rule with a variable
   such as `${HOME}` is left out, because `promptscript.yaml` would put the value of the variable there. A warning names what Claude Code may do without
   asking, so look over it in a project which is not yours.
 - **Hooks.** `@hooks` takes no shell syntax, so each command becomes a script in
   `.promptscript/scripts/`. These events are taken: `sessionStart`, `preToolUse`, `postToolUse`,
   `beforeSubmitPrompt`, `beforeShellExecution`, `subagentStart`, `notification` and `stop`. Hooks
   with a prompt are not. `beforeShellExecution` is only for Cursor, and not taken with a matcher.
+- **Arguments of hooks.** `args` stand after the command in the script, each one in quotes. A hook is
+  left out when its command is more than one word or an argument has a `$`.
+- **Hooks with a field which changes what they do.** With `if`, `when`, `commandRegex`, `sessionTypes`,
+  `once`, `env`, `shell`, `source`, `failClosed` or `blockOnError` a hook is left out, because it would
+  run at another time or in another way. Other fields, such as `name`, are only named.
 - **Hooks which can block, for OpenCode.** With rulesync a `preToolUse` or `beforeShellExecution` hook
   can stop a tool call in OpenCode. The plugin which PromptScript writes does not wait for a hook, so
   these are left out there and a warning names them. Use the `permission` setting of OpenCode for
@@ -179,10 +195,11 @@ that is left out is printed as a warning. These are the common ones:
 - **Names which differ only in case.** Of two skills, such as `Review` and `review`, one is taken and a
   warning names the other. On many disks they are the same folder.
 - **Large files.** The command stops at a Markdown or settings file of rulesync over 1 MB and names
-  it. A file with a header over 64 KB is left out, and so is another file of a skill over 100 MB.
+  it. Another file of a skill over 100 MB is left out.
 - **Curated files.** Your own rule, command, subagent or skill replaces one with the same name in
   `.curated/`, as in rulesync, and a warning names it.
-- **Matchers of hooks.** A list such as `Write, Edit` becomes `Write|Edit`. OpenCode and Factory have
+- **Matchers of hooks.** A list such as `Write, Edit` becomes `Write|Edit`, and `Bash, mcp__docs__.*`
+  becomes `^(?:Bash|mcp__docs__.*)$`. A hook with another list, which no name could match, is left out. OpenCode and Factory have
   other names of tools, so they get their own matcher under `targets`. A warning has the names which
   OpenCode does not know.
 - **Timeouts of hooks.** `@hooks` takes 100 ms to 10 minutes, and another value is changed to the
@@ -194,6 +211,9 @@ that is left out is printed as a warning. These are the common ones:
   to do more there than before, so that target is not in its `only-for`.
 - **Cursor.** It gets `version: full` when there are skills, subagents, servers or hooks, because the
   other versions do not write them.
+- **MCP servers with an unknown value.** A server is left out when `targets`, `enabled`, `disabled`,
+  `enabledTools` or `disabledTools` has a value which is not understood. `env` of a server with a `url` and
+  `headers` of one with a command have no place and are named.
 - **MCP servers for a target without them.** PromptScript writes no MCP file for some targets, for
   example OpenCode. A warning names them.
 - **Sections for one tool**, such as `codexcli` in the MCP, hooks and permissions files. Only what
@@ -246,6 +266,9 @@ A last warning names the files in `.promptscript/migrated/` which this run did n
 because their rule is gone. They stay as they are. Delete them and their `@use` line when you do not
 need them. With `--files` there is no such warning.
 
+When a rule file is gone, or with `--files`, a kept `@use` line can move to the end of its file, so the
+next run can ask for `--force` once although no text has changed.
+
 ## Skills Which Are Already in .agents/skills
 
 PromptScript also reads the skills in `.agents/skills`, for example those which `npx skills` has
@@ -260,16 +283,17 @@ When the other tool should go on managing these skills, add `universalDir: false
 ## Files Which rulesync Wrote
 
 rulesync puts no mark into its instruction files. So `CLAUDE.md`, `AGENTS.md` and the files of the
-other tools are compared with the rules in `.rulesync/rules/`. A file with no other text is left out. A
-file with other text, your own or that of an old run, is imported and a warning names it. When it is
-only an old output, delete it and run the command again.
+other tools are compared with the rules in `.rulesync/rules/`. A file with no other text is left out when
+it is for the same files as its rules. A file with other text or other globs, your own or that of an old
+run, is imported and a warning names it. When it is only an old output, delete it and run the command
+again.
 
 A file with other text is not imported when it has the text of a rule which only some targets get,
 because it would then go to all of them. A warning names it.
 
 When the project has personal rules, a file with other text can have them. Then it is not imported, also
-when `features` has no `rules`, and a warning names it. A rule file behind a link counts as personal here,
-because it is not read. If it has your own text for the project, use `prs import <file>`.
+when `features` has no `rules`, and a warning names it. A rule file behind a link and one with a header
+which is not understood count as personal here, because nobody knows whose rule it is. If it has your own text for the project, use `prs import <file>`.
 
 Some files need a look after `prs compile --force`:
 

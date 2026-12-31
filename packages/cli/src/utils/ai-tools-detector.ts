@@ -402,7 +402,7 @@ function noteOrigins(foreign: ForeignSource, named: Record<Origin, string[]>): v
   if (named.personal.length > 0) {
     foreign.notes.push(
       `These files were not imported, because ${foreign.toolName} can have written your personal ` +
-        `rules into them: ${named.personal.join(', ')}. Use "prs import <file>" for one with other text.`
+        `rules, or one which could not be read, into them: ${named.personal.join(', ')}. Use "prs import <file>" for one with other text.`
     );
   }
 }

@@ -17,6 +17,7 @@ import {
   detectAITools,
   type AIToolTarget,
   type MigrationCandidate,
+  type AIToolsDetection,
 } from '../utils/ai-tools-detector.js';
 import { createBackup, isGitRepo } from '../utils/backup.js';
 import { copyToClipboard } from '../utils/clipboard.js';
@@ -120,7 +121,10 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
       return;
     }
     if (candidates.length === 0) {
-      const project = await foreign?.read(options.targets ?? targetsAfter(foreign, ownConfig));
+      const names = foreign ? targetsAfter(foreign, ownConfig) : [];
+      const project = await foreign?.read(
+        options.targets ?? (names.length > 0 ? names : detectedTargets(detection))
+      );
       if (!foreign || !project || !hasExtras(project)) {
         if (foreign && project) [foreign, project].forEach(printForeignNotes);
         if (isWhole && !options.llm) printWarnings(await staleNotes([], services));
@@ -535,6 +539,11 @@ function hasExtras(foreign: ForeignProject): boolean {
 /** The targets which the project has after the migration. A config stays as it is. */
 function targetsAfter(foreign: ForeignSource, config: PromptScriptConfig | undefined): string[] {
   return targetNames(config ? { targets: getConfiguredTargetEntries(config) } : foreign);
+}
+
+/** What `init` takes when neither a config nor the other tool names a target. */
+function detectedTargets({ detected, foreign }: AIToolsDetection): string[] {
+  return detected.filter((name) => !foreign?.offTargets.includes(name));
 }
 
 /** The config stays as it is, so the user adds the other targets. */

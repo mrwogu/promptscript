@@ -113,7 +113,7 @@ describe('migrate a rulesync project', () => {
     );
     await put(
       '.rulesync/commands/git/commit.md',
-      '---\ndescription: Commit\ntargets: ["*"]\nclaudecode:\n  argument-hint: "[text]"\n---\n\nCommit with $ARGUMENTS\n'
+      '---\ndescription: Commit\ntargets: ["*"]\nargument-hint: "[text]"\n---\n\nCommit with $ARGUMENTS\n'
     );
     await put(
       '.rulesync/subagents/planner.md',
@@ -279,7 +279,7 @@ describe('migrate a rulesync project', () => {
           setup: [],
           stop: [
             { type: 'prompt', prompt: 'p' },
-            { command: '.rulesync/hooks/y.sh', timeout: 9999, failClosed: true },
+            { command: '.rulesync/hooks/y.sh', timeout: 9999, statusMessage: 'x' },
           ],
           notification: 'none',
         },
@@ -309,11 +309,11 @@ describe('migrate a rulesync project', () => {
     expectWarning('Only for cursor', 'commands/x.md');
     expectWarning('Only for claude', 'subagents/one.md');
     expectWarning('bad.md was left out', 'frontmatter is not valid');
-    expectWarning('b.md', 'roo, claudecode.other');
+    expectWarning('b.md', 'roo.mode, claudecode.other');
     expectWarning('.rulesync/commands/a/b.md', 'has the same name');
     expectWarning('.rulesync/commands/a+b.md', 'no valid name');
     expectWarning('one.md has no description');
-    expectWarning('one.md', 'tabnine, claudecode.color, claudecode-legacy');
+    expectWarning('one.md', 'tabnine.x, claudecode.color, claudecode-legacy.model');
     expectWarning('two.md', '"a/b" is no valid name');
     expectWarning('.rulesync/checks/security.md', 'rulesync.local.jsonc');
     expect(steps.join('\n')).toContain('each one would run twice');
@@ -325,7 +325,7 @@ describe('migrate a rulesync project', () => {
     expectWarning('sessionEnd');
     expectWarning('event constructor');
     expectWarning('stop-1', 'only hooks with a command');
-    expectWarning('stop-2', 'failClosed');
+    expectWarning('stop-2', 'statusMessage');
     expectWarning('stop-2', '.rulesync/', 'Move that file');
     expectWarning('Hooks which only some tools have', 'cursor');
     expectWarning('Permissions which only some tools have', 'codexcli');
@@ -837,7 +837,7 @@ describe('migrate a rulesync project', () => {
     await config(['claudecode']);
     await put(
       '.rulesync/skills/s/SKILL.md',
-      '---\nname: s\ndescription: S\ncompatibility:\n  os: linux\nmetadata:\n  version: 1.5\n  on: true\n  deep:\n    a: 1\nuser-invocable: "x"\n---\n\nText.\n'
+      '---\nname: s\ndescription: S\ncompatibility:\n  os: linux\nmetadata:\n  version: 1.5\n  on: true\n  deep:\n    a: 1\n---\n\nText.\n'
     );
     await put(
       '.rulesync/skills/t/SKILL.md',
@@ -862,7 +862,7 @@ describe('migrate a rulesync project', () => {
     const agent = await read('.promptscript/agents/x.md');
     expect(agent).toContain('model: gpt-5.5');
     expect(agent).toContain('background: true');
-    expectWarning('skills/s/SKILL.md', 'compatibility', 'user-invocable');
+    expectWarning('skills/s/SKILL.md', 'not taken: compatibility.');
     expectWarning('skills/s/SKILL.md: metadata', 'deep');
     expectWarning('skills/t/SKILL.md', 'not taken: metadata');
     expectWarning('subagents/x.md', 'claudecode.tools, claudecode.maxTurns');

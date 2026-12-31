@@ -210,7 +210,11 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     const taken = migrationMode === 'static' ? foreign : undefined;
     // Off stays off, also when only the rules or nothing of the other tool is taken
     const offTargets = aiToolsDetection.foreign?.offTargets ?? [];
-    const known = withForeignTargets(options, aiToolsDetection, taken, offTargets);
+    // Named files and a prompt bring nothing else, but a project without a tool needs targets
+    const isRulesOnly = options._migrateRulesOnly === true || migrationMode === 'llm';
+    const isWithoutTools = aiToolsDetection.detected.every((name) => offTargets.includes(name));
+    const named = isRulesOnly && isWithoutTools ? aiToolsDetection.foreign : taken;
+    const known = withForeignTargets(options, aiToolsDetection, named, offTargets);
 
     // Resolve configuration (interactive or from CLI args)
     const resolved = await resolveConfig(

@@ -34,15 +34,33 @@ export function parseFrontmatter(text: string): Frontmatter | undefined {
   }
 }
 
-/** The header of a file which may have none. A broken one can hold a limit, so the file goes. */
-export function readHeader(text: string, file: string, notes: string[]): Frontmatter | undefined {
+/** The fields of a Markdown file, and its text below them */
+export interface MarkdownSource {
+  fields: Table;
+  body: string;
+}
+
+/** Without the mark at the start of a file and with one kind of line ends. */
+export function plainText(text: string): string {
+  return text.replace(/^\uFEFF/, '').replaceAll('\r\n', '\n');
+}
+
+const FENCE = /^---[ \t]*$/;
+
+/**
+ * The header and the text of a file which may have no header. Undefined when it has one which cannot
+ * be read whole, because a limit can stand in it.
+ */
+export function readMarkdownSource(raw: string): MarkdownSource | undefined {
+  const text = plainText(raw);
   const header = parseFrontmatter(text);
-  if (header) return header;
-  if (/^\uFEFF?---[ \t]*\r?\n/.test(text)) {
-    notes.push(`${file} was left out: its frontmatter is not valid.`);
-    return undefined;
-  }
-  return { fields: {}, start: 0, end: 0, bodyStart: 0 };
+  if (header) return { fields: header.fields, body: plainText(text.slice(header.bodyStart)) };
+  const lines = text.split('\n');
+  if (!FENCE.test(lines[0]!)) return { fields: {}, body: text };
+  const end = lines.findIndex((line, index) => index > 0 && FENCE.test(line));
+  const isEmpty = end > 0 && lines.slice(1, end).every((line) => line.trim() === '');
+  if (!isEmpty) return undefined;
+  return { fields: {}, body: lines.slice(end + 1).join('\n') };
 }
 
 /** A Markdown file with these fields as its header, or without one when there are none. */

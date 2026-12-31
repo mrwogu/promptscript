@@ -171,6 +171,129 @@ describe('migrate a Ruler project', () => {
     });
   });
 
+  it('gives this result for a project with a bit of everything', async () => {
+    await mkdir('demo');
+    process.chdir('demo');
+    const skill = (text: string): string => `---\nname: test\ndescription: T\n---\n\n${text}\n`;
+    await put('.ruler/ruler.toml', 'default_agents = ["claude", "codex"]\n');
+    await put('.ruler/AGENTS.md', '# Project\n\nUse tabs in Go files.\n');
+    await put('.ruler/style.md', '# Style\r\n\r\nKeep functions short.\r\n');
+    await put('.ruler/skills/.curated/test/SKILL.md', skill('Curated.'));
+    await put('.ruler/skills/test/SKILL.md', skill('Own.'));
+    await put('.ruler/skills/.curated/test/notes.md', 'Notes.\r\n');
+    await put('.ruler/agents/tester.md', AGENT);
+    await put(
+      '.ruler/mcp.json',
+      '{"mcpServers":{"docs":{"url":"https://example.com/mcp","headers":{"A":"b"}},"files":{"command":"npx","args":["files"],"env":{"TOKEN":"abc123"}}}}'
+    );
+    await put('CLAUDE.md', '# Own\n\nAnswer in English.\n');
+
+    await migrateCommand({ static: true });
+
+    expect(process.exitCode).toBeUndefined();
+    const paths = (await readdir('.promptscript', { recursive: true, withFileTypes: true }))
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name))
+      // Its text is that of PromptScript itself
+      .filter((path) => !path.includes('skills/promptscript/'))
+      .sort((a, b) => a.localeCompare(b));
+    const texts = await Promise.all(paths.map(async (path) => `=== ${path}\n${await read(path)}`));
+    expect([...texts, ...warnings].join('\n')).toMatchInlineSnapshot(`
+      "=== .promptscript/migrated/context.prs
+      # promptscript-generated: migration
+      # REVIEW: low confidence -- verify this mapping
+      @context {
+        """
+          # Project
+          
+          Use tabs in Go files.
+          
+          # Style
+          
+          Keep functions short.
+          
+          # Own
+          
+          Answer in English.
+        """
+      }
+
+      === .promptscript/migrated/mcp-servers.prs
+      # promptscript-generated: migration
+      @meta {
+        id: "demo"
+        syntax: "1.6.0"
+      }
+
+      @mcpServers {
+        "docs": {
+          transport: "http"
+          url: "https://example.com/mcp"
+          headers: {
+            "A": "b"
+          }
+        }
+        "files": {
+          transport: "stdio"
+          command: ["npx", "files"]
+          env: {
+            "TOKEN": "\${FILES_TOKEN}"
+          }
+        }
+      }
+
+      === .promptscript/migrated/project.prs
+      # promptscript-generated: migration
+      @meta {
+        id: "demo"
+        syntax: "1.6.0"
+      }
+
+      @use ./context
+
+      === .promptscript/project.prs
+      # promptscript-generated: migration
+      @meta {
+        id: "demo"
+        syntax: "1.6.0"
+      }
+
+      @use ./migrated/project
+      @use ./migrated/mcp-servers
+
+      === .promptscript/skills/test/notes.md
+      Notes.
+
+      === .promptscript/skills/test/SKILL.md
+      ---
+      name: test
+      description: T
+      ---
+
+      Curated.
+
+      Not a git repository. Changes are not version-controlled.
+      Skill .ruler/skills/test was left out: .ruler/skills/.curated/test has the same name.
+      Subagents are not turned on in ruler.toml, so these were not copied: .ruler/agents/tester.md. To take them, set "enabled = true" in [agents] and run the command again.
+      MCP server "files": the literal value of env "TOKEN" was not copied. Set the variable FILES_TOKEN to it.
+      Low confidence for "Project" (30%) — review suggested
+      Low confidence for "Style" (30%) — review suggested
+      Low confidence for "Own" (30%) — review suggested"
+    `);
+    expect((await config()).targets).toEqual(['claude', 'codex']);
+  });
+
+  it('takes the agents of ruler.toml for --files when the project shows no tool', async () => {
+    await put('.ruler/ruler.toml', 'default_agents = ["claude", "codex"]\n');
+    await put('.ruler/a.md', 'Rule of a.\n');
+
+    await migrateCommand({ static: true, files: ['.ruler/a.md'] });
+
+    expect(process.exitCode).toBeUndefined();
+    expect((await config()).targets).toEqual(['claude', 'codex']);
+    expect(await program()).toContain('Rule of a.');
+  });
+
   it('keeps an own AGENTS.md first and skips the files which Ruler wrote', async () => {
     await put('AGENTS.md', '# Own\n\nAnswer in English.\n');
     await put('CLAUDE.md', '\n\n<!-- Source: .ruler/b.md -->\n\n# B\n\nRule of b.\n');

@@ -289,6 +289,11 @@ function serverProblem(name: string, source: Table, file: string): string | unde
   return canCommandHaveSecret(line) ? `its command in ${file} ${LITERAL_ADVICE}` : undefined;
 }
 
+function hasValue(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  return isTable(value) ? Object.keys(value).length > 0 : value !== undefined && value !== null;
+}
+
 /** One server of `mcpServers` in the shape which most tools share. */
 export function toMcpServer(
   name: string,
@@ -311,7 +316,11 @@ export function toMcpServer(
     return undefined;
   }
   notes.push(...own);
-  const left = Object.keys(source).filter((key) => !SERVER_KEYS.has(key));
+  // A server with an address has no command, and one with a command no headers
+  const unused = typeof url === 'string' ? ['command', 'args', 'env'] : ['headers'];
+  const left = Object.keys(source).filter(
+    (key) => !SERVER_KEYS.has(key) || (unused.includes(key) && hasValue(source[key]))
+  );
   if (left.length > 0) {
     notes.push(`MCP server "${name}": these settings were not taken: ${left.join(', ')}.`);
   }

@@ -9,6 +9,12 @@ import { readSource } from './source-files.js';
 /** Gives the text of a SKILL.md with the fields that PromptScript reads, or nothing to leave it out. */
 export type SkillRewrite = (file: string, text: string, notes: string[]) => string | undefined;
 
+export interface SkillOptions {
+  rewrite?: SkillRewrite;
+  /** Rulesync has skills of others in `.curated`, and an own one with the same name wins */
+  isCuratedLast?: boolean;
+}
+
 /** The folders with a SKILL.md. One inside of another skill is a part of that skill. */
 export function skillFolders(all: string[], root: string): string[] {
   const files = all.filter((file) => file.startsWith(`${root}/`));
@@ -59,15 +65,15 @@ export async function readSkillCopies(
   root: string,
   services: CliServices,
   notes: string[],
-  rewrite?: SkillRewrite
+  { rewrite, isCuratedLast = false }: SkillOptions = {}
 ): Promise<PlannedFile[]> {
   const below = files.filter((file) => file.startsWith(`${root}/`));
   const taken: TakenNames = new Map([
     ['promptscript', { name: 'promptscript', file: 'the skill of PromptScript' }],
   ]);
   const copies: PlannedFile[] = [];
-  // Rulesync has skills of others in `.curated`, and an own one with the same name wins
-  const isCurated = (folder: string): boolean => folder.startsWith(`${root}/.curated/`);
+  const isCurated = (folder: string): boolean =>
+    isCuratedLast && folder.startsWith(`${root}/.curated/`);
   const { skills, loose } = filesBySkill(below, root);
   const folders = [...skills.keys()];
   const sorted = [...folders.filter((it) => !isCurated(it)), ...folders.filter(isCurated)];
@@ -79,8 +85,10 @@ export async function readSkillCopies(
       notes.push(`Skill ${folder} was left out: ${problem}.`);
       continue;
     }
+    const copied = await copySkill(folder, { files: own, links }, services, notes, rewrite);
+    if (copied.length === 0) continue;
     taken.set(name.toLowerCase(), { name, file: folder });
-    copies.push(...(await copySkill(folder, { files: own, links }, services, notes, rewrite)));
+    copies.push(...copied);
   }
   if (loose.length > 0) {
     notes.push(`These files belong to no skill and were left out: ${loose.join(', ')}.`);

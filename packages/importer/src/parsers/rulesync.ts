@@ -15,6 +15,9 @@ import type { FormatParser } from './types.js';
 const RULES_DIR = /^(?:.*\/)?\.rulesync\/rules\//s;
 const EVERY_FILE = new Set(['**', '**/*']);
 const READ_KEYS = new Set(['root', 'localRoot', 'globs', 'targets', 'agentsmd']);
+/** Keys of a tool which a list of targets already stands for */
+const SWITCHES = new Set(['enabled', 'disabled', 'disable']);
+const CLAUDE_PATHS = 'claudecode.paths';
 
 type Fields = Record<string, unknown>;
 
@@ -53,8 +56,14 @@ function globsOf(value: unknown): Scope {
   return { globs, warnings: [`a value of "globs" is no text and was not used, ${rest}`] };
 }
 
-function scopeOf(fields: Fields): Scope {
-  const { globs, warnings } = globsOf(fields['globs']);
+/** Claude Code can have its own globs, which count when no other target reads the rule. */
+function claudePaths(fields: Fields, onlyFor: readonly string[] | undefined): unknown {
+  const isOnlyClaude = onlyFor?.length === 1 && onlyFor[0] === 'claude';
+  return isOnlyClaude ? fieldsOf(fields['claudecode'])['paths'] : undefined;
+}
+
+function scopeOf(fields: Fields, onlyFor: readonly string[] | undefined): Scope {
+  const { globs, warnings } = globsOf(claudePaths(fields, onlyFor) ?? fields['globs']);
   const scope = placeOf(fields, globs);
   return { globs: scope.globs, warnings: [...warnings, ...scope.warnings] };
 }
@@ -94,11 +103,21 @@ function isForEveryTool(targets: unknown): boolean {
   return !Array.isArray(targets) || targets.length === 0 || targets.includes('*');
 }
 
-function warningsOf({ data, notes }: Frontmatter, isScoped: boolean, isLimited: boolean): string[] {
+/** A key without a place, or each one below it. */
+function pathsOf(key: string, value: unknown): string[] {
+  const names = Array.isArray(value) ? [] : Object.keys(fieldsOf(value));
+  return names.length === 0 ? [key] : names.map((name) => `${key}.${name}`);
+}
+
+function warningsOf(
+  { data, notes }: Frontmatter,
+  isScoped: boolean,
+  onlyFor: readonly string[] | undefined
+): string[] {
   const warnings = notes.map((note) => `frontmatter: ${note}`);
   if (!data) return ['frontmatter is not valid YAML, so its keys were not imported'];
   const targets = data['targets'];
-  if (!isLimited && !isForEveryTool(targets)) {
+  if (!onlyFor && !isForEveryTool(targets)) {
     warnings.push(
       `the rule was only for ${(targets as unknown[]).join(', ')}, now it is for every target`
     );
@@ -108,7 +127,12 @@ function warningsOf({ data, notes }: Frontmatter, isScoped: boolean, isLimited: 
     (key) =>
       !READ_KEYS.has(key) && !(key === 'description' && isScoped) && !isEmptyItem(data[key] ?? null)
   );
-  for (const key of [...dropped, ...others.map((name) => `agentsmd.${name}`)]) {
+  const isUsed = (key: string): boolean =>
+    onlyFor !== undefined &&
+    (SWITCHES.has(key.slice(key.indexOf('.') + 1)) ||
+      (key === CLAUDE_PATHS && claudePaths(data, onlyFor) !== undefined));
+  const lost = dropped.flatMap((key) => pathsOf(key, data[key])).filter((key) => !isUsed(key));
+  for (const key of [...lost, ...others.map((name) => `agentsmd.${name}`)]) {
     warnings.push(`frontmatter key "${key}" was not imported`);
   }
   return warnings;
@@ -132,6 +156,9 @@ function guardSection(
 ): MarkdownSection {
   const entryName = entryNameOf(filename);
   const content = trimBlankLines(body);
+  let description = textOf(data?.['description']);
+  // Also for one with no text in it
+  if (!description) description = extractDescription(content, entryName);
   return {
     heading: entryName,
     level: 1,
@@ -141,7 +168,7 @@ function guardSection(
       type: 'instruction',
       applyTo,
       assumedApplyTo: false,
-      description: textOf(data?.['description']) || extractDescription(content, entryName),
+      description,
       entryName,
       warnings,
     },
@@ -158,12 +185,11 @@ export const rulesyncParser: FormatParser = {
 
   parse(content: string, filename = '', onlyFor?: readonly string[]): MarkdownSection[] {
     const frontmatter = readFrontmatter(withoutByteOrderMark(content));
-    const { globs, warnings: scopeWarnings } = scopeOf(frontmatter.data ?? {});
+    const { globs, warnings: scopeWarnings } = scopeOf(frontmatter.data ?? {}, onlyFor);
     // Only an entry can have a list of targets, so a rule for the whole project becomes one too
     const applyTo = onlyFor && globs.length === 0 ? ['**/*'] : globs;
     const isScoped = applyTo.length > 0;
-    const isLimited = onlyFor !== undefined;
-    const warnings = [...warningsOf(frontmatter, isScoped, isLimited), ...scopeWarnings];
+    const warnings = [...warningsOf(frontmatter, isScoped, onlyFor), ...scopeWarnings];
     if (isScoped) {
       const section = guardSection(frontmatter, applyTo, filename, warnings);
       return [{ ...section, metadata: { ...section.metadata, ...(onlyFor && { onlyFor }) } }];

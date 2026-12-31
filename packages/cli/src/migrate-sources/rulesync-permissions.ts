@@ -26,7 +26,28 @@ const PATH_RULES = new Map(
     glob: 'Read',
   })
 );
+/** Tools which one rule of Claude Code can be about, by the name of that rule. */
+const GROUPS = new Map([
+  ['Edit', ['edit', 'write', 'notebookedit']],
+  ['Read', ['read', 'glob', 'grep']],
+]);
+const MCP_GROUP = 'mcp__*';
 const ACTIONS = ['allow', 'ask', 'deny'] as const;
+
+/** What a rule of a category is checked together with. */
+function groupOf(category: string): string {
+  const name = category.toLowerCase();
+  // A rule can be for a server, for one of its tools or for many of them
+  if (name.startsWith('mcp__')) return MCP_GROUP;
+  const group = [...GROUPS].find(([, categories]) => categories.includes(name));
+  return group?.[0] ?? TOOLS.get(name) ?? category;
+}
+
+function groupLabel(group: string): string {
+  if (group === MCP_GROUP) return 'all MCP tools (mcp__*)';
+  const categories = GROUPS.get(group);
+  return categories ? `${group} (${categories.join(', ')})` : group;
+}
 
 function claudeRule(category: string, pattern: string): string {
   const tool = TOOLS.get(category) ?? category;
@@ -69,7 +90,9 @@ function ownRules(shared: Table, own: Table): Table {
 
 /** The shared rules with those of the Claude Code sections. */
 function rulesForClaude(json: Table, notes: string[]): Table {
-  const rules = copyOfRules(tableOf(json['permission']));
+  const { permission } = json;
+  const isOneAction = permission !== undefined && !isTable(permission);
+  const rules = copyOfRules(isOneAction ? { '*': permission } : tableOf(permission));
   for (const tool of Object.keys(json).filter((name) => targetOf(name) === 'claude')) {
     const own = Object.entries(tableOf(tableOf(json[tool])['permission']));
     for (const [category, value] of own) {
@@ -109,9 +132,9 @@ function isEverything(category: string, pattern: string): boolean {
 export function claudePermissions(json: Table, notes: string[]): ToolPermissions | undefined {
   noteSections(json, notes);
   const result: ToolPermissions = {};
-  /** Categories with a rule against something which was not taken */
-  const open = new Set<string>();
-  const allowed: [category: string, rule: string][] = [];
+  /** Groups with a rule against something which was not taken, and the categories of these rules */
+  const open = new Map<string, Set<string>>();
+  const allowed: AllowRule[] = [];
   for (const [category, patterns] of Object.entries(rulesForClaude(json, notes))) {
     for (const [pattern, action] of Object.entries(patternsOf(patterns))) {
       const known = ACTIONS.find((name) => name === action);
@@ -119,30 +142,45 @@ export function claudePermissions(json: Table, notes: string[]): ToolPermissions
       if (problem) {
         notes.push(problem);
         // Without `*` as the category and the pattern Claude Code asks, so that is not wider
-        if (known !== 'allow' && !isEverything(category, pattern)) open.add(category);
+        if (known !== 'allow' && !isEverything(category, pattern)) {
+          const group = groupOf(category);
+          open.set(group, new Set([...(open.get(group) ?? []), category]));
+        }
       } else if (known === 'allow') {
-        allowed.push([category, claudeRule(category, pattern)]);
+        allowed.push({ group: groupOf(category), rule: claudeRule(category, pattern) });
       } else {
         result[known!] = [...(result[known!] ?? []), claudeRule(category, pattern)];
       }
     }
   }
-  const isOpen = ([category]: [string, string]): boolean => open.has(category) || open.has('*');
-  noteWideRules(
-    allowed.filter(isOpen).map(([, rule]) => rule),
-    notes
-  );
-  const allow = allowed.filter((entry) => !isOpen(entry)).map(([, rule]) => rule);
+  noteWideRules(allowed, open, notes);
+  const allow = allowed
+    .filter(({ group }) => !open.has(group) && !open.has('*'))
+    .map(({ rule }) => rule);
   if (allow.length > 0) result.allow = allow;
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
-function noteWideRules(wide: string[], notes: string[]): void {
-  if (wide.length === 0) return;
-  notes.push(
-    `These allow rules were not taken, because a stricter rule beside them was not: ` +
-      `${wide.join(', ')}. Without it they would allow more than before.`
-  );
+interface AllowRule {
+  group: string;
+  rule: string;
+}
+
+function noteWideRules(
+  allowed: readonly AllowRule[],
+  open: ReadonlyMap<string, ReadonlySet<string>>,
+  notes: string[]
+): void {
+  for (const group of new Set(allowed.map((entry) => entry.group))) {
+    const lost = [...(open.get(group) ?? []), ...(open.get('*') ?? [])];
+    if (lost.length === 0) continue;
+    const rules = allowed.filter((entry) => entry.group === group).map(({ rule }) => rule);
+    notes.push(
+      `These allow rules were not taken: ${rules.join(', ')}. A deny or ask rule of ` +
+        `${lost.join(', ')} has no place, and Claude Code checks it together with ` +
+        `${groupLabel(group)}. Without it they would allow more than before.`
+    );
+  }
 }
 
 /** Why a rule has no place in the settings, if it has none. */

@@ -233,14 +233,26 @@ describe('executeWritePlan', () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
-  it('compares a copy byte for byte', async () => {
+  async function copyOver(current: Buffer, next: Buffer): Promise<string[]> {
     const { services } = createServices({});
     services.fs.existsSync = vi.fn().mockReturnValue(true);
-    services.fs.readFile = vi.fn().mockResolvedValue(Buffer.from('a\r\n'));
+    services.fs.readFile = vi.fn().mockResolvedValue(current);
+    const result = await executeWritePlan([{ path: 'copy.sh', content: next }], services);
+    return result.unchanged;
+  }
 
-    await expect(
-      executeWritePlan([{ path: 'copy.sh', content: Buffer.from('a\n') }], services)
-    ).rejects.toThrow('copy.sh. Use --force');
+  it('leaves a copy of a text which differs only in its line ends', async () => {
+    expect(await copyOver(Buffer.from('ż\r\n'), Buffer.from('ż\n'))).toEqual(['copy.sh']);
+  });
+
+  it.each([
+    ['another text', [0x61, 0x0d, 0x0a], [0x62, 0x0a]],
+    ['a zero byte', [0x00, 0x0d, 0x0a], [0x00, 0x0a]],
+    ['bytes which are no UTF-8', [0xff, 0x0d, 0x0a], [0xff, 0x0a]],
+  ])('compares a copy with %s byte for byte', async (_name, current, next) => {
+    await expect(copyOver(Buffer.from(current), Buffer.from(next))).rejects.toThrow(
+      'copy.sh. Use --force'
+    );
   });
 
   it('rolls back earlier writes when a later write fails', async () => {

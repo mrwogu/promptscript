@@ -153,6 +153,31 @@ describe('rulesync rules', () => {
     expect(section!.metadata?.['description']).toBe('Title');
   });
 
+  it.each([
+    ['the only target', ['claude'], ['lib/**'], []],
+    [
+      'one of two',
+      ['claude', 'cursor'],
+      ['src/**'],
+      ['frontmatter key "claudecode.paths" was not imported'],
+    ],
+  ])('takes the paths of Claude Code when it is %s', (_name, onlyFor, applyTo, warnings) => {
+    const header =
+      'globs: ["src/**"]\nclaudecode:\n  enabled: true\n  paths: ["lib/**"]\ncursor:\n  enabled: false';
+    const [section] = rulesyncParser.parse(rule(header), FILE, onlyFor);
+
+    expect(section!.metadata).toMatchObject({ applyTo, warnings });
+  });
+
+  it.each(['description: ""', 'description:', 'description: [a]'])(
+    'takes the title for a guard with an empty %s',
+    (header) => {
+      const text = rule(`globs: ["a/**"]\n${header}`, '# Title\n\nText.\n');
+
+      expect(rulesyncParser.parse(text, FILE)[0]!.metadata?.['description']).toBe('Title');
+    }
+  );
+
   it('names what it does not take', () => {
     expect(warningsOf('targets: [claudecode, cursor]')).toEqual([
       'the rule was only for claudecode, cursor, now it is for every target',
@@ -161,7 +186,7 @@ describe('rulesync rules', () => {
       warningsOf('description: d\ncursor:\n  alwaysApply: true\nagentsmd:\n  other: 1')
     ).toEqual([
       'frontmatter key "description" was not imported',
-      'frontmatter key "cursor" was not imported',
+      'frontmatter key "cursor.alwaysApply" was not imported',
       'frontmatter key "agentsmd.other" was not imported',
     ]);
     expect(warningsOf('globs: [')).toEqual([
