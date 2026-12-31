@@ -10,8 +10,15 @@ function context(marked: string): CompletionContext {
   return getCompletionContext(marked.slice(0, offset) + marked.slice(offset + 1), offset);
 }
 
+/** One case for each source, all with the same answer. */
+function answers(title: string, expected: CompletionContext, sources: readonly string[]): void {
+  it.each(sources)(title, (source) => {
+    expect(context(source)).toEqual(expected);
+  });
+}
+
 describe('getCompletionContext', () => {
-  it.each([
+  answers('recognizes directives in %s', { kind: 'directive' }, [
     '|',
     '@|',
     '  @iden|tity {}',
@@ -21,11 +28,9 @@ describe('getCompletionContext', () => {
     '@context { @hea|',
     '@use ./rules\n@|',
     '@context { """"\n"""\n"""" }\n@|',
-  ])('recognizes directives in %s', (source) => {
-    expect(context(source)).toEqual({ kind: 'directive' });
-  });
+  ]);
 
-  it.each([
+  answers('offers nothing in %s', { kind: 'none' }, [
     '@identity { """mail @|here""" }',
     '@identity { """\n# @|\n',
     '@identity { """a "quoted" word @|',
@@ -48,61 +53,57 @@ describe('getCompletionContext', () => {
     '@agents { a: { tools: [|',
     '@hooks { lint: { targets: { |',
     '@context { project: {{na|me}} }',
-  ])('offers nothing in %s', (source) => {
-    expect(context(source)).toEqual({ kind: 'none' });
-  });
+  ]);
 
   it.each([
-    ['@meta { |', 'meta'],
-    ['\uFEFF@meta { id: "# } @use" sy|ntax: "1.6.0" }', 'meta'],
-    ['@guards { a: { content: """}""" } gl|', 'guards'],
-    ['@meta { # """ {\r\n ta|', 'meta'],
-    ['@meta { tags: ["@"] |', 'meta'],
-    ['@extend standards { co|', 'standards'],
-  ])('finds block fields in %s', (source, block) => {
-    expect(context(source)).toEqual({ kind: 'field', block, scope: 'block' });
+    ['@meta { |', 'meta', 'block'],
+    ['\uFEFF@meta { id: "# } @use" sy|ntax: "1.6.0" }', 'meta', 'block'],
+    ['@guards { a: { content: """}""" } gl|', 'guards', 'block'],
+    ['@meta { # """ {\r\n ta|', 'meta', 'block'],
+    ['@meta { tags: ["@"] |', 'meta', 'block'],
+    ['@extend standards { co|', 'standards', 'block'],
+    ['@hooks { lint: { ev|', 'hooks', 'entry'],
+    ['@skills { "my-skill": { | } }', 'skills', 'entry'],
+    ['@agents { a: { tools: ["Read"] mo|', 'agents', 'entry'],
+    ['@extend skills.review { |', 'skills', 'entry'],
+  ])('finds the fields in %s', (source, block, scope) => {
+    expect(context(source)).toEqual({ kind: 'field', block, scope });
   });
 
-  it.each([
-    ['@hooks { lint: { ev|', 'hooks'],
-    ['@skills { "my-skill": { | } }', 'skills'],
-    ['@agents { a: { tools: ["Read"] mo|', 'agents'],
-    ['@extend skills.review { |', 'skills'],
-  ])('finds named entry fields in %s', (source, block) => {
-    expect(context(source)).toEqual({ kind: 'field', block, scope: 'entry' });
-  });
-
-  it.each([
+  answers('recognizes import paths in %s', { kind: 'path', directive: 'use' }, [
     '@use |',
     '@use @|',
     '@use @org/ru|les',
     '@use ./|',
     '@use github.com/a/b@|',
     '@context { @use ../ba|',
-  ])('recognizes import paths in %s', (source) => {
-    expect(context(source)).toEqual({ kind: 'path', directive: 'use' });
-  });
+  ]);
 
-  it.each(['@inherit |', '@inherit ../ba|se'])('recognizes parent paths in %s', (source) => {
-    expect(context(source)).toEqual({ kind: 'path', directive: 'inherit' });
-  });
+  answers('recognizes parent paths in %s', { kind: 'path', directive: 'inherit' }, [
+    '@inherit |',
+    '@inherit ../ba|se',
+  ]);
 
-  it.each([
+  answers('offers nothing behind a dot of a target in %s', { kind: 'none' }, [
     '@extend skills.|',
     '@extend skills.rev|',
     '@override standards.testing|',
     '@extend skills.review |',
     '@extend skills.review.examples { |',
     'mail@|',
-  ])('offers nothing behind a dot of a target in %s', (source) => {
-    expect(context(source)).toEqual({ kind: 'none' });
-  });
+  ]);
 
-  it.each(['@extend\n@me|', '@use ./a\n\n@he|', '\uFEFF@|', '@meta {\n\n@identity |'])(
-    'recognizes the next directive in %s',
-    (source) => {
-      expect(context(source)).toEqual({ kind: 'directive' });
-    }
+  answers('recognizes the next directive in %s', { kind: 'directive' }, [
+    '@extend\n@me|',
+    '@use ./a\n\n@he|',
+    '\uFEFF@|',
+    '@meta {\n\n@identity |',
+  ]);
+
+  answers(
+    'offers the directives behind a block which is not closed in %j',
+    { kind: 'directive' },
+    ['', ' globs:', ' a =', ' -'].map((value) => `@guards {${value}\n@meta|`)
   );
 
   it('leaves a block which is not closed at the next top level block', () => {
@@ -140,7 +141,7 @@ describe('getCompletionContext', () => {
     expect(performance.now() - started).toBeLessThan(2000);
   });
 
-  it.each([
+  answers('offers no field inside of a value in %s', { kind: 'none' }, [
     '@guards { maxFileSize: 1.5|',
     '@guards { maxFileSize: 15|',
     '@guards { maxFileSize: -5|',
@@ -154,39 +155,35 @@ describe('getCompletionContext', () => {
     '@standards { code: a.b|',
     '@standards { code: a/b|',
     '@meta { id? |',
-  ])('offers no field inside of a value in %s', (source) => {
-    expect(context(source)).toEqual({ kind: 'none' });
-  });
+  ]);
 
-  it.each([
-    '@guards { maxFileSize: 1.5 |',
-    '@guards { maxFileSize: -5\n  |',
-    '@guards { cwd: ./src |',
-    '@guards { a: b.c, gl|',
-  ])('offers fields behind a finished value in %s', (source) => {
-    expect(context(source)).toEqual({ kind: 'field', block: 'guards', scope: 'block' });
-  });
+  answers(
+    'offers fields behind a finished value in %s',
+    { kind: 'field', block: 'guards', scope: 'block' },
+    [
+      '@guards { maxFileSize: 1.5 |',
+      '@guards { maxFileSize: -5\n  |',
+      '@guards { cwd: ./src |',
+      '@guards { a: b.c, gl|',
+    ]
+  );
 
-  it.each([
+  answers('offers no directive at the place of a value in %s', { kind: 'none' }, [
     '@guards { globs: @|',
     '@guards { globs:\n  @he|',
     '@guards { globs: [ @|',
     '@guards { globs: ["a", @|',
     '@restrictions { - @|',
     '@context { a: {{ @|',
-  ])('offers no directive at the place of a value in %s', (source) => {
-    expect(context(source)).toEqual({ kind: 'none' });
-  });
+  ]);
 
-  it.each([
+  answers('keeps the directives where one can stand in %s', { kind: 'directive' }, [
     '@guards { @|',
     '@guards { maxFileSize: 1 @|',
     '@skills { a: { b: "c" }\n  @use|',
     '@context { """text""" @he|',
     '@restrictions { - "a"\n  @|',
-  ])('keeps the directives where one can stand in %s', (source) => {
-    expect(context(source)).toEqual({ kind: 'directive' });
-  });
+  ]);
 
   it.each([':', ' : "1.6.0"', '?: string', '  !: 1', ' = 2'])(
     'sees the separator of a field in %j',
@@ -199,10 +196,9 @@ describe('getCompletionContext', () => {
     expect(hasFieldSeparator(rest)).toBe(false);
   });
 
-  it.each(['@extend |', '@extend sta|ndards {', '@override |'])(
-    'recognizes targets in %s',
-    (source) => {
-      expect(context(source)).toEqual({ kind: 'block' });
-    }
-  );
+  answers('recognizes targets in %s', { kind: 'block' }, [
+    '@extend |',
+    '@extend sta|ndards {',
+    '@override |',
+  ]);
 });
