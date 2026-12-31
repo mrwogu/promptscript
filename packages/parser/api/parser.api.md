@@ -196,6 +196,22 @@ interface FieldCstCtx {
     value: CstNode[];
 }
 
+// @public
+export type FormatResult = {
+    ok: true;
+    formatted: string;
+} | {
+    ok: false;
+    problem: 'syntax';
+    errors: ParseError[];
+} | {
+    ok: false;
+    problem: 'unparseable' | 'changed';
+};
+
+// @public
+export function formatSource(source: string, filename?: string): FormatResult;
+
 // @public (undocumented)
 interface HeaderDirectiveCstCtx {
     // (undocumented)

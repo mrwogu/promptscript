@@ -36,9 +36,9 @@ describe('formatSource', () => {
     const result = formatSource('@meta {', 'a.prs');
 
     expect(result).toMatchObject({ ok: false, problem: 'syntax' });
-    expect(result.ok === false && result.problem === 'syntax' && result.errors[0]?.location).toEqual(
-      expect.objectContaining({ file: 'a.prs' })
-    );
+    expect(
+      result.ok === false && result.problem === 'syntax' && result.errors[0]?.location
+    ).toEqual(expect.objectContaining({ file: 'a.prs' }));
   });
 
   it('refuses output that does not parse', () => {
