@@ -459,7 +459,7 @@ export function gitPathsOf(
   tracked: Map<string, string>
 ): Map<string, string | undefined> {
   const fileId = (path: string): string | undefined => {
-    const details = lstatSync(absolute(root, path), { throwIfNoEntry: false });
+    const details = lstatSync(absolute(root, path), { bigint: true, throwIfNoEntry: false });
     return details?.isFile() ? `${details.dev}:${details.ino}` : undefined;
   };
   const onDisk = new Set(found.map((entry) => entry.path));

@@ -19,8 +19,8 @@ vi.mock('node:fs/promises', () => ({
 import { cleanupManagedOutputs } from '../managed-output-cleanup.js';
 
 interface MockStat {
-  dev: number;
-  ino: number;
+  dev: number | bigint;
+  ino: number | bigint;
   isDirectory: () => boolean;
   isFile: () => boolean;
   isSymbolicLink: () => boolean;
@@ -55,13 +55,13 @@ describe('cleanupManagedOutputs race handling', () => {
       if (!stat) throw createNodeError('ENOENT');
       return {
         close: vi.fn().mockResolvedValue(undefined),
-        stat: vi.fn().mockResolvedValue(stat),
+        stat: vi.fn(async (options?: { bigint?: boolean }) => asNode(stat, options)),
       };
     });
-    mockLstat.mockImplementation(async (path: string) => {
+    mockLstat.mockImplementation(async (path: string, options?: { bigint?: boolean }) => {
       const stat = pathStats.get(path);
       if (!stat) throw createNodeError('ENOENT');
-      return stat;
+      return asNode(stat, options);
     });
     mockReadFile.mockResolvedValue('');
     mockReaddir.mockResolvedValue([]);
@@ -84,6 +84,15 @@ describe('cleanupManagedOutputs race handling', () => {
       removed: [],
       removedDirectories: [],
     });
+    expect(mockReaddir).not.toHaveBeenCalled();
+  });
+
+  it('should not take two file numbers which round to the same one for one directory', async () => {
+    pathStats.set(rulesDirectory, createStat(1, 9_007_199_254_740_992n, 'directory'));
+    handleStats.set(rulesDirectory, createStat(1, 9_007_199_254_740_993n, 'directory'));
+
+    await cleanupManagedOutputs(createOutputs(), { outputRoot: root });
+
     expect(mockReaddir).not.toHaveBeenCalled();
   });
 
@@ -225,10 +234,15 @@ function ownedHooksJson(): string {
   return '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"echo ok # promptscript-generated:test"}]}]}}';
 }
 
-function createStat(dev: number, ino: number, type: 'directory' | 'file'): MockStat {
+/** As Node.js does: the file numbers are rounded numbers unless bigint is asked for. */
+function asNode(stat: MockStat, options?: { bigint?: boolean }): MockStat {
+  return options?.bigint ? stat : { ...stat, dev: Number(stat.dev), ino: Number(stat.ino) };
+}
+
+function createStat(dev: number, ino: number | bigint, type: 'directory' | 'file'): MockStat {
   return {
-    dev,
-    ino,
+    dev: BigInt(dev),
+    ino: BigInt(ino),
     isDirectory: () => type === 'directory',
     isFile: () => type === 'file',
     isSymbolicLink: () => false,
