@@ -98,6 +98,7 @@ import { formatEditedStaleHint, formatKeptFilesHint } from '../utils/output-owne
 import {
   finalizeOutputPlan,
   layOutAsPlanned,
+  replaceOverlongWarnings,
   withoutInjectedHeader,
 } from '../utils/output-plan.js';
 import {
@@ -1951,6 +1952,11 @@ async function compileCommandWithResult(
       additionalOutputPaths: legacyMigration ? ['.factory/hooks.json'] : [],
       postFormat: config.formatting?.postFormat,
     });
+    result.warnings = replaceOverlongWarnings(
+      result.warnings,
+      result.outputPlan,
+      finalized.outputPlan
+    );
     let effectiveOutputs = finalized.outputs;
     if (legacyMigration?.settingsFolded) {
       // The migration rewrites settings.json with the generated keys already merged.

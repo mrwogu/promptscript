@@ -1,8 +1,10 @@
 import {
   appendFile,
   chmod,
+  mkdir,
   readdir,
   readFile,
+  rename,
   rm,
   stat,
   unlink,
@@ -11,6 +13,8 @@ import {
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { compileCommand } from '../compile.js';
+import { validateCommand } from '../validate.js';
 import { vendorCheckCommand, vendorSyncCommand } from '../vendor.js';
 import {
   clearOutput,
@@ -23,6 +27,7 @@ import {
   lock,
   printed,
   publish,
+  readLockfile,
   succeeds,
   writeEntry,
 } from './lock-test-project.js';
@@ -36,6 +41,8 @@ const FILES = {
   'docs/crlf.md': 'one\r\ntwo\r\n',
   'run.sh': '#!/bin/sh\necho run\n',
 };
+
+const LINKED_SKILL = '---\nname: root\ndescription: d\nreferences:\n  - docs/lf.md\n---\n\ntext\n';
 
 describe('a clone of a project with a committed vendor folder', { timeout: 60_000 }, () => {
   let project: string;
@@ -112,6 +119,69 @@ describe('a clone of a project with a committed vendor folder', { timeout: 60_00
 
     const files = await readdir('.claude/skills/root', { recursive: true });
     expect(files.map((file) => file.replaceAll('\\', '/'))).toContain('docs/crlf.md');
+  });
+
+  it('keeps two repositories apart when the path of one is inside the other', async () => {
+    await publish(served, { 'base.prs': '@meta { id: "b" syntax: "1.0.0" }\n' }, 'v1.0.0');
+    // The bare repository is a folder, so the address `org/repo/other` works like in a group
+    const work = join(served, 'work');
+    gitIn(served)('clone', '--quiet', '--bare', work, 'org/repo.git/other');
+    await writeFile(
+      'home/.gitconfig',
+      `[url "${pathToFileURL(served).href}/"]\n  insteadOf = https://git.test/\n`
+    );
+    await configure("  '@r': https://git.test/org/repo", "  '@o': https://git.test/org/repo/other");
+    await writeEntry('@use @r/base\n@use @o/base');
+    await lock();
+    await succeeds(() => vendorSyncCommand({}));
+
+    expect(await check()).toBe('ok');
+    expect(await readdir(REPOSITORY)).not.toContain('other');
+    expect(await readdir('.promptscript/vendor/_nested')).toEqual([
+      expect.stringMatching(/^other-[0-9a-f]{16}$/),
+    ]);
+    await compile();
+  });
+
+  it('works for a nested repository in the folder of 2.0.2', async () => {
+    await publish(
+      served,
+      { 'skills/root/SKILL.md': LINKED_SKILL, 'skills/root/docs/lf.md': 'one\n' },
+      'v1.0.0'
+    );
+    gitIn(served)('clone', '--quiet', '--bare', join(served, 'work'), 'org/repo.git/other');
+    await writeFile(
+      'home/.gitconfig',
+      `[url "${pathToFileURL(served).href}/"]\n  insteadOf = https://git.test/\n`
+    );
+    await configure("  '@o': https://git.test/org/repo/other");
+    await writeEntry('@use @o/skills/root');
+    await lock();
+    await succeeds(() => vendorSyncCommand({}));
+    const [folder] = await readdir('.promptscript/vendor/_nested');
+    const manifestPath = '.promptscript/vendor/.vendor-manifest.json';
+    const manifest = await readFile(manifestPath, 'utf-8');
+    await mkdir(REPOSITORY, { recursive: true });
+    await rename(`.promptscript/vendor/_nested/${folder}`, join(REPOSITORY, 'other'));
+    await rm('.promptscript/vendor/_nested', { recursive: true });
+    await writeFile(manifestPath, manifest.replace(`_nested/${folder}`, 'git.test/org/repo/other'));
+    await cloneProject();
+
+    expect(await check()).toBe('ok');
+    await compile();
+    await succeeds(() => validateCommand({}));
+
+    // The compiler still knows the files as those of the repository
+    const { references, ...lockfile } = await readLockfile();
+    expect(Object.keys(references ?? {})).toHaveLength(1);
+    await writeFile('promptscript.lock', JSON.stringify(lockfile));
+    clearOutput();
+    await compileCommand({ force: true });
+    expect(process.exitCode).toBe(1);
+    expect(printed()).toContain('"skills/root/docs/lf.md" has no integrity hash in lockfile');
+
+    await appendFile(join(REPOSITORY, 'other/skills/root/docs/lf.md'), 'x');
+    expect(await check()).toContain('do not match commit');
   });
 
   it('works for a folder from before the ref and the attributes', async () => {
