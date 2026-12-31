@@ -72,10 +72,11 @@ async function compile(sources: Record<string, string>, options: Options = {}): 
     files: new Map(
       [...result.outputs].map(([path, output]) => [
         path,
-        // Only the Node compiler writes a marker
+        // Only the Node compiler writes a marker, with an empty line next to it
         output.content
-          .replaceAll(/^(?:# |<!-- |> ).*(?:PromptScript|promptscript-generated).*\n/gm, '')
-          .replaceAll(/\n+/g, '\n'),
+          .replace(/^# promptscript-generated: .*\n/m, '')
+          .replace(/^<!-- PromptScript .* -->\n\n/, '')
+          .replace(/\n<!-- PromptScript .* -->\n/, ''),
       ])
     ),
     errors: result.errors.map((error) => `${error.code}: ${error.message}`),
@@ -280,6 +281,33 @@ describe('an @extend which writes the list by its path', () => {
       expect(allText(result, '.claude')).not.toContain('Entry text');
       expect([...result.files.values()].join()).toContain('Entry text');
     }
+  });
+});
+
+describe('an entry with a list in other checks', () => {
+  it('imports an agent over two ways', async () => {
+    const result = await compile({
+      'shared.prs':
+        '@agents { a: { description: "Agent" content: "Agent text." onlyFor: ["claude"] } }',
+      'one.prs': '@use ./shared',
+      'two.prs': '@use ./shared',
+      'project.prs': '@use ./one\n@use ./two',
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(allText(result, '.claude')).toContain('Agent text');
+    expect(allText(result, '.cursor')).not.toContain('Agent text');
+  });
+
+  it('stops a required guard which gets a text and a list in an @extend', async () => {
+    const result = await compile(
+      {
+        'project.prs': `@guards { g: ${guard('')} }\n@extend guards.g { """Extra""" onlyFor: ["claude"] }`,
+      },
+      { requiredGuards: ['g'] }
+    );
+
+    expect(result.errors.join()).toContain('Required guard "g" is not written for: cursor');
   });
 });
 

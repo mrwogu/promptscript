@@ -409,19 +409,20 @@ export async function checkCommand(_options: CheckOptions): Promise<void> {
         const registry = await resolveRegistryPath(config, { vendorDir, lockfile });
         const root = process.cwd();
         const skills = await trackSkillSources(outputRoot(config, root), root);
-        const compiler = new Compiler({
-          resolver: projectResolverOptions(config, {
-            projectRoot: root,
-            registry,
-            vendorDir,
-            lockfile,
-            skillHooks: skills.hooks,
-          }),
-          validator: buildValidatorConfig(config),
-          models: config.models,
-          formatters: [],
-          logger: collected.logger,
-        });
+        const compilerFor = (entryPath: string): Compiler =>
+          new Compiler({
+            resolver: projectResolverOptions(config, {
+              projectRoot: root,
+              registry,
+              vendorDir,
+              lockfile,
+              skillHooks: skills.hooks,
+            }),
+            validator: buildValidatorConfig(config, entryPath),
+            models: config.models,
+            formatters: [],
+            logger: collected.logger,
+          });
 
         for (const entry of existingEntries) {
           const name =
@@ -429,7 +430,8 @@ export async function checkCommand(_options: CheckOptions): Promise<void> {
               ? 'Project resolution'
               : `Project resolution (${entry})`;
           try {
-            const result = await compiler.compile(resolveProjectPath(root, entry));
+            const entryPath = resolveProjectPath(root, entry);
+            const result = await compilerFor(entryPath).compile(entryPath);
 
             if (result.errors.length > 0) {
               results.push(

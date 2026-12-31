@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { checkCommand } from '../commands/check.js';
 import { validateCommand } from '../commands/validate.js';
 import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
 
@@ -83,6 +84,47 @@ describe('onlyFor with the config', () => {
 
     expect(await compile()).toBe(1);
     expect(await validate({})).toBe(1);
+  });
+
+  it('checks each entry with the targets of its builds', async () => {
+    const guards = (list: string): string =>
+      `@meta { id: "t" syntax: "1.8.0" }
+@guards { g: { applyTo: ["a/**"] content: "G." onlyFor: ["${list}"] } }`;
+    await enterDirectory();
+    await write(
+      'promptscript.yaml',
+      `id: t
+syntax: '1.8.0'
+validation:
+  requiredGuards: [g]
+builds:
+  dev: { targets: [claude] }
+  docs: { entry: docs.prs, targets: [cursor] }
+`
+    );
+    await write('.promptscript/project.prs', guards('claude'));
+    await write('docs.prs', guards('cursor'));
+
+    expect(await validate({})).toBeUndefined();
+    expect(await validate({ files: ['docs.prs'] })).toBeUndefined();
+    await checkCommand({});
+    expect(process.exitCode).toBeUndefined();
+
+    await write('docs.prs', guards('claude'));
+    expect(await validate({ files: ['docs.prs'] })).toBe(1);
+    await checkCommand({});
+    expect(process.exitCode).toBe(1);
+    process.exitCode = undefined;
+  });
+
+  it('only warns about a list without effect in an older syntax', async () => {
+    await project(['claude'], '');
+    await write(
+      '.promptscript/project.prs',
+      `@meta { id: "t" syntax: "1.7.0" }\n${skill('["codex"]')}\n`
+    );
+
+    expect(await compile({ strict: true })).toBeUndefined();
   });
 
   it('stops a required guard which a target outside the config does not get', async () => {
