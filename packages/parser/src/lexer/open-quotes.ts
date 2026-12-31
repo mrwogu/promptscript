@@ -36,9 +36,6 @@ const FIELD_VALUES = [
 /** A word or a dash alone on its line can be an entry which is being typed. */
 const TYPED_ENTRY = /(?:[\w-]+[?!]?|-)[ \t]*(?:[\r\n]|$)/y;
 
-/** The quotes of a text which can stand behind an open one: nothing follows them on the line. */
-const FENCE = /"{3,}[ \t]{0,9}$/gm;
-
 type Verdict = 'closed' | 'open' | 'undecided';
 
 /** What is known about the end of a string or a text, the payload of its token. */
@@ -166,6 +163,22 @@ function judge(text: string, facts: SourceFacts, quoted: Quoted): Verdict {
   return isSuspect || isTouched ? 'undecided' : 'closed';
 }
 
+/**
+ * The next quotes of a text from `offset` on which end their line, as the ones of another text
+ * do. A loop, because a pattern reads a long run of quotes again from each of them.
+ */
+function nextFence(text: string, offset: number): number | undefined {
+  let start = text.indexOf('"""', offset);
+  while (start >= 0) {
+    let end = start + 3;
+    while (text[end] === '"') end++;
+    while (text[end] === ' ' || text[end] === '\t') end++;
+    if (end === text.length || text[end] === '\n' || text[end] === '\r') return start;
+    start = text.indexOf('"""', end);
+  }
+  return undefined;
+}
+
 /** The end of an open text before `limit`, without the lines which only close brackets. */
 function endOfText(text: string, start: number, limit: number): number {
   let end = limit;
@@ -255,8 +268,7 @@ const matchText: CustomPatternMatcherFunc = (text, offset, tokens, groups) => {
     return openToken(text, offset, endOfText(text, start, limit), { missing: quotes });
   }
   const next = nextStart(text, facts, start);
-  FENCE.lastIndex = start;
-  const fence = FENCE.exec(text)?.index;
+  const fence = nextFence(text, start);
   // Behind the quotes of another text the next declaration can be one of its words
   const isFirst = fence !== undefined && fence < next;
   const isUndecided = isFirst && !isBelowCode(text, start, fence);

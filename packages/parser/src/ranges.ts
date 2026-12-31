@@ -83,7 +83,7 @@ export function collectRanges(cst: CstNode): Map<number, NodeRanges> {
       case 'field':
       case 'paramArg':
       case 'paramDef': {
-        const key = KEYS.map(first).find((range) => range);
+        const key = KEYS.map(first).find(Boolean);
         const [value, second] = [...(parts['paramType'] ?? []), ...(parts['value'] ?? [])];
         ranges.set(full.start, { full, ...present({ name: key, value, defaultValue: second }) });
         break;

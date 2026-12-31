@@ -126,7 +126,8 @@ export function parseCanonicalFileOrThrow(
 ): CanonicalProgram {
   const result = parseCanonicalFile(filePath, options);
   if (!result.ast || result.errors.length > 0) {
-    throw result.errors[0]!;
+    const firstError = result.errors[0]!;
+    throw firstError;
   }
   return result.ast;
 }
