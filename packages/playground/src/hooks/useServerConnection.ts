@@ -38,6 +38,8 @@ export function useServerConnection(): UseServerConnectionResult {
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectAttemptRef = useRef(0);
   const hostRef = useRef<string | null>(null);
+  // Changes with each connect and disconnect, so a superseded connect stops
+  const attemptRef = useRef(0);
 
   const cleanup = useCallback(() => {
     if (wsRef.current) {
@@ -93,6 +95,7 @@ export function useServerConnection(): UseServerConnectionResult {
   const connect = useCallback(
     async (address: string) => {
       cleanup();
+      const attempt = ++attemptRef.current;
       const host = parseServerAddress(address);
       if (host === null) {
         hostRef.current = null;
@@ -112,15 +115,19 @@ export function useServerConnection(): UseServerConnectionResult {
       try {
         const baseUrl = serverBaseUrl(host);
         const healthRes = await fetch(`${baseUrl}/api/health`, limit());
+        if (attempt !== attemptRef.current) return;
         if (!healthRes.ok) throw new Error('Health check failed');
 
         const configRes = await fetch(`${baseUrl}/api/config`, limit());
+        if (attempt !== attemptRef.current) return;
         if (!configRes.ok) throw new Error('Config fetch failed');
         const serverConfig = (await configRes.json()) as ServerConfig;
+        if (attempt !== attemptRef.current) return;
         setConfig(serverConfig);
 
         connectWebSocket(host);
       } catch {
+        if (attempt !== attemptRef.current) return;
         setStatus('disconnected');
         setServerHost(null);
         hostRef.current = null;
@@ -132,6 +139,7 @@ export function useServerConnection(): UseServerConnectionResult {
   );
 
   const disconnect = useCallback(() => {
+    attemptRef.current++;
     hostRef.current = null;
     cleanup();
     setStatus('disconnected');

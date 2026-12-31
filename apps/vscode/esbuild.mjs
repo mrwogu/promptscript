@@ -25,12 +25,33 @@ const shared = {
   tsconfig: 'tsconfig.base.json',
   metafile: true,
 };
+/**
+ * The server needs only the path checks of the resolver, but the same files import Git and
+ * child processes. In the bundle these are functions which throw, so it can not start a program.
+ */
+const withoutPrograms = {
+  name: 'without-programs',
+  setup({ onResolve, onLoad }) {
+    onResolve({ filter: /^(?:simple-git|(?:node:)?child_process)$/ }, ({ path, importer }) =>
+      /[\\/]packages[\\/]resolver[\\/]/.test(importer)
+        ? { path, namespace: 'no-program' }
+        : undefined
+    );
+    onLoad({ filter: /.*/, namespace: 'no-program' }, () => ({
+      // The build fails when the resolver imports one more function of these modules
+      contents: `const refuse = () => { throw new Error('The language server starts no program'); };
+        export { refuse as execFile, refuse as spawn, refuse as simpleGit };
+        export class GitError extends Error {}`,
+    }));
+  },
+};
 const builds = await Promise.all([
   build({
     ...shared,
     entryPoints: { server: 'packages/language-server/src/main.ts' },
     // Only here: the server has its own process, the extension host is shared
     inject: ['apps/vscode/node18.mjs'],
+    plugins: [withoutPrograms],
   }),
   build({
     ...shared,

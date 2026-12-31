@@ -164,7 +164,12 @@ function entryOf(
   return { label, kind, insertText, isSnippet: false, start, end, documentation };
 }
 
-function describe({ description, reference }: EditorDirective): string {
+/**
+ * The short text of a directive with a link to its reference.
+ *
+ * @internal
+ */
+export function describe({ description, reference }: EditorDirective): string {
   return `${description}\n\n[Language reference](${reference})`;
 }
 
@@ -195,7 +200,12 @@ function directiveItems(
   });
 }
 
-function fieldsOf({ block, scope }: FieldContext): Readonly<Record<string, EditorField>> {
+/**
+ * The known fields of a block or of an entry in it.
+ *
+ * @internal
+ */
+export function fieldsOf({ block, scope }: FieldContext): Readonly<Record<string, EditorField>> {
   const directive = EDITOR_CATALOGUE.find((item) => item.name === block);
   return (scope === 'entry' ? directive?.entryFields : directive?.fields) ?? {};
 }

@@ -12,6 +12,8 @@ import { CanonicalProgram } from '@promptscript/core';
 import { CstNode } from 'chevrotain';
 import { CstParser } from 'chevrotain';
 import type { DeepReadonly } from '@promptscript/core';
+import { EditorDirective } from '@promptscript/core';
+import { EditorField } from '@promptscript/core';
 import { ICstVisitor } from 'chevrotain';
 import { ILexingResult } from 'chevrotain';
 import type { InheritDeclaration } from '@promptscript/core';
@@ -161,6 +163,9 @@ export function createVisitor(): PromptScriptVisitor;
 // @internal (undocumented)
 export const Dash: TokenType;
 
+// @internal
+export function describe(input: EditorDirective): string;
+
 // @internal (undocumented)
 export const Dot: TokenType;
 
@@ -244,6 +249,13 @@ interface ExtendBlockCstCtx {
 // @internal (undocumented)
 export const False: TokenType;
 
+// Warning: (ae-incompatible-release-tags) The symbol "FieldContext" is marked as @public, but its signature references "CompletionContext" which is marked as @internal
+//
+// @public (undocumented)
+type FieldContext = Extract<CompletionContext, {
+    kind: 'field';
+}>;
+
 // @public (undocumented)
 interface FieldCstCtx {
     // (undocumented)
@@ -263,6 +275,11 @@ interface FieldCstCtx {
     // (undocumented)
     value: CstNode[];
 }
+
+// Warning: (ae-forgotten-export) The symbol "FieldContext" needs to be exported by the entry point index.d.ts
+//
+// @internal
+export function fieldsOf(input: FieldContext): Readonly<Record<string, EditorField>>;
 
 // @public
 export type FormatResult = {
