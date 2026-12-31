@@ -17,6 +17,7 @@ import type {
   ValueNode,
 } from './types/index.js';
 import { blockContentToBody, isCanonicalProgram, isMixedContentNode } from './canonical-ast.js';
+import { isInternalProperty, sourceKey, valueNodeToValue } from './provenance-nodes.js';
 import { deepClone } from './utils/index.js';
 
 interface MutableProvenanceEntry {
@@ -37,10 +38,6 @@ function declarationStep(source: SourceLocation, action: ProvenanceAction): Prov
     source: cloneLocation(source),
     chain: [],
   };
-}
-
-function isInternalProperty(name: string): boolean {
-  return name.startsWith('__') || name === 'composedFrom';
 }
 
 function addEntry(
@@ -157,7 +154,8 @@ function collectEntries(input: ProgramInput): Map<string, MutableProvenanceEntry
 }
 
 function eventStep(event: ProvenanceEvent): ProvenanceStep {
-  const { operation, action, source, strategy, target, reference, alias, trace, chain } = event;
+  const { operation, action, source, strategy, target, reference, alias, removed, trace, chain } =
+    event;
   return {
     operation,
     action,
@@ -166,13 +164,10 @@ function eventStep(event: ProvenanceEvent): ProvenanceStep {
     ...(target ? { target } : {}),
     ...(reference ? { reference } : {}),
     ...(alias ? { alias } : {}),
+    ...(removed ? { removed: deepClone(removed) } : {}),
     ...(trace ? { trace: deepClone(trace) } : {}),
     chain: deepClone(chain ?? []),
   };
-}
-
-function sourceKey(source: SourceLocation): string {
-  return `${source.file}\0${source.line}\0${source.column}\0${source.offset ?? ''}`;
 }
 
 /**
@@ -358,24 +353,6 @@ function finalListIndexForEntry(
   );
 }
 
-function valueNodeToValue(node: ValueNode): unknown {
-  switch (node.type) {
-    case 'ArrayValueNode':
-      return node.elements.map((element) => valueNodeToValue(element.value));
-    case 'ObjectValueNode':
-      return Object.fromEntries(
-        node.fields.map((field) => [field.name, valueNodeToValue(field.value)])
-      );
-    case 'TextValueNode':
-    case 'ScalarValueNode':
-      return node.value;
-    case 'TemplateValueNode':
-      return { type: node.type, name: node.name };
-    case 'TypeExpressionValueNode':
-      return { type: node.type, expression: node.expression };
-  }
-}
-
 /** The fields of an object. A path does not name `properties`, where a text has its fields. */
 function authoredFields(node: ObjectValueNode): readonly ObjectFieldNode[] {
   if (!isMixedContentNode(node)) return node.fields;
@@ -469,11 +446,23 @@ export interface ProvenanceEventOptions {
   readonly baseBody?: BlockBody;
   /** Base content used to suppress duplicate append events. */
   readonly baseContent?: BlockContent;
+  /** Names of the fields which the statement replaces with `!`, the others are merged. */
+  readonly replacedFields?: readonly string[];
   /** Per-path strategy override for skill-aware merges. */
   readonly resolveDetails?: (
     path: string,
     node: ValueNode
   ) => Pick<ProvenanceEvent, 'action' | 'strategy'> | undefined;
+}
+
+/** What the statement does with a field. One with `!` is replaced, the others are merged. */
+function fieldDetails(
+  name: string,
+  action: ProvenanceAction,
+  strategy: string | undefined,
+  { replacedFields }: ProvenanceEventOptions
+): [ProvenanceAction, string | undefined] {
+  return replacedFields?.includes(name) ? ['replaced', 'replace'] : [action, strategy];
 }
 
 function isSourceLocation(value: unknown): value is SourceLocation {
@@ -558,14 +547,15 @@ export function collectProvenanceEvents(
   for (const entry of body.entries) {
     if (entry.type === 'FieldEntry') {
       const path = `${targetPath}.${entry.name}`;
+      const [fieldAction, fieldStrategy] = fieldDetails(entry.name, action, strategy, options);
       collectEventValuePaths(
         events,
         entry.value,
         path,
         entry.loc,
         operation,
-        action,
-        strategy,
+        fieldAction,
+        fieldStrategy,
         targetPath,
         finalNodeForEntry(finalBody, entry),
         options.resolveDetails,
@@ -720,6 +710,41 @@ export function collectProvenanceValueEvents(
   return events;
 }
 
+/** Whether the event only tells where a block of the file writes the value. */
+function isDeclared(event: ProvenanceEvent): boolean {
+  return event.operation === 'declaration' && event.action === 'selected';
+}
+
+/** Where the value was declared. An `@extend` gives it its own place, then a block tells it. */
+function declaredSource(
+  { path, source }: MutableProvenanceEntry,
+  changes: readonly ProvenanceEvent[],
+  all: readonly ProvenanceEvent[]
+): SourceLocation {
+  const isExtended = changes.some(
+    (event) => event.operation === 'extend' && sourceKey(event.source) === sourceKey(source)
+  );
+  if (!isExtended) return source;
+  const declared = all.filter((event) => isDeclared(event) && event.path === path);
+  return declared.at(-1)?.source ?? source;
+}
+
+/**
+ * The steps in the order of the statements which made them. An imported step belongs to its
+ * import. A step which names no place in the file stays behind the one before it.
+ */
+function inStatementOrder(steps: readonly ProvenanceStep[], file: string): ProvenanceStep[] {
+  let place: Pick<SourceLocation, 'line' | 'column'> = { line: 0, column: 0 };
+  return steps
+    .map((step) => {
+      const source = step.chain[0]?.source ?? step.source;
+      if (source.file === file) place = source;
+      return { step, line: place.line, column: place.column };
+    })
+    .sort((left, right) => left.line - right.line || left.column - right.column)
+    .map(({ step }) => step);
+}
+
 /**
  * Collect source and composition provenance from a legacy or canonical program.
  *
@@ -733,6 +758,11 @@ export function collectProvenance(
     readonly entry?: string;
     readonly inherited?: readonly ProvenanceEntry[];
     readonly events?: readonly ProvenanceEvent[];
+    /**
+     * The file whose statements were applied in the order in which they are written. Without it
+     * the steps are in the order of the phases: imports, declarations, then extensions.
+     */
+    readonly orderedFile?: string;
   } = {}
 ): ProvenanceTrace {
   const entries = collectEntries(input);
@@ -756,15 +786,18 @@ export function collectProvenance(
     const history: ProvenanceStep[] = uniqueByIdentity(
       inheritedCandidates.flatMap((candidate) => candidate.history)
     ).map((step) => deepClone(step));
-    if (history.length === 0) {
-      history.push(declarationStep(entry.source, 'selected'));
-    } else if (!inherited || sourceKey(inherited.source) !== sourceKey(entry.source)) {
-      history.push(declarationStep(entry.source, 'selected'));
-    }
-    const matchingEvents = [
+    const allEvents = [
       ...(eventsByPath.get(entry.path) ?? []),
       ...(eventsBySource.get(sourceKey(entry.source)) ?? []),
     ];
+    const matchingEvents = allEvents.filter((event) => !isDeclared(event));
+    if (
+      history.length === 0 ||
+      !inherited ||
+      sourceKey(inherited.source) !== sourceKey(entry.source)
+    ) {
+      history.push(declarationStep(declaredSource(entry, matchingEvents, allEvents), 'selected'));
+    }
     for (const event of uniqueByIdentity(matchingEvents)) {
       history.push(eventStep(event));
     }
@@ -772,7 +805,7 @@ export function collectProvenance(
       path: entry.path,
       kind: entry.kind,
       source: cloneLocation(entry.source),
-      history,
+      history: options.orderedFile ? inStatementOrder(history, options.orderedFile) : history,
     });
   }
 

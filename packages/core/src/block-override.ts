@@ -417,6 +417,7 @@ function replaceCanonicalBodyAtPath(
         ? ({
             ...deepClone(entry),
             value: replaceValueNodeAtPath(entry.value, path.slice(1), replacementNode),
+            loc: deepClone(path.length === 1 ? replacement.loc : entry.loc),
           } satisfies FieldEntry)
         : deepClone(entry)
     ),

@@ -7,6 +7,7 @@ import {
   withoutResolverData,
   type CanonicalProgram,
   type ProvenanceEntry,
+  type ProvenanceStep,
   type ProvenanceTrace,
   type SourceLocation,
 } from '@promptscript/core';
@@ -149,6 +150,15 @@ function formatLocation(location: SourceLocation, options: PathOutputOptions): s
   return `${sanitizePath(location.file, options)}:${location.line}:${location.column}`;
 }
 
+function sanitizeRemoved(
+  { removed }: ProvenanceStep,
+  options: PathOutputOptions
+): Pick<ProvenanceStep, 'removed'> {
+  if (!removed) return {};
+  const { path, source } = removed;
+  return { removed: { path, source: { ...source, file: sanitizePath(source.file, options) } } };
+}
+
 function sanitizeTrace(trace: ProvenanceTrace, options: PathOutputOptions): ProvenanceTrace {
   return {
     ...trace,
@@ -161,6 +171,7 @@ function sanitizeTrace(trace: ProvenanceTrace, options: PathOutputOptions): Prov
         source: { ...step.source, file: sanitizePath(step.source.file, options) },
         ...(step.target ? { target: sanitizeReference(step.target, options) } : {}),
         ...(step.reference ? { reference: sanitizeReference(step.reference, options) } : {}),
+        ...sanitizeRemoved(step, options),
         chain: step.chain.map((link) => ({
           ...link,
           source: { ...link.source, file: sanitizePath(link.source.file, options) },
@@ -188,6 +199,11 @@ function formatValue(value: unknown, options: PathOutputOptions): string {
   }
 }
 
+function outputRemoved({ removed }: ProvenanceStep, options: PathOutputOptions): void {
+  if (!removed) return;
+  console.log(`    took away ${removed.path} <- ${formatLocation(removed.source, options)}`);
+}
+
 function outputText(
   requestedPath: string,
   matches: readonly ExplainMatch[],
@@ -206,6 +222,7 @@ function outputText(
       console.log(
         `  ${step.operation}/${step.action}${strategy}${target} <- ${formatLocation(step.source, options)}`
       );
+      outputRemoved(step, options);
       for (const link of step.chain) {
         console.log(`    via ${link.operation} <- ${formatLocation(link.source, options)}`);
       }

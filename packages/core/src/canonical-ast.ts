@@ -468,15 +468,28 @@ export function isMixedContentNode(node: ObjectValueNode): boolean {
   );
 }
 
+/** The elements by the index in the new list. Without it a removed one gives its place to the next. */
+function keptElements(node: ArrayValueNode, value: readonly Value[]): readonly ArrayElementNode[] {
+  if (value.length >= node.elements.length) return node.elements;
+  const texts = node.elements.map((element) => JSON.stringify(valueNodeToValue(element.value)));
+  let next = 0;
+  return value.map((item, index) => {
+    const found = texts.indexOf(JSON.stringify(item), next);
+    if (found >= 0) next = found + 1;
+    return node.elements[found >= 0 ? found : index]!;
+  });
+}
+
 /**
  * @internal Form editor helper, not used outside this package.
  */
 export function reconcileValueNode(node: ValueNode, value: Value): ValueNode {
   if (node.type === 'ArrayValueNode' && Array.isArray(value)) {
+    const elements = keptElements(node, value);
     return deepFreeze<ArrayValueNode>({
       ...deepClone(node),
       elements: value.map((item, index) => {
-        const existing = node.elements[index];
+        const existing = elements[index];
         if (!existing) {
           const itemNode = createValueNode(item, node.loc);
           return {
