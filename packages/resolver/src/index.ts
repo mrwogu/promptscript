@@ -230,6 +230,7 @@ export {
 export {
   assertLinksStayInRepository,
   assertWriteStaysInProject,
+  isReachedInRepository,
   registryBoundOf,
 } from './repository-files.js';
 
