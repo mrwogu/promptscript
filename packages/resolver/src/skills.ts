@@ -335,6 +335,33 @@ export function parseSkillMd(
   };
 }
 
+/** The warnings about values of skill files which each logger has got in one run */
+const givenWarnings = new WeakMap<Logger, Set<string>>();
+
+/**
+ * Takes the warnings of {@link parseSkillMd}. A skill file can be read more than once in a run, so
+ * each warning is given once.
+ *
+ * @internal
+ */
+export function skillFileWarnings(logger: Logger): (warning: string) => void {
+  return (warning) => {
+    const given = givenWarnings.get(logger) ?? new Set();
+    givenWarnings.set(logger, given);
+    if (!given.has(warning)) logger.warn(warning);
+    given.add(warning);
+  };
+}
+
+/**
+ * Give the warnings again in the next run.
+ *
+ * @internal
+ */
+export function forgetSkillFileWarnings(logger: Logger): void {
+  givenWarnings.delete(logger);
+}
+
 /** For a skill file which is read again, or which another file replaces. */
 const alreadyWarned = (): void => {};
 
@@ -4759,11 +4786,7 @@ async function fillFromSkillFile(
   }
 
   options.onSkillSource?.(path, skillName, appendedContent(skill) !== undefined);
-  // An imported skill was read before, and its warnings are given
-  const isReadAgain = nativeSkillFile(skill) === path;
-  const parsed = parseSkillMd(rawContent, path, (warning) => {
-    if (!isReadAgain) pass.warnings.warn(warning);
-  });
+  const parsed = parseSkillMd(rawContent, path, skillFileWarnings(logger));
   const ignoreForSeal = (): undefined => {
     logger.verbose(`Ignoring SKILL.md for sealed skill '${skillName}': ${path}`);
   };

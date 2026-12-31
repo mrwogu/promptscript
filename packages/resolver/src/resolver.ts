@@ -99,6 +99,8 @@ import {
   resolveNativeCommands,
   resolveNativeAgents,
   parseSkillMd,
+  skillFileWarnings,
+  forgetSkillFileWarnings,
   placeImportedSkills,
   recordFileValues,
   rememberSkillSource,
@@ -1145,6 +1147,7 @@ export class Resolver {
     entryPath: string,
     compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
+    forgetSkillFileWarnings(this.logger);
     const result = await this.resolveWithContext(
       entryPath,
       createResolutionContext(),
@@ -2274,7 +2277,7 @@ export class Resolver {
     // skill or raw -> synthesize Program with @skills block
     let parsed: ReturnType<typeof parseSkillMd>;
     try {
-      parsed = parseSkillMd(source, absPath, (warning) => this.logger.warn(warning));
+      parsed = parseSkillMd(source, absPath, skillFileWarnings(this.logger));
     } catch (error: unknown) {
       errors.push(
         error instanceof ResolveError
@@ -3513,7 +3516,7 @@ export class Resolver {
     fallbackName: string,
     errors: ResolveError[]
   ): Promise<[string, Record<string, Value>]> {
-    const parsed = parseSkillMd(source, skillMdPath, (warning) => this.logger.warn(warning));
+    const parsed = parseSkillMd(source, skillMdPath, skillFileWarnings(this.logger));
     const skillName = parsed.name ?? fallbackName;
 
     const skillProps: Record<string, Value> = {};
