@@ -44,11 +44,17 @@ import {
   targetNames,
   type ForeignProject,
   type ForeignSource,
+  type RulePlan,
+  byFullPath,
+  RULES_FOR_ALL,
 } from '../migrate-sources/foreign-project.js';
+import { fixSyntaxVersion } from './validate.js';
+import { readDeclaredSyntax } from '../utils/declared-syntax.js';
+import { neededSyntax, raisedSyntax, TARGET_LIST_SYNTAX } from '../utils/needed-syntax.js';
 import { filesOfBlocks, withBlocks } from '../migrate-sources/foreign-blocks.js';
 import {
   folderNotes,
-  limitNotes,
+  agentLimitNotes,
   unwrittenNotes,
   withForeignSettings,
 } from '../migrate-sources/foreign-targets.js';
@@ -223,13 +229,19 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     validateProjectMetadata(config);
     validateDirectives(config);
     const isMigrated = migrationMode === 'static' || migrationMode === 'llm';
-    if (foreign && isMigrated) {
-      const leftOut = foreign.rulesLeftOut(config.targets);
-      printForeignNotes(leftOut);
-      aiToolsDetection.migrationCandidates = aiToolsDetection.migrationCandidates.filter(
-        ({ path }) => !leftOut.files.includes(path)
-      );
-    }
+    const rulePlan =
+      foreign && isMigrated
+        ? foreign.planRules(parseTargetEntries(withRuleVersions(config.targets)))
+        : RULES_FOR_ALL;
+    printForeignNotes(rulePlan);
+    // A prompt has no place for the targets of a rule
+    const omitted = [
+      ...rulePlan.leftOut,
+      ...(migrationMode === 'llm' ? Object.keys(rulePlan.onlyFor) : []),
+    ];
+    aiToolsDetection.migrationCandidates = aiToolsDetection.migrationCandidates.filter(
+      ({ path }) => !omitted.includes(path)
+    );
     const project = await taken?.read(config.targets);
     if (project) printForeignNotes(project);
 
@@ -243,7 +255,8 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
         config,
         projectInfo,
         options,
-        services
+        services,
+        rulePlan.onlyFor
       );
       importedFiles = imported.files;
       writes[0]!.content = configForImport(config, imported.scopedRules, services.cwd, project);
@@ -251,7 +264,12 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       printForeignNotes({ notes: await folderNotes(entries, services) });
       if (project) {
         const program = importedFiles.get('project.prs') ?? '';
-        importedFiles.set('project.prs', withBlocks(program, project.blocks));
+        const text = withBlocks(program, project.blocks);
+        const needed = raisedSyntax(
+          project.hasTargetLists ? TARGET_LIST_SYNTAX : undefined,
+          neededSyntax([text])
+        );
+        importedFiles.set('project.prs', withSyntax(text, needed));
         writes.push(...project.files, ...filesOfBlocks(project.blocks));
       }
       for (const [fileName, content] of importedFiles) {
@@ -531,16 +549,24 @@ function withForeignTargets(
   };
 }
 
+/** The program with a version which has all that it needs. */
+function withSyntax(program: string, needed: string): string {
+  const { syntax, metaOffset } = readDeclaredSyntax(program, 'project.prs') ?? {};
+  if (syntax === undefined) return program;
+  return fixSyntaxVersion(program, syntax, needed, metaOffset) ?? program;
+}
+
 /** A project of another tool can have skills and servers, but no rules. */
 async function importProject(
   detection: AIToolsDetection,
   config: ResolvedConfig,
   projectInfo: ProjectInfo,
   options: InitOptions,
-  services: CliServices
+  services: CliServices,
+  onlyFor: RulePlan['onlyFor']
 ): Promise<Pick<MultiImportResult, 'files' | 'scopedRules'>> {
   if (detection.migrationCandidates.length > 0) {
-    return handleStaticMigration(detection.migrationCandidates, config, options, services);
+    return handleStaticMigration(detection.migrationCandidates, config, options, services, onlyFor);
   }
   const project = generateProjectPs(config, projectInfo);
   return { files: new Map([['project.prs', project]]), scopedRules: [] };
@@ -553,7 +579,8 @@ async function handleStaticMigration(
   candidates: MigrationCandidate[],
   config: ResolvedConfig,
   options: InitOptions,
-  services: CliServices
+  services: CliServices,
+  onlyFor: RulePlan['onlyFor']
 ): Promise<Awaited<ReturnType<typeof importMultipleFiles>>> {
   // If specific files were requested (prs migrate --files), filter candidates
   const effectiveCandidates =
@@ -585,6 +612,7 @@ async function handleStaticMigration(
       {
         projectName: config.projectId,
         syntaxVersion: getLatestSyntaxVersion(),
+        onlyFor: byFullPath(onlyFor, services.cwd),
       }
     );
 
@@ -1125,7 +1153,7 @@ function configForImport(
   const parsed = parseTargetEntries(targets);
   const warnings = [
     ...scopedRuleWarning(rules, cwd, parsed),
-    ...(foreign ? limitNotes(foreign, parsed) : []),
+    ...(foreign ? agentLimitNotes(foreign, parsed) : []),
     ...(foreign ? unwrittenNotes(foreign, parsed) : []),
     ...(foreign ? permissionWarnings(foreign.toolName, foreign.permissions, parsed) : []),
   ];

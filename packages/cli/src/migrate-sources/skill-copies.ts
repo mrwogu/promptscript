@@ -5,8 +5,8 @@ import type { PlannedFile } from '../utils/write-plan.js';
 import { frontmatterSecretNotes } from './frontmatter-secrets.js';
 import { copyOf, isSafeName, type FileList } from './foreign-project.js';
 
-/** Gives the text of a SKILL.md with the fields that PromptScript reads. */
-export type SkillRewrite = (file: string, text: string, notes: string[]) => string;
+/** Gives the text of a SKILL.md with the fields that PromptScript reads, or nothing to leave it out. */
+export type SkillRewrite = (file: string, text: string, notes: string[]) => string | undefined;
 
 /** The folders with a SKILL.md. One inside of another skill is a part of that skill. */
 export function skillFolders(all: string[], root: string): string[] {
@@ -71,12 +71,16 @@ async function copySkill(
     notes.push(`Files which can hold secrets were not copied: ${secret.join(', ')}.`);
   }
   const kept = files.filter((file) => !isSecretFile(file));
+  const main = `${folder}/SKILL.md`;
+  const text = await services.fs.readFile(main, 'utf-8');
+  const rewritten = rewrite ? rewrite(main, text, notes) : text;
+  if (rewritten === undefined) return [];
   const copies: PlannedFile[] = [];
   for (const file of kept) {
     const to = `.promptscript/skills/${basename(folder)}/${file.slice(folder.length + 1)}`;
     const copy = await copyOf(file, to, services);
-    const isMain = file === `${folder}/SKILL.md`;
-    if (isMain && rewrite) copy.content = rewrite(file, copy.content.toString(), notes);
+    const isMain = file === main;
+    if (isMain && rewrite) copy.content = rewritten;
     if (isMain) notes.push(...frontmatterSecretNotes(file, copy.content.toString(), to));
     copies.push(copy);
   }

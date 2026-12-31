@@ -12,6 +12,8 @@ import type { ParsedTarget } from './target-config.js';
 export interface ScopedRule {
   name: string;
   file: string;
+  /** The only targets which get it */
+  onlyFor?: readonly string[];
 }
 
 /** These targets write scoped rules only with a multifile version. */
@@ -54,7 +56,11 @@ export function scopedRuleWarning(
   let warning =
     `Scoped rules (@guards) were imported: ${names}. Targets without path-specific rules ` +
     'do not write them, so do not delete the source files.';
-  const without = targets.filter((target) => !writesScopedRules(target)).map((t) => t.name);
+  const isForOne = ({ name }: ParsedTarget): boolean =>
+    rules.some(({ onlyFor }) => onlyFor?.includes(name) ?? true);
+  const without = targets
+    .filter((target) => isForOne(target) && !writesScopedRules(target))
+    .map((target) => target.name);
   if (without.length > 0) {
     warning += ` Configured targets that do not write them: ${without.join(', ')}.`;
     for (const name of without.filter((target) => NEEDS_MULTIFILE.has(target))) {

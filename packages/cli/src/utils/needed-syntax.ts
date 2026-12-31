@@ -29,6 +29,9 @@ export function neededSyntax(sources: Iterable<string>): string {
   return newest(versions);
 }
 
+/** The version from which a list in `onlyFor` or `only-for` counts. */
+export const TARGET_LIST_SYNTAX = getMinimumVersionForFeature(SYNTAX_FEATURES.ONLY_FOR)!;
+
 /** The declared version, or the needed one when that is newer. */
 export function raisedSyntax(declared: string | undefined, needed: string): string {
   return declared && isValidVersion(declared) ? newest([declared, needed]) : needed;

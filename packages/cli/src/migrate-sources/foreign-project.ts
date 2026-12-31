@@ -1,7 +1,8 @@
+import { resolve } from 'node:path';
 import type { TargetEntry } from '@promptscript/core';
 import { ConsoleOutput } from '../output/console.js';
 import type { CliServices } from '../services.js';
-import { parseTargetEntries } from '../utils/target-config.js';
+import { parseTargetEntries, type ParsedTarget } from '../utils/target-config.js';
 import type { PlannedFile } from '../utils/write-plan.js';
 import type { ForeignBlock } from './foreign-blocks.js';
 import type { ToolPermissions } from './foreign-permissions.js';
@@ -35,8 +36,8 @@ export interface ForeignSource {
   offTargets: string[];
   /** What is changed or left out, for the user to read */
   notes: string[];
-  /** The rules which one of these targets must not have, because PromptScript has one text for all */
-  rulesLeftOut(targets: readonly string[]): LeftOutRules;
+  /** How the rules reach only the targets which the tool gives them to */
+  planRules(targets: readonly ParsedTarget[]): RulePlan;
   /**
    * Reads the rest for the targets which the project has after the migration. This list is the
    * only one to ask whether something is on for a tool.
@@ -44,12 +45,22 @@ export interface ForeignSource {
   read(targets: readonly string[], facts?: ProjectFacts): Promise<ForeignProject>;
 }
 
-export interface LeftOutRules {
-  files: string[];
+export interface RulePlan {
+  /** The rules which cannot be kept from a target which must not have them */
+  leftOut: string[];
+  /** The only targets of a rule, by its file. The others are for all targets. */
+  onlyFor: Record<string, string[]>;
   notes: string[];
 }
 
-export const NO_RULES_LEFT_OUT: LeftOutRules = { files: [], notes: [] };
+export const RULES_FOR_ALL: RulePlan = { leftOut: [], onlyFor: {}, notes: [] };
+
+/** The lists by the full path of each file, as the importer wants them. */
+export function byFullPath(onlyFor: RulePlan['onlyFor'], cwd: string): RulePlan['onlyFor'] {
+  return Object.fromEntries(
+    Object.entries(onlyFor).map(([file, list]) => [resolve(cwd, file), list])
+  );
+}
 
 /** What the other project holds beside its rule files, for the targets of the migrated one. */
 export interface ForeignProject {
@@ -60,10 +71,10 @@ export interface ForeignProject {
   permissions?: ToolPermissions;
   /** Copies of skills and agents, ready to write */
   files: PlannedFile[];
-  /** Agents by name, with the targets which must not have them or would give them more */
+  /** Agents by name, with the targets which would give them more than the tool did */
   agentLimits: Record<string, string[]>;
-  /** Skills by name, with the targets which must not have them */
-  skillLimits: Record<string, string[]>;
+  /** Whether a file has a list of targets, which counts only from a syntax version on */
+  hasTargetLists: boolean;
   blocks: ForeignBlock[];
   /** What is changed or left out, for the user to read */
   notes: string[];
@@ -80,6 +91,7 @@ export interface McpServer {
   enabledTools?: string[];
   disabledTools?: string[];
   enabled?: false;
+  onlyFor?: string[];
 }
 
 export type Table = Record<string, unknown>;
@@ -134,14 +146,14 @@ export function linkedProject(toolName: string, dir: string): ForeignSource {
       `${dir} is a symbolic link and was not followed. ` +
         'Put the real folder in its place and run the command again.',
     ],
-    rulesLeftOut: () => NO_RULES_LEFT_OUT,
+    planRules: () => RULES_FOR_ALL,
     read: () =>
       Promise.resolve({
         toolName,
         targets: [],
         files: [],
         agentLimits: {},
-        skillLimits: {},
+        hasTargetLists: false,
         blocks: [],
         notes: [],
         nextSteps: [],

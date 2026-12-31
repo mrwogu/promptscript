@@ -282,10 +282,7 @@ describe('migrate a rulesync project', () => {
     await migrateCommand({ static: true });
 
     expect(process.exitCode).toBeUndefined();
-    expect(await targets()).toEqual([
-      'claude',
-      { cursor: { version: 'full', excludeAgents: ['one'] } },
-    ]);
+    expect(await targets()).toEqual(['claude', { cursor: { version: 'full' } }]);
     expect(await read('.promptscript/commands/a-b.md')).toBe('Two.\n');
     expect(await read('.promptscript/commands/bad.md')).toContain('x: [');
     expect(await read('.promptscript/skills/plain/SKILL.md')).toBe('No header.\n');
@@ -294,10 +291,11 @@ describe('migrate a rulesync project', () => {
     expectWarning('no target', 'tabnine');
     expectWarning('turns nothing on for zed');
     expectWarning('stop-2', '9999 s is not possible', '600 s');
-    expectWarning('These rules were left out', 'rules/a.md (not for claude)');
+    expectWarning('@guards with onlyFor', 'rules/a.md (cursor)');
     expectWarning('localRoot', 'mine.md');
     expectWarning('were not imported', 'personal', 'CLAUDE.md', 'prs import');
-    expectWarning('commands/x.md was left out', 'to claude');
+    expectWarning('Only for cursor', 'commands/x.md');
+    expectWarning('Only for claude', 'subagents/one.md');
     expectWarning('bad.md', 'frontmatter is not valid');
     expectWarning('b.md', 'roo, claudecode.other');
     expectWarning('.rulesync/commands/a/b.md', 'has the same name');
@@ -517,14 +515,14 @@ describe('migrate a rulesync project', () => {
 
     expect(await targets()).toEqual([
       { claude: { settings: { permissions: { deny: ['Bash(rm *)'] } } } },
-      { cursor: { includeAgents: false, version: 'full' } },
+      { cursor: { version: 'full' } },
     ]);
     const project = await read('.promptscript/project.prs');
-    expect(project).toMatch(/"m": \{[^}]*enabled: false/);
+    expect(project).toMatch(/"m": \{[^}]*onlyFor: \["claude"\]/);
+    expect(project).toContain('syntax: "1.8.0"');
     expect(project).toContain('cursor: { enabled: false }');
-    expectWarning('"m" is off', 'cursor');
-    expectWarning('These rules were left out', 'a.md (not for cursor)');
-    expect(project).not.toContain('Rule of a.');
+    expectWarning('"m" is only for claude');
+    expectWarning('@guards with onlyFor', 'a.md (claude)');
 
     await validateCommand({ strict: true });
     await compileCommand({});
@@ -532,7 +530,13 @@ describe('migrate a rulesync project', () => {
     expect(process.exitCode).toBeUndefined();
     expect(existsSync('.claude/agents/x.md')).toBe(true);
     expect(existsSync('.cursor/agents/x.md')).toBe(false);
-    expect(await read('.cursor/mcp.json')).not.toContain('"m"');
+    expect(await read('.claude/rules/a.md')).toContain('Rule of a.');
+    expect(existsSync('.cursor/rules/a.mdc')).toBe(false);
+    expect(await read('.mcp.json')).toContain('"m"');
+    expect(existsSync('.claude/commands/c.md')).toBe(true);
+    expect(existsSync('.cursor/commands/c.md')).toBe(false);
+    const cursorServers = existsSync('.cursor/mcp.json') ? await read('.cursor/mcp.json') : '';
+    expect(cursorServers).not.toContain('"m"');
     expect(await read('.claude/settings.json')).toContain('Stop');
     const hooks = existsSync('.cursor/hooks.json') ? await read('.cursor/hooks.json') : '';
     expect(hooks).not.toContain('stop-1');
@@ -575,14 +579,16 @@ describe('migrate a rulesync project', () => {
     expectWarning('writes no MCP servers for opencode');
   });
 
-  it('takes no command when a tool with commands has them off', async () => {
+  it('gives no command to a tool with commands has them off', async () => {
     await putEveryPart();
     await put('rulesync.jsonc', '{"targets":{"claudecode":["*"],"opencode":["rules"]}}');
 
     await migrateCommand({ static: true });
+    await compileCommand({});
 
-    expect(existsSync('.promptscript/commands')).toBe(false);
-    expectWarning('The commands were not taken', 'opencode');
+    expect(existsSync('.claude/commands/c.md')).toBe(true);
+    expect(existsSync('.opencode/commands/c.md')).toBe(false);
+    expectWarning('Only for claude', 'commands/c.md');
   });
 
   it('takes no permissions which rulesync does not write for Claude Code', async () => {
@@ -595,17 +601,26 @@ describe('migrate a rulesync project', () => {
     expectWarning('permissions.json was not taken', 'claudecode');
   });
 
-  it('leaves out skills and agents which an existing config would give to a tool', async () => {
+  it('gives skills and agents to one tool of an existing config', async () => {
     await putEveryPart();
     await put('rulesync.jsonc', '{"targets":{"claudecode":["*"],"cursor":["rules"]}}');
-    const yaml = 'id: own\nsyntax: "1.6.0"\ntargets:\n  - claude\n  - cursor:\n';
-    await put('promptscript.yaml', `${yaml}      version: full\n      includeSkills: false\n`);
+    const yaml =
+      'id: own\nsyntax: "1.6.0"\ntargets:\n  - claude\n  - cursor:\n      version: full\n';
+    await put('promptscript.yaml', yaml);
+    await put('.promptscript/project.prs', '@meta { id: "own" syntax: "1.6.0" }\n');
 
     await migrateCommand({ static: true });
+    await compileCommand({});
 
-    expect(existsSync('.promptscript/skills/s/SKILL.md')).toBe(true);
-    expect(existsSync('.promptscript/agents/x.md')).toBe(false);
-    expectWarning('The agents were left out', 'cursor', 'includeAgents: false');
+    expect(process.exitCode).toBeUndefined();
+    expect(await read('promptscript.yaml')).toBe(yaml);
+    expect(await read('.promptscript/project.prs')).toContain('syntax: "1.8.0"');
+    expect(await read('.cursor/rules/project.mdc')).toContain('Rule of a.');
+    for (const file of ['skills/s/SKILL.md', 'agents/x.md']) {
+      expect(existsSync(`.claude/${file}`)).toBe(true);
+      expect(existsSync(`.cursor/${file}`)).toBe(false);
+    }
+    expect(existsSync('.agents/skills/s')).toBe(false);
   });
 
   it('writes hooks and servers for Cursor also with scoped rules', async () => {
@@ -702,7 +717,7 @@ describe('migrate a rulesync project', () => {
     await compileCommand({});
 
     expect(process.exitCode).toBeUndefined();
-    expectWarning('"x" is off', 'claude', 'one switch');
+    expectWarning('"x" is only for codex');
     expectWarning('section of claudecode', 'not taken: only.');
     const servers = JSON.parse(await read('.mcp.json')) as { mcpServers: Record<string, unknown> };
     expect(Object.keys(servers.mcpServers)).toEqual(['y']);
@@ -869,14 +884,18 @@ describe('migrate a rulesync project', () => {
     expect(process.exitCode).toBeUndefined();
     expect(await targets()).toEqual([
       'claude',
-      { opencode: { excludeAgents: ['second', 'tools'] } },
-      { codex: { excludeAgents: ['sandbox'] } },
-      { cursor: { version: 'full', excludeAgents: ['readonly'] } },
+      'opencode',
+      'codex',
+      { cursor: { version: 'full' } },
     ]);
     expect(existsSync('.opencode/agents/free.md')).toBe(true);
     expect(existsSync('.opencode/agents/tools.md')).toBe(false);
     expect(existsSync('.claude/agents/tools.md')).toBe(true);
-    expectWarning('opencode does not get these agents: second, tools');
+    expect(existsSync('.opencode/agents/second.md')).toBe(false);
+    expect(existsSync('.codex/agents/sandbox.toml')).toBe(false);
+    expect(existsSync('.cursor/agents/readonly.md')).toBe(false);
+    expect(existsSync('.cursor/agents/sandbox.md')).toBe(true);
+    expectWarning('Only for claude, codex, cursor', 'second.md', 'tools.md');
   });
 
   it.each([
@@ -1203,25 +1222,81 @@ describe('migrate a rulesync project', () => {
       }
     });
 
+    /** Both strict checks have no word about the lists. */
+    async function expectStrict(): Promise<void> {
+      await validateCommand({ strict: true });
+      await compileCommand({ strict: true, force: true });
+      expect(process.exitCode).toBeUndefined();
+    }
+
     it.each([
-      ['its targets', 'targets: [claudecode]'],
-      ['a negative switch', 'cursor:\n  enabled: false'],
-      ['a switch', 'cursor:\n  disabled: true'],
-      ['a manual mode', 'cursor:\n  trigger: manual'],
-      ['a place of its own', 'claudecode:\n  channel: output-style'],
-    ])('leaves out a rule which a target must not have by %s', async (_name, header) => {
+      ['its targets', 'targets: [claudecode]', 'claude'],
+      ['a negative switch', 'cursor:\n  enabled: false', 'claude'],
+      ['a switch', 'cursor:\n  disabled: true', 'claude'],
+      ['a manual mode', 'cursor:\n  trigger: manual', 'claude'],
+      ['a place of its own', 'claudecode:\n  channel: output-style', 'cursor'],
+      ['its targets, for some files', 'targets: [cursor]\nglobs: ["src/**"]', 'cursor'],
+    ])('gives a rule only to the target which has it by %s', async (_name, header, target) => {
       await config(['claudecode', 'cursor']);
+      await put('.rulesync/rules/a.md', `---\n${header}\n---\n\n# Part\n\nRule of a.\n\n- One\n`);
+      await put('.rulesync/rules/b.md', 'Rule of b.\n');
+
+      await migrateAndCompile();
+
+      const files = { claude: '.claude/rules/a.md', cursor: '.cursor/rules/a.mdc' };
+      const other = target === 'claude' ? files.cursor : files.claude;
+      const text = await read(files[target as keyof typeof files]);
+      expect(text).toMatch(/# Part\n\nRule of a\.\n\n- One/);
+      expect(text).toContain(header.includes('globs') ? 'src/**' : '**/*');
+      expect(existsSync(other)).toBe(false);
+      expect(await read('CLAUDE.md')).toContain('Rule of b.');
+      expect(await read('CLAUDE.md')).not.toContain('Rule of a.');
+      expect(await read('.cursor/rules/project.mdc')).toContain('Rule of b.');
+      expectWarning('@guards with onlyFor', `rules/a.md (${target})`);
+      expect(warnings.join('\n')).not.toContain('now it is for every target');
+      expect(await read('.promptscript/project.prs')).toContain('syntax: "1.8.0"');
+      await expectStrict();
+    });
+
+    it('keeps text and the syntax when all targets have a rule', async () => {
+      await config(['claudecode', 'cursor']);
+      await put('.rulesync/rules/a.md', '---\ntargets: [claudecode, cursor]\n---\n\nRule of a.\n');
+
+      await migrateAndCompile();
+
+      expect(await read('CLAUDE.md')).toContain('Rule of a.');
+      expect(await read('.promptscript/project.prs')).not.toMatch(/onlyFor|1\.8\.0/);
+    });
+
+    it.each([
+      [['claudecode', 'codexcli'], 'targets: [codexcli]', 'claude'],
+      // Grok Build has the folder of Claude Code in PromptScript
+      [['claudecode', 'grokbuild'], 'targets: [grokbuild]', 'claude'],
+    ])('leaves out a rule which no target can have alone: %j', async (tools, header, name) => {
+      await config(tools);
       await put('.rulesync/rules/a.md', `---\n${header}\n---\n\nRule of a.\n`);
       await put('.rulesync/rules/b.md', 'Rule of b.\n');
 
       await migrateAndCompile();
 
       expect(await outputs()).not.toContain('Rule of a.');
-      expect(await read('CLAUDE.md')).toContain('Rule of b.');
-      expectWarning('These rules were left out', 'rules/a.md (not for ', '@use ./imported');
+      expectWarning('These rules were left out', `rules/a.md (not for ${name})`, '@use ./imported');
     });
 
-    it('does the same in a project with a config, also for a prompt', async () => {
+    it('names a target which has a rule but no place for it', async () => {
+      await config(['claudecode', 'codexcli', 'cursor']);
+      await put(
+        '.rulesync/rules/a.md',
+        '---\ntargets: [claudecode, codexcli]\n---\n\nRule of a.\n'
+      );
+
+      await migrateAndCompile();
+
+      expect(await read('.claude/rules/a.md')).toContain('Rule of a.');
+      expectWarning('Configured targets that do not write them: codex.');
+    });
+
+    it('does the same in a project with a config, but not for a prompt', async () => {
       await config(['claudecode', 'cursor']);
       await put('promptscript.yaml', 'id: own\nsyntax: "1.7.0"\ntargets:\n  - claude\n  - codex\n');
       await put('.rulesync/rules/a.md', '---\ntargets: [claudecode]\n---\n\nRule of a.\n');
@@ -1229,7 +1304,7 @@ describe('migrate a rulesync project', () => {
 
       await migrateCommand({ llm: true });
 
-      expectWarning('rules/a.md (not for codex)');
+      expectWarning('The prompt does not have the rules', 'rules/a.md', '--static');
       const prompt = await read('.promptscript/migration-prompt.md');
       expect(prompt).toContain('rules/b.md');
       expect(prompt).not.toContain('rules/a.md');
@@ -1237,8 +1312,21 @@ describe('migrate a rulesync project', () => {
       await migrateAndCompile();
 
       expect(await read('AGENTS.md')).toContain('Rule of b.');
-      expect(await read('CLAUDE.md')).not.toContain('Rule of a.');
+      expect(await read('AGENTS.md')).not.toContain('Rule of a.');
+      expect(await read('.claude/rules/a.md')).toContain('Rule of a.');
       expectWarning('rulesync has no rules for codex');
+    });
+
+    it('has no rule for some targets in the prompt of a new project', async () => {
+      await config(['claudecode', 'cursor']);
+      await put('.rulesync/rules/a.md', '---\ntargets: [claudecode]\n---\n\nRule of a.\n');
+      await put('.rulesync/rules/b.md', 'Rule of b.\n');
+
+      await migrateCommand({ llm: true, targets: ['claude', 'cursor'] });
+
+      const prompt = await read('.promptscript/migration-prompt.md');
+      expect(prompt).toContain('rules/b.md');
+      expect(prompt).not.toContain('rules/a.md');
     });
 
     const skill = (name: string, header: string): Promise<void> =>
@@ -1252,6 +1340,8 @@ describe('migrate a rulesync project', () => {
       await skill('free', 'targets: ["*"]');
       await skill('release', 'factorydroid:\n  enabled: false');
       await skill('mine', 'targets: [claudecode]');
+      await skill('nobody', 'targets: [tabnine]');
+      await put('.rulesync/skills/nobody/notes.md', 'Notes.\n');
       await skill('asked', 'codexcli:\n  policy:\n    allow_implicit_invocation: false');
       await skill('called', 'disable-model-invocation: true');
       await skill(
@@ -1262,17 +1352,43 @@ describe('migrate a rulesync project', () => {
       await migrateAndCompile();
 
       const has = (folder: string): string[] =>
-        ['asked', 'called', 'free', 'mine', 'open', 'release'].filter((name) =>
+        ['asked', 'called', 'free', 'mine', 'nobody', 'open', 'release'].filter((name) =>
           existsSync(`${folder}/skills/${name}/SKILL.md`)
         );
       expect(has('.claude')).toEqual(['asked', 'called', 'free', 'mine', 'open', 'release']);
       expect(has('.factory')).toEqual(['asked', 'called', 'free', 'open']);
       expect(has('.agents')).toEqual(['free', 'open', 'release']);
-      expect(await read('.claude/skills/called/SKILL.md')).toContain(
-        'disable-model-invocation: true'
-      );
-      expectWarning('factory does not get these skills: mine, release', 'includeSkills');
-      expectWarning('codex does not get these skills: asked, called, mine');
+      expect(existsSync('.promptscript/skills/nobody')).toBe(false);
+      const called = await read('.claude/skills/called/SKILL.md');
+      expect(called).toContain('disable-model-invocation: true');
+      expect(called).not.toContain('only-for');
+      expectWarning('Only for claude, factory: ', 'asked/SKILL.md, ', 'called/SKILL.md');
+      expectWarning('Only for claude, codex: ', 'release/SKILL.md');
+      expectWarning('These files were left out', 'nobody/SKILL.md');
+    });
+
+    it('gives a skill to Cursor only when no other tool reads it there', async () => {
+      await config(['claudecode', 'cursor', 'codexcli', 'ampcode', 'amp']);
+      await skill('cursor', 'targets: [cursor]');
+      await skill('codex', 'targets: [cursor, codexcli]');
+
+      await migrateAndCompile();
+
+      expect(existsSync('.promptscript/skills/cursor')).toBe(false);
+      expect(existsSync('.agents/skills/codex/SKILL.md')).toBe(true);
+      expect(existsSync('.claude/skills/codex')).toBe(false);
+      expectWarning('These files were left out', 'cursor/SKILL.md', 'reach a tool which must not');
+    });
+
+    it('gives a skill without a header to one target', async () => {
+      await put('rulesync.jsonc', '{"targets":{"claudecode":["*"],"factorydroid":["rules"]}}');
+      await put('.rulesync/rules/a.md', 'Rule of a.\n');
+      await put('.rulesync/skills/plain/SKILL.md', 'No header.\n');
+
+      await migrateAndCompile();
+
+      expect(await read('.claude/skills/plain/SKILL.md')).toContain('No header.');
+      expect(existsSync('.factory/skills/plain')).toBe(false);
     });
 
     it('keeps the switches of a skill, for all targets when one has it', async () => {
@@ -1296,25 +1412,47 @@ describe('migrate a rulesync project', () => {
       expect(warnings.join('\n')).not.toContain('hidden/SKILL.md has');
     });
 
-    it('leaves a skill out of a project whose config would give it to a tool', async () => {
+    it('raises the entry also when there are only files with a list', async () => {
       await config(['claudecode', 'factorydroid']);
-      const yaml = 'id: own\nsyntax: "1.7.0"\ntargets:\n  - claude\n  - factory';
-      await put('promptscript.yaml', `${yaml}\n`);
-      await put('.rulesync/rules/a.md', 'Rule of a.\n');
-      await skill('free', 'license: MIT');
+      await put(
+        'promptscript.yaml',
+        'id: own\nsyntax: "1.6.0"\ntargets:\n  - claude\n  - factory\n'
+      );
+      await put(
+        '.promptscript/project.prs',
+        '@meta { id: "own" syntax: "1.6.0" }\n@identity {\n  """\n  I\n  """\n}\n'
+      );
       await skill('release', 'factorydroid:\n  enabled: false');
+
+      await migrateAndCompile();
+
+      expect(await read('.promptscript/project.prs')).toContain('syntax: "1.8.0"');
+      expect(existsSync('.claude/skills/release/SKILL.md')).toBe(true);
+      expect(existsSync('.factory/skills/release')).toBe(false);
+    });
+
+    it.each([
+      ['an unknown version', '@meta { id: "own" syntax: "newest" }\n', 'unknown syntax "newest"'],
+      [
+        'text which reads another way in a newer one',
+        '@meta { id: "own" syntax: "1.5.0" }\n# """"\n',
+        'syntax "1.5.0", which cannot be raised',
+      ],
+    ])('writes nothing when a list would not count: %s', async (_name, entry, reason) => {
+      await config(['claudecode', 'factorydroid']);
+      await put(
+        'promptscript.yaml',
+        'id: own\nsyntax: "1.6.0"\ntargets:\n  - claude\n  - factory\n'
+      );
+      await put('.promptscript/project.prs', entry);
+      await skill('release', 'factorydroid:\n  enabled: false');
+      const errors = vi.spyOn(ConsoleOutput, 'error').mockImplementation(() => {});
 
       await migrateCommand({ static: true });
 
-      expect(existsSync('.promptscript/skills/free/SKILL.md')).toBe(true);
-      expect(existsSync('.promptscript/skills/release')).toBe(false);
-      expectWarning('Skill release was left out', 'to factory', '"includeSkills" of factory');
-
-      await put('promptscript.yaml', `${yaml}:\n      includeSkills: [free]\n`);
-      await migrateAndCompile();
-
-      expect(existsSync('.claude/skills/release/SKILL.md')).toBe(true);
-      expect(existsSync('.factory/skills/release/SKILL.md')).toBe(false);
+      expect(process.exitCode).toBe(1);
+      expect(errors.mock.calls.join('\n')).toContain(reason);
+      expect(existsSync('.promptscript/skills')).toBe(false);
     });
 
     it('gives an agent and a command to no target which must not have them', async () => {
@@ -1324,8 +1462,9 @@ describe('migrate a rulesync project', () => {
           `.rulesync/subagents/${name}.md`,
           `---\nname: ${name}\ndescription: D\n${header}\n---\nText.\n`
         );
-      await agent('mine', 'targets: [claudecode]');
+      await agent('mine', 'targets: [claudecode]\nopencode:\n  model: a/b');
       await agent('off', 'opencode:\n  disable: true');
+      await agent('nobody', 'targets: [cursor]');
       const command = (name: string, header: string): Promise<void> =>
         put(`.rulesync/commands/${name}.md`, `---\ndescription: D\n${header}\n---\nText.\n`);
       await command('mine', 'targets: [claudecode]');
@@ -1334,13 +1473,13 @@ describe('migrate a rulesync project', () => {
 
       await migrateAndCompile();
 
-      expect(existsSync('.claude/agents/mine.md')).toBe(true);
-      expect(existsSync('.opencode/agents/mine.md')).toBe(false);
-      expect(existsSync('.opencode/agents/off.md')).toBe(false);
-      expect(await readdir('.promptscript/commands')).toEqual(['free.md']);
-      expectWarning('commands/mine.md was left out', 'to opencode');
-      expectWarning('commands/asked.md was left out', 'claude, opencode');
-      expectWarning('commands/free.md was only for claudecode, opencode', 'add later');
+      expect(await readdir('.claude/agents')).toEqual(['mine.md', 'off.md']);
+      expect(existsSync('.opencode/agents')).toBe(false);
+      expect(await readdir('.promptscript/agents')).toEqual(['mine.md', 'off.md']);
+      expect(await readdir('.claude/commands')).toEqual(['free.md', 'mine.md']);
+      expect(await readdir('.opencode/commands')).toEqual(['free.md']);
+      expectWarning('These files were left out', 'commands/asked.md', 'subagents/nobody.md');
+      await expectStrict();
     });
 
     it.each([false, true])(
@@ -1374,7 +1513,7 @@ describe('migrate a rulesync project', () => {
 
       await migrateCommand({ static: true, force: true });
 
-      expectWarning('rules/b.md (not for claude)');
+      expectWarning('These rules were left out', 'rules/b.md (not for claude)');
       expectWarning('The rules of .rulesync/rules/b.md are no longer in');
       expectWarning('Hook stop-1 of an earlier migration stays in', 'rulesync project');
       expect(await read('.promptscript/migrated/project.prs')).not.toContain('Rule of b.');

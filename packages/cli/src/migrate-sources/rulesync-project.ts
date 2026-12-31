@@ -1,6 +1,6 @@
-import { basename, dirname } from 'node:path';
-import type { TargetEntry } from '@promptscript/core';
 import type { CliServices } from '../services.js';
+import { writesScopedRules } from '../utils/scoped-rules.js';
+import type { ParsedTarget } from '../utils/target-config.js';
 import type { PlannedFile } from '../utils/write-plan.js';
 import type { ForeignBlock } from './foreign-blocks.js';
 import type { ToolPermissions } from './foreign-permissions.js';
@@ -19,8 +19,8 @@ import {
   type ForeignProject,
   type Origin,
   type ForeignSource,
-  type LeftOutRules,
-  NO_RULES_LEFT_OUT,
+  type RulePlan,
+  RULES_FOR_ALL,
   usedVariables,
   withoutParts,
   type McpServer,
@@ -30,7 +30,8 @@ import { hookSwitches, readRulesyncHooks, type JsonSource } from './rulesync-hoo
 import { writesKind } from './foreign-targets.js';
 import { NO_FACTS, type ProjectFacts } from './project-facts.js';
 import { readSkillCopies } from './skill-copies.js';
-import { agentFields, commandFields, skillFile, skillLimits } from './rulesync-fields.js';
+import { agentFields, commandFields, skillFile, type FileLimits } from './rulesync-fields.js';
+import { targetList, TargetListNotes } from './target-lists.js';
 import { targetsWithoutRule } from './rulesync-switches.js';
 import { claudePermissions } from './rulesync-permissions.js';
 import {
@@ -88,30 +89,55 @@ export async function readRulesyncProject(
     targets: tools.targets,
     offTargets: tools.offTargets,
     notes,
-    rulesLeftOut: (names) =>
-      isWithRules ? rulesLeftOut(rules, tools.toolsFor(names)) : NO_RULES_LEFT_OUT,
+    planRules: (targets) => {
+      const names = [...new Set(targets.map(({ name }) => name))];
+      return isWithRules ? planRules(rules, tools.toolsFor(names), targets) : RULES_FOR_ALL;
+    },
     read: (names, facts = NO_FACTS) =>
       readParts({ files, links }, tools.targets, tools.toolsFor(names), facts, services),
   };
 }
 
-/** A rule which one of the targets must not have. There is one text for all of them. */
-function rulesLeftOut({ files, sources }: Rules, tools: RulesyncTools): LeftOutRules {
-  const left = files.flatMap((file) => {
+/** What makes a rule reach only the targets which rulesync gives it to. */
+function planRules(
+  { files, sources }: Rules,
+  tools: RulesyncTools,
+  targets: readonly ParsedTarget[]
+): RulePlan {
+  const writers = targets.filter(writesScopedRules).map(({ name }) => name);
+  const plan: RulePlan = { leftOut: [], onlyFor: {}, notes: [] };
+  const names: string[] = [];
+  for (const file of files) {
     const { fields, ...rule } = sources.get(file)!;
     const off = new Set([...tools.withoutRule(rule), ...targetsWithoutRule(fields, tools.targets)]);
-    return off.size > 0 ? [{ file, off: [...off] }] : [];
-  });
-  if (left.length === 0) return NO_RULES_LEFT_OUT;
-  const names = left.map(({ file, off }) => `${file} (not for ${off.join(', ')})`);
-  return {
-    files: left.map(({ file }) => file),
-    notes: [
-      `These rules were left out: ${names.join(', ')}. rulesync does not give them to these targets, ` +
-        'or not as a rule which is always on, and PromptScript has one text for all targets. To have ' +
-        'one in every target, run "prs import <file>" and add "@use ./imported" to your project.',
-    ],
-  };
+    const isWriter = (name: string): boolean => writers.includes(name);
+    const list = targetList({ kind: 'guards', targets: tools.targets, off, isWriter });
+    if (list === undefined) continue;
+    if (list.length === 0) {
+      plan.leftOut.push(file);
+      names.push(`${file} (not for ${[...off].join(', ')})`);
+    } else {
+      plan.onlyFor[file] = list;
+    }
+  }
+  const limited = Object.entries(plan.onlyFor).map(
+    ([file, list]) => `${file} (${list.join(', ')})`
+  );
+  if (limited.length > 0) {
+    plan.notes.push(
+      `rulesync gives these rules only to some of your targets, or not as rules which are always on ` +
+        `for the others: ${limited.join(', ')}. Each one is an entry of @guards with onlyFor, because ` +
+        'other text goes to every target. A tool can load it later than text of the project.'
+    );
+  }
+  if (names.length > 0) {
+    plan.notes.push(
+      `These rules were left out: ${names.join(', ')}. The other targets of the project have no place ` +
+        'for a rule which only some targets get. To have one in every target, run ' +
+        '"prs import <file>" and add "@use ./imported" to your project.'
+    );
+  }
+  return plan;
 }
 
 /** What a rules file with the references to the other rules has at its start */
@@ -144,34 +170,47 @@ async function readParts(
   const permissions = await readPermissions(tools, services, notes);
   const servers = tools.isOnForAny('mcp') ? await readServers(tools, facts, services, notes) : {};
   const hooks = tools.isOn('hooks') ? await readHooks(tools, services, notes) : [];
-  const limitsOfSkills: ForeignProject['skillLimits'] = {};
-  const rewriteSkill = (file: string, text: string): string => {
-    const limits = skillLimits(parseFrontmatter(text)?.fields ?? {}, tools);
-    if (limits.length > 0) limitsOfSkills[basename(dirname(file))] = limits;
-    return skillFile(file, text, tools, notes);
+  const lists = new TargetListNotes();
+  const limitsOf = (feature: RulesyncFeature, kind: string): FileLimits => {
+    const isWriter = (name: string): boolean => writesKind(kind, name);
+    const targets = tools.targets.filter(isWriter);
+    const without = tools.without(feature);
+    return {
+      targets,
+      listFor: (file, more) => {
+        const off = targets.filter((name) => without.includes(name) || more.includes(name));
+        const list = targetList({ kind, targets: tools.targets, off, isWriter });
+        if (list) lists.add(file, list);
+        return list;
+      },
+    };
   };
+  const ofSkills = limitsOf('skills', 'skills');
   const skills = tools.isOn('skills')
-    ? await readSkillCopies({ files, links }, SKILLS_DIR, services, notes, rewriteSkill)
+    ? await readSkillCopies({ files, links }, SKILLS_DIR, services, notes, (file, text) =>
+        skillFile(file, text, ofSkills, notes)
+      )
     : [];
-  const commands = await readCommands(files, tools, services, notes);
-  const agentLimits: ForeignProject['agentLimits'] = {};
+  const ofCommands = limitsOf('commands', 'commands');
+  const commands = tools.isOn('commands')
+    ? await readMarkdown(files, COMMANDS_DIR, services, notes, (_name, fields, file) =>
+        commandFields(fields, ofCommands, file, notes)
+      )
+    : [];
+  const ofAgents = limitsOf('subagents', 'agents');
   const agents = tools.isOn('subagents')
-    ? await readMarkdown(files, AGENTS_DIR, services, notes, (name, fields, file) => {
-        const agent = agentFields(name, fields, tools, file, notes);
-        if (agent.limits.length > 0) agentLimits[name] = agent.limits;
-        return agent.fields;
-      })
+    ? await readMarkdown(files, AGENTS_DIR, services, notes, (name, fields, file) =>
+        agentFields(name, fields, tools, ofAgents, file, notes)
+      )
     : [];
+  notes.push(...lists.texts('rulesync'));
   return {
     toolName: 'rulesync',
-    targets: [
-      ...ownTargets.filter((name) => !tools.targets.includes(name)),
-      ...targetEntries(tools, skills.length > 0, agents.length > 0),
-    ],
+    targets: ownTargets,
     ...(permissions ? { permissions } : {}),
     files: [...skills, ...commands, ...agents],
-    agentLimits,
-    skillLimits: limitsOfSkills,
+    agentLimits: {},
+    hasTargetLists: lists.hasLists,
     blocks: [...mcpServersBlock(servers), ...hooks],
     notes,
     nextSteps: await stepsAfter(hooks.length > 0, services),
@@ -209,7 +248,6 @@ function noteFeaturesOff(
         'run the command again.'
     );
   }
-  // A target which the config names without the rules keeps them away from all targets
   const withoutRules = tools.unnamed;
   if (tools.isOnForAny('rules') && withoutRules.length > 0) {
     notes.push(
@@ -217,23 +255,6 @@ function noteFeaturesOff(
         'every target, so remove the target when it must not have them.'
     );
   }
-}
-
-/** A target without skills or subagents gets a switch, so that others can have them. */
-function targetEntries(
-  tools: RulesyncTools,
-  hasSkills: boolean,
-  hasAgents: boolean
-): TargetEntry[] {
-  const withoutSkills = hasSkills ? tools.without('skills') : [];
-  const withoutAgents = hasAgents ? tools.without('subagents') : [];
-  return tools.targets.map((name) => {
-    const settings = {
-      ...(withoutSkills.includes(name) ? { includeSkills: false } : {}),
-      ...(withoutAgents.includes(name) ? { includeAgents: false } : {}),
-    };
-    return Object.keys(settings).length > 0 ? { [name]: settings } : name;
-  });
 }
 
 /** The hooks, without those which a switch in the files of rulesync turns off for a tool. */
@@ -264,29 +285,6 @@ async function readPermissions(
     return undefined;
   }
   return claudePermissions(json, notes);
-}
-
-async function readCommands(
-  files: string[],
-  tools: RulesyncTools,
-  services: CliServices,
-  notes: string[]
-): Promise<PlannedFile[]> {
-  if (!tools.isOn('commands')) return [];
-  const off = tools.without('commands').filter((name) => writesKind('commands', name));
-  if (off.length > 0) {
-    if (files.some((file) => file.startsWith(COMMANDS_DIR))) {
-      notes.push(
-        `The commands were not taken: rulesync.jsonc has none for ${off.join(', ')}, and ` +
-          `PromptScript writes a command for every target. To have them there too, copy them to ` +
-          '.promptscript/commands.'
-      );
-    }
-    return [];
-  }
-  return readMarkdown(files, COMMANDS_DIR, services, notes, (_name, fields, file) =>
-    commandFields(fields, tools, file, notes)
-  );
 }
 
 async function stepsAfter(hasHooks: boolean, services: CliServices): Promise<string[]> {
@@ -414,19 +412,29 @@ async function readServers(
   for (const [name, raw] of Object.entries(sources)) {
     const server = toMcpServer(name, raw, path, context);
     if (!server) continue;
-    const off = new Set([
-      ...writers.filter(
-        (target) => tools.without('mcp').includes(target) || !isListed(raw, target)
-      ),
-      ...toolsWithoutServer(name, json),
-    ]);
-    servers[name] = off.size > 0 ? { ...server, enabled: false } : server;
-    if (off.size === 0) continue;
-    notes.push(
-      `MCP server "${name}" is off (enabled: false), because rulesync does not write it for ` +
-        `${[...off].join(', ')} and PromptScript has one switch for all targets. Remove the switch to use ` +
-        'it in every target.'
+    const offTools = toolsWithoutServer(name, json);
+    const off = writers.filter(
+      (target) =>
+        tools.without('mcp').includes(target) ||
+        !isListed(raw, target) ||
+        offTools.some((tool) => targetOf(tool) === target)
     );
+    // Tools can share one file, so a section counts also when its tool is no target
+    const others = offTools.filter((tool) => !writers.includes(targetOf(tool) ?? tool));
+    const isWriter = (target: string): boolean => writers.includes(target);
+    const list = targetList({ kind: 'mcp', targets: tools.targets, off, isWriter });
+    if (others.length > 0 || list?.length === 0) {
+      servers[name] = { ...server, enabled: false };
+      notes.push(
+        `MCP server "${name}" is off (enabled: false), because rulesync does not write it for ` +
+          `${[...off, ...others].join(', ')}. Remove the switch to use it in every target.`
+      );
+      continue;
+    }
+    servers[name] = list ? { ...server, onlyFor: list } : server;
+    if (list) {
+      notes.push(`MCP server "${name}" is only for ${list.join(', ')} (onlyFor), as in rulesync.`);
+    }
   }
   for (const [tool, own] of toolServers(json)) {
     const names = Object.keys(own).filter((name) => isTable(own[name]) && !isOff(own[name]));
