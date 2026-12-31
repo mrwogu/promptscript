@@ -279,6 +279,9 @@ export function getOriginalBlockName(blockName: string): string | undefined;
 export function getSkillFrontmatterLocations(parsed: ParsedSkillMd): SkillFrontmatterLocations | undefined;
 
 // @public
+export function getVendoredRepositoryPath(manifest: VendorManifest | null, repoUrl: string): string;
+
+// @public
 export function getVendorRepositoryRelativePath(repoUrl: string): string;
 
 // @public
