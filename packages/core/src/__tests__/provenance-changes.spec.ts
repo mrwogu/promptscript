@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { blockContentToBody, createBlockBody, createValueNode } from '../canonical-ast.js';
+import {
+  blockContentToBody,
+  createBlockBody,
+  createValueNode,
+  reconcileValueNode,
+  valueNodeToValue,
+} from '../canonical-ast.js';
 import {
   changingStatement,
   collectRemovedEvents,
@@ -7,6 +13,7 @@ import {
   followImport,
   followStatement,
 } from '../provenance-changes.js';
+import { collectProvenance, collectProvenanceEvents } from '../provenance.js';
 import { normalizeProvenanceFiles } from '../provenance-files.js';
 import type {
   Block,
@@ -176,6 +183,12 @@ describe('compareProvenance', () => {
     expect(removed).toEqual([]);
   });
 
+  it('loses a field which is not written again', () => {
+    expect(
+      compare([fieldOf('f', 'x', 2), fieldOf('g', 'y', 3)], [fieldOf('g', 'y', 3)])[1]
+    ).toEqual(['s.f']);
+  });
+
   it('loses a text when the block has none any more', () => {
     expect(compare([textOf('one', 2)], [fieldOf('f', 'x', 5)])[1]).toEqual(['s.text[0]']);
   });
@@ -286,6 +299,12 @@ describe('collectRemovedEvents', () => {
     expect(place({ operation: 'declaration' })).toEqual([7]);
   });
 
+  it('leaves out a value of which no place is known', () => {
+    const noPlaces = { ...changes, places: new Map<string, SourceLocation>() };
+
+    expect(collectRemovedEvents(noPlaces, { operation: 'declaration' })).toEqual([]);
+  });
+
   it('has steps whose files are made safe like the others', () => {
     const [{ path, ...step }] = collectRemovedEvents(changes, { operation: 'declaration' }) as [
       ProvenanceEvent,
@@ -303,12 +322,122 @@ describe('collectRemovedEvents', () => {
   });
 });
 
+describe('collectProvenance with the statements of a file', () => {
+  const file = 'p.prs';
+  const field = (value: Value, line: number): BlockEntry[] => [fieldOf('f', value, line)];
+
+  /** The steps of `s.f` after an import, a block at line 3 and an `@extend` with `f!` at line 5. */
+  function lines(orderedFile?: string): string[] {
+    const imported = [block(field(['old'], 9))];
+    const own = [block(field(['own'], 3))];
+    const extended = [block(field(['new'], 5))];
+    const link = { operation: 'use' as const, source: at(4) };
+    const inherited: ProvenanceEntry[] = [
+      {
+        ...entry('s.f', 'imported.prs'),
+        history: [
+          { operation: 'use', action: 'selected', source: at(4), chain: [link] },
+          {
+            operation: 'declaration',
+            action: 'selected',
+            source: at(9, 'imported.prs'),
+            chain: [link],
+          },
+        ],
+      },
+    ];
+    const events: ProvenanceEvent[] = [];
+    const record = { inherited, events };
+    const written = { type: 'BlockOperation', block: { name: 's', body: own[0]!.canonicalBody } };
+    followStatement(
+      record,
+      0,
+      { before: imported, after: own },
+      changingStatement(written as unknown as ProgramOperation)
+    );
+    const first = events.length;
+    events.push(
+      ...collectProvenanceEvents(
+        createBlockBody(field(['new'], 5), at(5)),
+        's',
+        'extend',
+        at(5),
+        'merged',
+        'merge',
+        { replacedFields: ['f'] }
+      )
+    );
+    followStatement(
+      record,
+      first,
+      { before: own, after: extended },
+      { operation: 'extend', source: at(5) }
+    );
+    const program = {
+      type: 'Program' as const,
+      blocks: extended,
+      uses: [],
+      extends: [],
+      loc: at(1),
+    };
+    const trace = collectProvenance(program, { entry: file, inherited, events, orderedFile });
+    return trace.entries
+      .find(({ path }) => path === 's.f')!
+      .history.map(
+        ({ operation, action, source, removed }) =>
+          `${operation} ${action} ${source.line}${removed ? ` ${removed.path}` : ''}`
+      );
+  }
+
+  it('has the steps in the order of the statements, with the place of the block', () => {
+    // The item has the place of its field here, so its own step follows
+    expect(lines(file).slice(0, 6)).toEqual([
+      'declaration selected 3',
+      'declaration removed 3 s.f[0]',
+      'use selected 4',
+      'declaration selected 9',
+      'extend replaced 5',
+      'extend removed 5 s.f[0]',
+    ]);
+  });
+
+  it('has them in the order of the phases without the file', () => {
+    expect(lines().slice(0, 3)).toEqual([
+      'use selected 4',
+      'declaration selected 9',
+      'declaration selected 3',
+    ]);
+  });
+});
+
+describe('reconcileValueNode', () => {
+  it('leaves the place of an item to it when one before it is gone', () => {
+    const list = createValueNode(['a', 'b', 'c'], at(1));
+    const placed = {
+      ...list,
+      type: 'ArrayValueNode' as const,
+      elements: ['a', 'b', 'c'].map((value, index) => ({
+        type: 'ArrayElementNode' as const,
+        value: createValueNode(value, at(index + 2)),
+        loc: at(index + 2),
+      })),
+    };
+
+    const node = reconcileValueNode(placed, ['b', 'new']);
+
+    expect(valueNodeToValue(node)).toEqual(['b', 'new']);
+    expect(node.type === 'ArrayValueNode' && node.elements.map(({ loc }) => loc.line)).toEqual([
+      3, 3,
+    ]);
+  });
+});
+
 describe('changingStatement', () => {
   it('has the place of each statement but a block', () => {
     const statement = (type: ProgramOperation['type']): unknown =>
       changingStatement({ type, loc: at(4) } as ProgramOperation);
 
     expect(statement('OverrideOperation')).toEqual({ operation: 'override', source: at(4) });
-    expect(statement('BlockOperation')).toEqual({ operation: 'declaration' });
+    expect(statement('BlockOperation')).toEqual({ operation: 'declaration', block: undefined });
   });
 });
