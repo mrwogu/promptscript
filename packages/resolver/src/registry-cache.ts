@@ -93,6 +93,19 @@ export async function isRegistryCheckout(folder: string): Promise<boolean> {
   }
 }
 
+/** The commit which the cache wrote down for a checkout. It does not look at the files. */
+export async function readRecordedCommit(folder: string): Promise<string | undefined> {
+  const metaPath = join(folder, CACHE_METADATA_FILE);
+  try {
+    if (!(await lstat(metaPath)).isFile()) return undefined;
+    const meta: unknown = JSON.parse(await readFile(metaPath, 'utf-8'));
+    if (typeof meta !== 'object' || meta === null || !('commit' in meta)) return undefined;
+    return typeof meta.commit === 'string' ? meta.commit : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Record the commit of a checkout in its folder. */
 export async function writeRegistryMeta(folder: string, commit: string): Promise<void> {
   const metaPath = join(folder, CACHE_METADATA_FILE);

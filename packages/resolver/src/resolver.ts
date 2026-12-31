@@ -128,6 +128,7 @@ import {
   CACHE_METADATA_FILE,
   RegistryCache,
   isRegistryCheckout,
+  readRecordedCommit,
   writeRegistryMeta,
 } from './registry-cache.js';
 import {
@@ -141,9 +142,11 @@ import { folderIdentity, replaceFolder } from './checkout-swap.js';
 import { aliasUrls, isListedRepository, unknownRepositoryError } from './known-repositories.js';
 import { hashContent, isInsideCachePath, isRealPathInside } from './reference-hasher.js';
 import { discoverNativeContent } from './auto-discovery.js';
+import { isWithoutGit } from './without-git.js';
 import {
   hasGitSegment,
   isRepositoryTarget,
+  leavesProject,
   LinkRefusedError,
   registryBoundOf,
 } from './repository-files.js';
@@ -151,8 +154,10 @@ import { findFallbackUrl, findRegistryEntry } from './alias-resolver.js';
 import {
   hasFilesOfFolder,
   loadVendorManifest,
+  readCheckedOutCommit,
   resolveVendoredRepository,
   verifyGitRepositoryCheckout,
+  type VendorManifest,
 } from './vendor-manifest.js';
 import { SkillOwners } from './skill-owners.js';
 import { reservedKeyErrors, withoutReservedKeys } from './reserved-keys.js';
@@ -505,6 +510,11 @@ export interface ResolvedAST {
   sources: string[];
   /** Where each source file comes from. Policies read this record only */
   origins?: OriginRecord;
+  /**
+   * The repositories whose files were read, but not compared with their commit. Every result of
+   * `createEditorResolver` has this list, and no other one.
+   */
+  unverified?: readonly string[];
   /** Public source and composition provenance for final values */
   provenance: ProvenanceTrace;
   /** Files and directories read while resolving the AST */
@@ -517,10 +527,12 @@ type PreflightRegistryImport =
   | {
       readonly type: 'result';
       readonly result: ResolvedAST;
+      readonly unverified: readonly string[];
     }
   | {
       readonly type: 'error';
       readonly error: unknown;
+      readonly unverified: readonly string[];
     };
 
 /** Cache key prefix for a file resolved as the entry, not as an import. */
@@ -546,6 +558,8 @@ interface ResolutionContext {
   readonly registryFileImports: Map<string, SourceLocation>;
   /** The repositories which the project files of this resolution import. */
   projectRepositories?: Promise<string[]>;
+  /** The repositories which were read without Git, in the order of the reads. */
+  readonly unverified: string[];
 }
 
 /** The repository checkout that a registry file was read from. */
@@ -630,6 +644,7 @@ function createResolutionContext(): ResolutionContext {
     preflightRegistryImports: new Map(),
     operationModeCache: new Map(),
     parsedFiles: new Map(),
+    unverified: [],
   };
 }
 
@@ -799,9 +814,13 @@ export class Resolver {
   private readonly abandonedLocks = new Set<string>();
   private readonly cacheDir: string;
   private readonly origins: OriginRecord;
+  private readonly withoutGit: boolean;
+  /** The repositories which `verifyReferenceHashes` read without Git. */
+  private readonly unverifiedReferences = new Set<string>();
 
   constructor(options: ResolverOptions) {
-    this.options = options;
+    this.withoutGit = isWithoutGit(options);
+    this.options = this.withoutGit ? { ...options, readOnly: true } : options;
     this.loader = new FileLoader(options);
     this.cache = new Map();
     this.cacheEnabled = options.cache !== false;
@@ -834,6 +853,7 @@ export class Resolver {
    * PROMPTSCRIPT_GIT_TIMEOUT / the 60s default inside GitRegistry.
    */
   private getGitRegistry(repoUrl: string): GitRegistry {
+    this.assertMayStartGit(`for ${redactRepoUrl(repoUrl)}`);
     const cached = this.gitRegistries.get(repoUrl);
     if (cached) {
       return cached;
@@ -892,7 +912,10 @@ export class Resolver {
         this.logger.verbose(`Checking out locked commit: ${commit}`);
         await gitRegistry.checkoutCommit(folder, commit);
       }
-      await writeRegistryMeta(folder, commit ?? lockEntry?.commit ?? 'unknown');
+      await writeRegistryMeta(
+        folder,
+        commit ?? lockEntry?.commit ?? (await readCheckedOutCommit(folder)) ?? 'unknown'
+      );
       if (existsSync(cachePath)) {
         // An import of a file at the root has no folder
         const used = [...(this.completeFolders.get(cachePath)?.folders ?? [])].filter((path) =>
@@ -918,12 +941,16 @@ export class Resolver {
    * and missing out-of-cone files are allowed.
    */
   private async verifyCacheCommit(cachePath: string, commit: string): Promise<void> {
+    this.assertMayStartGit('to verify a commit');
     await verifyGitRepositoryCheckout(cachePath, '.git', commit, new Set([CACHE_METADATA_FILE]), {
       allowPartial: true,
     });
   }
 
   private async isCacheAtCommit(cachePath: string, commit: string): Promise<boolean> {
+    if (this.withoutGit) {
+      return (await readRecordedCommit(cachePath))?.toLowerCase() === commit.toLowerCase();
+    }
     try {
       await this.verifyCacheCommit(cachePath, commit);
       return true;
@@ -934,6 +961,8 @@ export class Resolver {
 
   /** Whether the cached copy has the files an import reads. A folder without Git data does not. */
   private async hasImportedFiles(cachePath: string, folder: string): Promise<boolean> {
+    // Outside of the try, which hides an error
+    this.assertMayStartGit('to list files');
     const identity = await folderIdentity(cachePath);
     const known = this.completeFolders.get(cachePath);
     // Another command can have replaced the copy with one which has other folders
@@ -953,6 +982,13 @@ export class Resolver {
 
   /** Like `hasImportedFiles`, but wait for another command which is writing them. */
   private async canReadFiles(repoUrl: string, cachePath: string, folder: string): Promise<boolean> {
+    if (this.withoutGit) {
+      if (isBeingChanged(cachePath, folder)) {
+        throw new Error(`Another command changes the cached copy of ${redactRepoUrl(repoUrl)}.`);
+      }
+      // Only Git knows all files of the folder, so this finds no copy which has a part of them
+      return isRootFile(cachePath, folder) || existsSync(join(cachePath, folder));
+    }
     if (await this.hasImportedFiles(cachePath, folder)) return true;
     if (!isBeingChanged(cachePath, folder)) return false;
     await waitForCheckout(cachePath, this.lockTimeout(repoUrl));
@@ -1143,14 +1179,35 @@ export class Resolver {
     entryPath: string,
     compositionContext?: CompositionResolutionContext
   ): Promise<ResolvedAST> {
-    const result = await this.resolveWithContext(
-      entryPath,
-      createResolutionContext(),
-      compositionContext
-    );
+    const context = createResolutionContext();
+    const result = await this.resolveWithContext(entryPath, context, compositionContext);
     // The result object is the cached one, so a cache hit returns the same object
     result.origins = this.origins;
+    if (this.withoutGit) {
+      result.unverified = [...new Set([...context.unverified, ...this.unverifiedReferences])];
+    }
     return result;
+  }
+
+  /** Tell the results that nobody compares the files of a repository with their commit. */
+  private noteUnverified(context: ResolutionContext, repoUrl: string | undefined): void {
+    if (this.withoutGit && repoUrl) context.unverified.push(redactRepoUrl(repoUrl));
+  }
+
+  /** Skills of the default registry are read without an import. */
+  private noteDefaultRegistry(
+    context: ResolutionContext,
+    { dependencies = [] }: ResolvedAST
+  ): void {
+    if (!this.withoutGit) return;
+    const read = dependencies.filter((path) => isAbsolute(path) && existsSync(path));
+    for (const path of read)
+      this.noteUnverified(context, this.defaultRegistryOrigin(path)?.repoUrl);
+  }
+
+  /** Every way to Git in this class goes through here. */
+  private assertMayStartGit(purpose: string): void {
+    if (this.withoutGit) throw new Error(`This resolver may not start Git ${purpose}.`);
   }
 
   /** The checkout of the default Git registry which holds a file. */
@@ -1220,9 +1277,13 @@ export class Resolver {
     // Check cache
     if (!compositionContext && this.cacheEnabled && this.cache.has(cacheKey)) {
       this.logger.debug(`Cache hit: ${absPath}`);
-      return this.cache.get(cacheKey)!;
+      const cached = this.cache.get(cacheKey)!;
+      context.unverified.push(...(cached.unverified ?? []));
+      return cached;
     }
 
+    const firstUnverified = context.unverified.length;
+    this.noteUnverified(context, this.defaultRegistryOrigin(absPath)?.repoUrl);
     context.resolving.add(absPath);
     this.logger.verbose(`Parsing ${absPath}`);
 
@@ -1234,6 +1295,8 @@ export class Resolver {
         isEntry,
         viaInherit
       );
+      this.noteDefaultRegistry(context, result);
+      if (this.withoutGit) result.unverified = context.unverified.slice(firstUnverified);
 
       if (!compositionContext && this.cacheEnabled) {
         this.logger.debug(`Cache store: ${absPath}`);
@@ -1761,6 +1824,7 @@ export class Resolver {
       visited.add(dependencyPath);
 
       let dependencyAst: Program | null;
+      const firstUnverified = context.unverified.length;
       try {
         if (dependencyPath.startsWith(REGISTRY_MARKER_PREFIX)) {
           const preflightErrors: ResolveError[] = [];
@@ -1774,6 +1838,7 @@ export class Resolver {
               preflightErrors.length > 0 && dependency.errors.length === 0
                 ? { ...dependency, errors: preflightErrors }
                 : dependency,
+            unverified: context.unverified.slice(firstUnverified),
           });
         } else {
           // Mode inspection runs before resolution, so watch dependencies are
@@ -1782,7 +1847,11 @@ export class Resolver {
         }
       } catch (error) {
         if (dependencyPath.startsWith(REGISTRY_MARKER_PREFIX)) {
-          context.preflightRegistryImports.set(dependencyPath, { type: 'error', error });
+          context.preflightRegistryImports.set(dependencyPath, {
+            type: 'error',
+            error,
+            unverified: context.unverified.slice(firstUnverified),
+          });
         }
         continue;
       }
@@ -2862,6 +2931,7 @@ export class Resolver {
     const preflightResult = context.preflightRegistryImports.get(marker);
     if (preflightResult) {
       context.preflightRegistryImports.delete(marker);
+      context.unverified.push(...preflightResult.unverified);
       if (preflightResult.type === 'error') {
         throw preflightResult.error;
       }
@@ -2886,8 +2956,11 @@ export class Resolver {
     // Check internal AST cache
     if (this.cacheEnabled && isReusable() && this.cache.has(marker)) {
       this.logger.debug(`Cache hit (AST): ${redactRef(marker)}`);
-      return this.cache.get(marker)!;
+      const cached = this.cache.get(marker)!;
+      context.unverified.push(...(cached.unverified ?? []));
+      return cached;
     }
+    const firstUnverified = context.unverified.length;
 
     const written = context.registryFileImports.get(marker);
     if (written) await this.assertKnownRepository(repoUrl, subPath, written, context);
@@ -2951,9 +3024,7 @@ export class Resolver {
 
       let cachePath: string;
       let vendoredPath: string | null = null;
-      const vendorManifest = this.options.vendorDir
-        ? await loadVendorManifest(this.options.vendorDir)
-        : null;
+      const vendorManifest = await this.readVendorManifest();
       if (this.options.vendorDir && existsSync(this.options.vendorDir) && !vendorManifest) {
         throw new Error(`Vendor manifest is missing: ${this.options.vendorDir}`);
       }
@@ -2968,7 +3039,8 @@ export class Resolver {
           this.options.vendorDir,
           repoUrl,
           lockEntry.version,
-          lockedCommit
+          lockedCommit,
+          { withoutGit: this.withoutGit }
         );
       }
 
@@ -3008,6 +3080,7 @@ export class Resolver {
         await this.cloneRegistryIntoCache(repoUrl, effectiveVersion, cloneSource);
       }
       dependencies.add(cachePath);
+      this.noteUnverified(context, repoUrl);
       if (!vendoredPath && !this.options.readOnly) this.checkouts.set(cachePath, repoUrl);
       this.origins.addRepository(
         cachePath,
@@ -3244,6 +3317,7 @@ export class Resolver {
         collectDependencyPaths(resolvedAST, dependencies);
         result.dependencies = [...dependencies];
       }
+      if (this.withoutGit) result.unverified = context.unverified.slice(firstUnverified);
 
       // A caller reports the errors of a cached result, since a cache hit does not parse again.
       if (this.cacheEnabled && isReusable()) {
@@ -3577,6 +3651,16 @@ export class Resolver {
     }
   }
 
+  /** The manifest of the vendor folder. An editor reads none which leads out of the project. */
+  private async readVendorManifest(): Promise<VendorManifest | null> {
+    const { vendorDir } = this.options;
+    if (!vendorDir) return null;
+    if (this.withoutGit && leavesProject(vendorDir, this.loader.getProjectRoot())) {
+      throw new Error('The vendor folder leads out of the project, so it is not read.');
+    }
+    return loadVendorManifest(vendorDir);
+  }
+
   /**
    * Verify integrity hashes for registry reference files.
    * Reads each referenced file from the registry cache and compares its
@@ -3590,9 +3674,7 @@ export class Resolver {
     const errors: ResolveError[] = [];
     let hasVendorManifest: boolean;
     try {
-      hasVendorManifest = Boolean(
-        this.options.vendorDir && (await loadVendorManifest(this.options.vendorDir))
-      );
+      hasVendorManifest = Boolean(await this.readVendorManifest());
     } catch (error) {
       errors.push(
         new ResolveError(
@@ -3622,7 +3704,8 @@ export class Resolver {
             this.options.vendorDir,
             repoUrl,
             dependency.version,
-            dependency.commit
+            dependency.commit,
+            { withoutGit: this.withoutGit }
           );
           if (!vendoredPath) {
             throw new Error(`Vendored reference repository is missing: ${redactRepoUrl(repoUrl)}`);
@@ -3654,6 +3737,7 @@ export class Resolver {
           throw new Error(`Reference path escapes its repository: ${relativePath}`);
         }
 
+        if (this.withoutGit) this.unverifiedReferences.add(redactRepoUrl(repoUrl));
         const content = await readFile(fullPath);
         const actualHash = hashContent(content);
         if (actualHash !== entry.hash) {

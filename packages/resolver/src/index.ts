@@ -10,6 +10,8 @@
 // Main resolver
 export { Resolver, createResolver } from './resolver.js';
 export type { ResolverOptions, ResolvedAST } from './resolver.js';
+export { createEditorResolver } from './editor-resolver.js';
+export { assertVerifiedResolution } from './without-git.js';
 
 // File loader
 export {

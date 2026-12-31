@@ -4,18 +4,24 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { discoverNativeContent } from '../auto-discovery.js';
+import { createEditorResolver } from '../editor-resolver.js';
 import { RegistryCache } from '../registry-cache.js';
 import { isRealPathInside } from '../reference-hasher.js';
-import { Resolver, type ResolverOptions } from '../resolver.js';
+import { createResolver, type ResolverOptions } from '../resolver.js';
 import { isTempInRepository } from './temp-repository.js';
 
 const ACME = 'https://github.com/acme/standards';
+import { expectNoGit } from './no-git.js';
+
 const META = '@meta { id: "t" syntax: "1.6.0" }';
 const KEPT = 'KEPT-OUT';
 const skill = (name: string, extra = ''): string =>
   `---\nname: ${name}\ndescription: d\n${extra}---\nBODY-${name}\n`;
 
-describe('a registry checkout: reads only files of the registry', () => {
+describe.each([
+  ['with Git', false],
+  ['without Git', true],
+] as const)('a registry checkout: reads only files of the registry, %s', (_git, withoutGit) => {
   let root: string;
   let checkout: string;
   let project: string;
@@ -53,12 +59,18 @@ describe('a registry checkout: reads only files of the registry', () => {
     symlinkSync(target, join(checkout, name));
   }
 
-  async function resolve(
+  function resolve(...args: Parameters<typeof resolveProject>): ReturnType<typeof resolveProject> {
+    const run = (): ReturnType<typeof resolveProject> => resolveProject(...args);
+    return withoutGit ? expectNoGit(root, run) : run();
+  }
+
+  async function resolveProject(
     source: string,
     options: Partial<ResolverOptions> = {}
   ): Promise<{ errors: string; output: string }> {
     write(project, { 'project.prs': `${META}\n${source}\n` });
-    const resolver = new Resolver({
+    const create = withoutGit ? createEditorResolver : createResolver;
+    const resolver = create({
       registryPath: join(project, 'registry'),
       localPath: project,
       registries: { '@acme': ACME },
@@ -259,7 +271,8 @@ describe('a registry checkout: reads only files of the registry', () => {
     'should check the file %s before the scan reads it',
     async (name) => {
       write(checkout, { [`found/${name}`]: skill('x') + KEPT });
-      const resolver = new Resolver({ registryPath: join(root, 'none'), localPath: project });
+      const create = withoutGit ? createEditorResolver : createResolver;
+      const resolver = create({ registryPath: join(root, 'none'), localPath: project });
       const scan = (
         resolver as unknown as {
           scanDirectoryForSkills(

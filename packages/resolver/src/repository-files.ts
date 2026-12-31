@@ -195,6 +195,12 @@ export function assertWriteStaysInProject(path: string, projectRoot: string): vo
   );
 }
 
+/** Whether a path leads out of the Git repository of the project, or out of the project. */
+export function leavesProject(path: string, projectRoot: string): boolean {
+  const boundary = projectBoundary(realOf(projectRoot));
+  return !isRepositoryTarget(targetOf(resolve(path)), boundary);
+}
+
 /**
  * The path with its links followed and in the letters of the disk, or as given when there is
  * nothing to follow.

@@ -1,18 +1,23 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve as absolute } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createEditorResolver } from '../editor-resolver.js';
 import { getCacheKey } from '../git-url-utils.js';
 import { RegistryCache } from '../registry-cache.js';
-import { Resolver, type ResolverOptions } from '../resolver.js';
+import { createResolver, type ResolverOptions } from '../resolver.js';
 import { getVendorRepositoryRelativePath } from '../vendor-manifest.js';
+import { expectNoGit } from './no-git.js';
 
 const META = '@meta { id: "t" syntax: "1.6.0" }';
 const KEPT = 'KEPT-OUT';
 const skill = (name: string): string => `---\nname: ${name}\ndescription: d\n---\nBODY-${name}\n`;
 
-describe('the bounds of a registry folder', () => {
+describe.each([
+  ['with Git', false],
+  ['without Git', true],
+] as const)('the bounds of a registry folder, %s', (_git, withoutGit) => {
   let root: string;
   let project: string;
   let registry: string;
@@ -46,13 +51,19 @@ describe('the bounds of a registry folder', () => {
     execFileSync('git', ['-C', checkout, ...author, 'commit', '-qm', 't']);
   }
 
-  async function resolve(
+  function resolve(...args: Parameters<typeof resolveProject>): ReturnType<typeof resolveProject> {
+    const run = (): ReturnType<typeof resolveProject> => resolveProject(...args);
+    return withoutGit ? expectNoGit(root, run) : run();
+  }
+
+  async function resolveProject(
     source: string,
     options: Partial<ResolverOptions> = {}
   ): Promise<{ errors: string; output: string; warnings: string }> {
     write(project, { 'project.prs': `${META}\n${source}\n` });
     const warnings: string[] = [];
-    const resolver = new Resolver({
+    const create = withoutGit ? createEditorResolver : createResolver;
+    const resolver = create({
       registryPath: registry,
       localPath: project,
       projectRoot: project,
@@ -462,7 +473,8 @@ describe('the bounds of a registry folder', () => {
         registries: { '@acme': acme },
       });
 
-      if (isImported) {
+      // Only Git knows that the file belongs to the folder
+      if (isImported && !withoutGit) {
         expect(errors).toContain('does not have all files of skills/foo/SKILL.md');
       } else {
         expect(errors).toBe('');
@@ -487,6 +499,12 @@ describe('the bounds of a registry folder', () => {
       readOnly: false,
     });
 
+    if (withoutGit) {
+      // The file of the link is not on the disk, and nothing may fetch it
+      expect(errors).toContain('Cannot resolve registry import');
+      expect(existsSync(join(checkout, 'shared'))).toBe(false);
+      return;
+    }
     expect(errors).toBe('');
     expect(output).toContain('BODY-shared');
   }, 30000);

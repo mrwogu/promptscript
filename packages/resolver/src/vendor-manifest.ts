@@ -380,6 +380,15 @@ async function rejectMetadataSymlinks(currentDirectory: string): Promise<void> {
   }
 }
 
+/** The Git data must be a folder of its own, without links. */
+async function rejectLinkedMetadata(gitDir: string): Promise<void> {
+  const gitMetadata = await lstat(gitDir);
+  if (!gitMetadata.isDirectory() || gitMetadata.isSymbolicLink()) {
+    throw new Error(`Invalid vendor Git metadata directory: ${gitDir}`);
+  }
+  await rejectMetadataSymlinks(gitDir);
+}
+
 async function rejectMetadataPath(
   gitDir: string,
   relativePath: string,
@@ -747,11 +756,7 @@ export async function verifyGitRepositoryCheckout(
   const allowPartial = options.allowPartial === true;
   const isVendored = options.isVendored === true;
   const gitDir = join(directory, gitDirectoryName);
-  const gitMetadata = await lstat(gitDir);
-  if (!gitMetadata.isDirectory() || gitMetadata.isSymbolicLink()) {
-    throw new Error(`Invalid vendor Git metadata directory: ${gitDir}`);
-  }
-  await rejectMetadataSymlinks(gitDir);
+  await rejectLinkedMetadata(gitDir);
   await rejectExternalGitSources(directory, gitDir, allowPartial);
   await rejectMetadataPath(gitDir, 'commondir', 'Git common directories are not allowed');
   await rejectMetadataPath(
@@ -792,6 +797,18 @@ export async function verifyGitRepositoryCheckout(
   }
   await verifyFileContents(checkout, trackedFiles, files, isVendored);
   if (isVendored) lostExecutables.set(await realpath(directory), new Set(files.lostExecutables));
+}
+
+/** The commit which a clone in the cache has checked out, when Git can tell it. */
+export async function readCheckedOutCommit(directory: string): Promise<string | undefined> {
+  const { args, env } = openCheckout(directory, join(directory, '.git'), '');
+  try {
+    const head = await execFileAsync(getGitCommand(), [...args, 'rev-parse', 'HEAD'], { env });
+    const commit = head.stdout.trim();
+    return /^[0-9a-f]{40}$/.test(commit) ? commit : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function verifyVendoredGitRepository(
@@ -847,11 +864,18 @@ export async function loadVendorManifest(vendorDir: string): Promise<VendorManif
   }
 }
 
+/**
+ * The folder of a vendored repository, after all checks.
+ *
+ * @param options.withoutGit - Do not compare the files with the commit, which needs Git. All
+ *   other checks stay, also the one of the hash in the manifest.
+ */
 export async function resolveVendoredRepository(
   vendorDir: string,
   repoUrl: string,
   expectedVersion: string,
-  expectedCommit: string | null
+  expectedCommit: string | null,
+  { withoutGit = false }: { withoutGit?: boolean } = {}
 ): Promise<string | null> {
   const manifest = await loadVendorManifest(vendorDir);
   if (!manifest) {
@@ -901,7 +925,8 @@ export async function resolveVendoredRepository(
     }
     throw error;
   }
-  await verifyVendoredGitRepository(fullPath, entry.commit);
+  if (withoutGit) await rejectLinkedMetadata(join(fullPath, VENDOR_GIT_DIR));
+  else await verifyVendoredGitRepository(fullPath, entry.commit);
   if ((await hashVendorRepository(fullPath)) !== entry.integrity) {
     throw new Error(
       `Vendored dependency contents do not match the manifest: ${redactRepoUrl(repoUrl)}`

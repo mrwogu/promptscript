@@ -1,0 +1,457 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEditorResolver } from '../editor-resolver.js';
+import { RegistryCache } from '../registry-cache.js';
+import { createResolver } from '../resolver.js';
+import type { ResolvedAST, Resolver, ResolverOptions } from '../resolver.js';
+import {
+  getVendorRepositoryRelativePath,
+  hashVendorRepository,
+  readCheckedOutCommit,
+  VENDOR_GIT_DIR,
+  VENDOR_MANIFEST_FILE,
+} from '../vendor-manifest.js';
+import { assertVerifiedResolution, isWithoutGit, withoutGit } from '../without-git.js';
+
+const META = '@meta { id: "t" syntax: "1.6.0" }';
+const ACME = 'https://github.com/acme/standards';
+const SECRET = 'KEPT-OUT';
+const AUTHOR = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
+
+// A shell script stands in for Git, which Windows does not start
+describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
+  let root: string;
+  let project: string;
+  let cacheDir: string;
+  let vendorDir: string;
+  let checkout: string;
+  let commit: string;
+  let gitLog: string;
+
+  beforeEach(async () => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'prs-without-git-')));
+    project = join(root, 'project');
+    cacheDir = join(root, 'cache');
+    vendorDir = join(project, 'vendor');
+    gitLog = join(root, 'git.log');
+    const cache = new RegistryCache(cacheDir);
+    checkout = cache.getCachePath(ACME, 'v1.0.0');
+    write(checkout, {
+      'a.prs': `${META}\n@context { a: "FROM-REGISTRY" }`,
+      'skills/one/SKILL.md': '---\nname: one\ndescription: d\n---\nSKILL-TEXT\n',
+    });
+    commit = commitAll(checkout);
+    await cache.set(ACME, 'v1.0.0', commit);
+    write(root, {
+      'project/project.prs': `${META}\n@use @acme/a@v1.0.0\n`,
+      'home/x': '',
+      'bin/git': `#!/bin/sh\necho "$@" >> '${gitLog}'\nexit 1\n`,
+    });
+    chmodSync(join(root, 'bin/git'), 0o755);
+    vi.stubEnv('HOME', join(root, 'home'));
+    vi.stubEnv('PATH', `${join(root, 'bin')}${delimiter}${process.env['PATH'] ?? ''}`);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  function write(directory: string, files: Record<string, string>): void {
+    for (const [name, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(directory, name)), { recursive: true });
+      writeFileSync(join(directory, name), content);
+    }
+  }
+
+  function commitAll(folder: string): string {
+    const git = (...args: string[]): string =>
+      execFileSync('git', ['-C', folder, ...args], { encoding: 'utf-8' }).trim();
+    git('init', '-q');
+    git('add', '-A');
+    git(...AUTHOR, 'commit', '-qm', 't');
+    return git('rev-parse', 'HEAD');
+  }
+
+  /** Move the cached copy into the vendor folder. */
+  async function vendorCopy(integrity?: string): Promise<string> {
+    const path = getVendorRepositoryRelativePath(ACME);
+    const folder = join(vendorDir, path);
+    mkdirSync(dirname(folder), { recursive: true });
+    renameSync(checkout, folder);
+    rmSync(join(folder, '.prs-registry-meta.json'));
+    renameSync(join(folder, '.git'), join(folder, VENDOR_GIT_DIR));
+    const entry = {
+      version: 'v1.0.0',
+      commit,
+      path,
+      integrity: integrity ?? (await hashVendorRepository(folder)),
+    };
+    write(vendorDir, {
+      [VENDOR_MANIFEST_FILE]: JSON.stringify({ version: 1, dependencies: { [ACME]: entry } }),
+    });
+    return folder;
+  }
+
+  const lockfile = (locked = commit): ResolverOptions['lockfile'] => ({
+    version: 1,
+    dependencies: { [ACME]: { version: 'v1.0.0', commit: locked, integrity: 'sha256-x' } },
+  });
+
+  function editorResolver(options: Partial<ResolverOptions> = {}): Resolver {
+    return createEditorResolver(projectOptions(options));
+  }
+
+  function projectOptions(options: Partial<ResolverOptions> = {}): ResolverOptions {
+    return {
+      registryPath: join(root, 'registry'),
+      localPath: project,
+      projectRoot: project,
+      registries: { '@acme': ACME },
+      cacheDir,
+      lockfile: lockfile(),
+      ...options,
+    };
+  }
+
+  async function resolve(
+    options: Partial<ResolverOptions> = {},
+    resolver = editorResolver(options)
+  ): Promise<{ errors: string; output: string; result: ResolvedAST }> {
+    const result = await resolver.resolve(join(project, 'project.prs'));
+    return {
+      errors: result.errors.map((error) => error.message).join('\n'),
+      output: JSON.stringify(result.canonicalAst),
+      result,
+    };
+  }
+
+  /** All files below the root and what they hold, to see any change. */
+  function snapshot(): string {
+    const hash = createHash('sha256');
+    const names = readdirSync(root, { recursive: true, withFileTypes: true })
+      .map((entry) => `${entry.isFile() ? 'file' : 'other'} ${join(entry.parentPath, entry.name)}`)
+      .sort((left, right) => (left < right ? -1 : 1));
+    for (const name of names) {
+      hash.update(name);
+      if (name.startsWith('file ')) hash.update(readFileSync(name.slice('file '.length)));
+    }
+    return hash.digest('hex');
+  }
+
+  describe.each([
+    ['cached', false],
+    ['vendored', true],
+  ])('with a %s copy', (_name, isVendored) => {
+    const options = async (): Promise<Partial<ResolverOptions>> => {
+      if (!isVendored) return {};
+      await vendorCopy();
+      return { vendorDir };
+    };
+
+    it('should read it, start no Git and change no file', async () => {
+      const used = await options();
+      const before = snapshot();
+
+      const { errors, output, result } = await resolve(used);
+
+      expect(errors).toBe('');
+      expect(output).toContain('FROM-REGISTRY');
+      expect(result.unverified).toEqual([ACME]);
+      expect(existsSync(gitLog)).toBe(false);
+      expect(snapshot()).toBe(before);
+    });
+
+    it('should start Git when only the name of the option is given', async () => {
+      const named = { withoutGit: true, 'promptscript.withoutGit': true, WITHOUT_GIT: true };
+      vi.stubEnv('WITHOUT_GIT', 'true');
+      vi.stubEnv('PROMPTSCRIPT_WITHOUT_GIT', 'true');
+
+      const used = projectOptions({ ...(await options()), ...named, readOnly: true });
+      const { result } = await resolve({}, createResolver(used));
+
+      expect(existsSync(gitLog)).toBe(true);
+      expect(result.errors).not.toEqual([]);
+      expect(result.unverified).toBeUndefined();
+    });
+
+    it('should refuse another commit than the locked one', async () => {
+      const used = await options();
+
+      const { errors, output } = await resolve({ ...used, lockfile: lockfile('b'.repeat(40)) });
+
+      expect(errors).toMatch(/does not match locked commit|out of sync with the lockfile/);
+      expect(output).not.toContain('FROM-REGISTRY');
+      expect(existsSync(gitLog)).toBe(false);
+    });
+
+    it('should refuse a link out of the copy', async () => {
+      write(root, { 'elsewhere.prs': `${META}\n@context { a: "${SECRET}" }` });
+      rmSync(join(checkout, 'a.prs'));
+      symlinkSync(join(root, 'elsewhere.prs'), join(checkout, 'a.prs'));
+      const used = isVendored ? { vendorDir } : {};
+      if (isVendored) await vendorCopy('sha256-x').catch(() => undefined);
+
+      const { errors, output } = await resolve(used);
+
+      expect(errors).toMatch(/resolves outside the repository|[Ss]ymbolic links/);
+      expect(output).not.toContain(SECRET);
+    });
+  });
+
+  it('should refuse a vendored copy whose files do not have the hash of the manifest', async () => {
+    const folder = await vendorCopy();
+    write(folder, { 'a.prs': `${META}\n@context { a: "CHANGED" }` });
+
+    const { errors, output } = await resolve({ vendorDir });
+
+    expect(errors).toContain('do not match the manifest');
+    expect(output).not.toContain('CHANGED');
+  });
+
+  it('should refuse a vendored copy with links in its Git data', async () => {
+    const folder = await vendorCopy();
+    symlinkSync(join(root, 'home/x'), join(folder, VENDOR_GIT_DIR, 'linked'));
+
+    const { errors } = await resolve({ vendorDir });
+
+    expect(errors).toContain('Symbolic links are not allowed in vendor Git metadata');
+  });
+
+  it('should refuse a vendored copy whose Git data is a file', async () => {
+    const folder = await vendorCopy();
+    rmSync(join(folder, VENDOR_GIT_DIR), { recursive: true });
+    write(folder, { [VENDOR_GIT_DIR]: 'gitdir: ../elsewhere' });
+
+    const { errors } = await resolve({ vendorDir });
+
+    expect(errors).toContain('Invalid vendor Git metadata directory');
+  });
+
+  it.each([
+    ['is a link', (file: string): void => symlinkSync(join(root, 'recorded.json'), file)],
+    ['is no JSON', (file: string): void => writeFileSync(file, '{')],
+    ['holds no commit', (file: string): void => writeFileSync(file, '{ "commit": 1 }')],
+    ['holds only a text', (file: string): void => writeFileSync(file, '"x"')],
+  ])('should refuse a cached copy whose record %s', async (_name, change) => {
+    const file = join(checkout, '.prs-registry-meta.json');
+    renameSync(file, join(root, 'recorded.json'));
+    change(file);
+
+    const { errors } = await resolve();
+
+    expect(errors).toContain('does not match locked commit');
+  });
+
+  it('should not clone a missing copy', async () => {
+    rmSync(checkout, { recursive: true });
+
+    const { errors, result } = await resolve();
+
+    expect(errors).toContain('not available in the existing cache');
+    expect(result.unverified).toEqual([]);
+    expect(existsSync(gitLog)).toBe(false);
+  });
+
+  it('should refuse each way to Git', async () => {
+    const resolver = editorResolver() as unknown as {
+      getGitRegistry(url: string): unknown;
+      hasImportedFiles(cachePath: string, folder: string): Promise<boolean>;
+      verifyCacheCommit(cachePath: string, commit: string): Promise<void>;
+    };
+
+    expect(() => resolver.getGitRegistry(ACME)).toThrow('may not start Git');
+    await expect(resolver.hasImportedFiles(checkout, 'skills')).rejects.toThrow('may not start');
+    await expect(resolver.verifyCacheCommit(checkout, commit)).rejects.toThrow('may not start');
+    expect(existsSync(gitLog)).toBe(false);
+  });
+
+  it('should not wait for a command which changes the copy', async () => {
+    write(project, { 'project.prs': `${META}\n@use @acme/skills/one/SKILL.md@v1.0.0\n` });
+    write(checkout, { '.git/prs-changing': '\n' });
+
+    const { errors } = await resolve();
+
+    expect(errors).toContain('Another command changes the cached copy');
+  });
+
+  it('should tell that a copy lacks the imported folder', async () => {
+    rmSync(join(checkout, 'skills'), { recursive: true });
+    write(project, { 'project.prs': `${META}\n@use @acme/skills/one/SKILL.md@v1.0.0\n` });
+
+    const { errors } = await resolve();
+
+    expect(errors).toContain('does not have all files');
+  });
+
+  it('should compare the hashes of references without Git', async () => {
+    const hash = `sha256-${createHash('sha256')
+      .update(readFileSync(join(checkout, 'a.prs')))
+      .digest('hex')}`;
+    const references = {
+      [`${ACME}\0a.prs\0v1.0.0`]: { hash, size: 1, lockedAt: '2026-01-01T00:00:00Z' },
+    };
+    const withReferences = { ...lockfile()!, references };
+
+    write(project, { 'project.prs': `${META}\n@context { a: "1" }` });
+    const resolver = editorResolver({ lockfile: withReferences });
+
+    const errors = await resolver.verifyReferenceHashes(withReferences);
+    const { result } = await resolve({}, resolver);
+
+    expect(errors.map((error) => error.message)).toEqual([]);
+    expect(result.unverified).toEqual([ACME]);
+    expect(existsSync(gitLog)).toBe(false);
+  });
+
+  it('should list no repository for a project without one', async () => {
+    write(project, { 'project.prs': `${META}\n@context { a: "1" }` });
+
+    const { result } = await resolve();
+
+    expect(result.unverified).toEqual([]);
+  });
+
+  describe('the list of repositories which are not verified', () => {
+    const FAILING = {
+      'skills/two/SKILL.md': '---\nname: two\ndescription: d\nreferences: [missing.md]\n---\nTWO\n',
+    };
+    const BROKEN = `${META}\n@use ./missing\n`;
+
+    it('should have a copy whose import fails after the read', async () => {
+      write(checkout, FAILING);
+      write(project, {
+        'mid.prs': `${META}\n@use @acme/skills/two@v1.0.0\n`,
+        'project.prs': `${META}\n@use ./mid\n`,
+      });
+
+      const { errors, result } = await resolve();
+
+      expect(errors).toContain('missing.md');
+      expect(result.unverified).toEqual([ACME]);
+    });
+
+    it('should have it also when another file of the project was read before', async () => {
+      write(checkout, FAILING);
+      write(project, {
+        'mid.prs': `${META}\n@use @acme/skills/two@v1.0.0\n`,
+        'project.prs': `${META}\n@use ./mid\n`,
+        'other.prs': `${META}\n@use ./mid\n`,
+        'plain.prs': `${META}\n@context { a: "1" }\n`,
+      });
+      const resolver = editorResolver();
+      await resolve({}, resolver);
+
+      const other = await resolver.resolve(join(project, 'other.prs'));
+      const again = await resolver.resolve(join(project, 'other.prs'));
+      const plain = await resolver.resolve(join(project, 'plain.prs'));
+
+      expect(other.unverified).toEqual([ACME]);
+      expect(again.unverified).toEqual([ACME]);
+      expect(plain.unverified).toEqual([]);
+    });
+
+    it('should have a copy which only the look for the syntax version read', async () => {
+      write(project, {
+        'mid.prs': `@meta { id: "t" syntax: "1.4.0" }\n@use @acme/a@v1.0.0\n`,
+        'project.prs': `@meta { id: "t" syntax: "1.4.0" }\n@use ./mid\n`,
+      });
+      const resolver = editorResolver();
+
+      const first = await resolver.resolve(join(project, 'project.prs'));
+      const mid = await resolver.resolve(join(project, 'mid.prs'));
+
+      expect(first.unverified).toEqual([ACME]);
+      expect(mid.unverified).toEqual([ACME]);
+    });
+
+    it.each([
+      ['an import', '@use @core/base', { '@core/base.prs': `${META}\n@context { a: "CORE" }` }],
+      ['a failing import', '@use @core/base', { '@core/base.prs': BROKEN }],
+      [
+        'a skill',
+        '@skills { own: {} }',
+        { '@skills/own/SKILL.md': '---\nname: own\ndescription: d\n---\nCORE\n' },
+      ],
+    ])('should have the default registry for %s', async (_name, source, files) => {
+      const registryPath = join(root, 'default-registry');
+      write(registryPath, files);
+      write(project, { 'project.prs': `${META}\n${source}\n` });
+      const repoUrl = 'https://github.com/acme/default';
+
+      const { result } = await resolve({
+        registryPath,
+        referenceRoots: { [repoUrl]: [registryPath] },
+      });
+
+      expect(result.unverified).toEqual([repoUrl]);
+    });
+  });
+
+  it.each([
+    ['is outside', (): string => join(root, 'elsewhere')],
+    [
+      'is a link to a folder outside',
+      (): string => {
+        symlinkSync(join(root, 'elsewhere'), join(project, 'linked'));
+        return join(project, 'linked');
+      },
+    ],
+  ])('should not read the manifest of a vendor folder which %s', async (_name, place) => {
+    write(root, { [`elsewhere/${VENDOR_MANIFEST_FILE}`]: SECRET });
+
+    const { errors, result } = await resolve({ vendorDir: place() });
+
+    expect(errors).toContain('The vendor folder leads out of the project');
+    expect(errors).not.toContain('elsewhere');
+    expect(result.unverified).toEqual([]);
+  });
+
+  it('should have the commit of a clone without a locked one', async () => {
+    vi.unstubAllEnvs();
+
+    expect(await readCheckedOutCommit(checkout)).toBe(commit);
+    expect(await readCheckedOutCommit(project)).toBeUndefined();
+  });
+});
+
+describe('the options of a resolver without Git', () => {
+  const OPTIONS: ResolverOptions = { registryPath: 'registry' };
+
+  it('should keep the mark in a copy', () => {
+    expect(isWithoutGit(OPTIONS)).toBe(false);
+    expect(isWithoutGit({ ...withoutGit(OPTIONS) })).toBe(true);
+  });
+
+  it.each([false, 'true', 1, null])('should refuse the value %s for the mark', (value) => {
+    const [key] = Object.getOwnPropertySymbols(withoutGit(OPTIONS));
+    const wrong = { ...OPTIONS, [key!]: value };
+
+    expect(() => createResolver(wrong)).toThrow('Only `createEditorResolver` may set');
+    expect(() => assertVerifiedResolution(wrong)).toThrow('Only `createEditorResolver` may set');
+  });
+
+  it('should not come out of the package', async () => {
+    const exported = await import('../index.js');
+
+    const keys = Object.getOwnPropertySymbols(withoutGit({}));
+
+    expect(Object.values(exported)).not.toContain(keys[0]);
+    expect(Object.keys(exported)).not.toContain('withoutGit');
+  });
+});
