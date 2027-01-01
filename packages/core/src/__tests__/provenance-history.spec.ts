@@ -16,7 +16,7 @@ import type {
   ProvenanceTrace,
   Value,
 } from '../types/index.js';
-import { at, block, fieldOf, listOf, textOf, type Item } from './provenance-blocks.js';
+import { at, block, fieldOf, frozen, listOf, textOf, type Item } from './provenance-blocks.js';
 
 const program = (blocks: Block[]): Program => ({
   type: 'Program',
@@ -56,9 +56,9 @@ const statement = (type: ProgramOperation['type'], line: number): ProgramOperati
 const blockStatement = ({ name, canonicalBody: body, loc }: Block): ProgramOperation =>
   ({ type: 'BlockOperation', block: { name, body, loc } }) as unknown as ProgramOperation;
 
-/** The trace of a file with these blocks. */
+/** The trace of a file with these blocks. The histories share its steps, so nothing may write to it. */
 const traceOf = (blocks: Block[]): ProvenanceTrace =>
-  collectProvenance(program(blocks), { entry: 'imported.prs' });
+  frozen(collectProvenance(program(blocks), { entry: 'imported.prs' }));
 
 const USE = { operation: 'use' as const, source: at(4) };
 
@@ -105,6 +105,63 @@ describe('ProvenanceHistory', () => {
     expect([aliases(provenance, 's[0]'), aliases(provenance, 't[0]')]).toEqual([['one'], ['two']]);
     // The contributions stay what 2.0 recorded, as the bundles have them
     expect(aliases(contributions, 't[0]')).toEqual(['one', 'two']);
+  });
+
+  it('puts the alias of an import before the names of its agents', () => {
+    const history = new ProvenanceHistory([]);
+    const agents = (name: string, line: number): BlockEntry => fieldOf(name, { model: 'm' }, line);
+    const own = block([agents('a', 2)], 'agents');
+    const imported = block([textOf('t', 8), agents('a', 9)], 'agents');
+    const after = block([textOf('t', 8), agents('a', 2), agents('team.a', 9)], 'agents');
+    history.addImport({ provenance: traceOf([imported]) }, { ...USE, alias: 'team' });
+    history.mergeImport([imported], { before: [own], after: [after] }, () => true);
+
+    const { provenance } = history.collect(program([after]), 'p.prs');
+
+    for (const [path, expected] of [
+      ['agents.a.model', ['declaration selected 2']],
+      ['agents.team.a.model', ['use selected 4', 'declaration selected 9']],
+      ['agents.text[0]', ['use selected 4', 'declaration selected 8']],
+    ] as const) {
+      expect(steps(provenance, path)).toEqual(expected);
+    }
+  });
+
+  it.each([
+    ['team', 'agents.a.tools', 'agents.team.a.tools'],
+    ['team', 'agents.core.a.tools', 'agents.team.core.a.tools'],
+    ['team', 'agents.text[0]', 'agents.text[0]'],
+    ['team', 'standards.a', 'standards.a'],
+    [undefined, 'agents.a.tools', 'agents.a.tools'],
+  ])('names a value taken away under the alias %s: %s', (alias, removed, expected) => {
+    const history = new ProvenanceHistory([]);
+    const imported = block([fieldOf('a', { model: 'm' }, 9)], 'agents');
+    const after = block([fieldOf(alias ? `${alias}.a` : 'a', { model: 'm' }, 9)], 'agents');
+    const trace = traceOf([imported]);
+    const taken = frozen<ProvenanceTrace>({
+      ...trace,
+      entries: trace.entries.map((entry) => ({
+        ...entry,
+        history: [
+          ...entry.history,
+          {
+            operation: 'override',
+            action: 'removed',
+            source: at(3),
+            chain: [],
+            removed: { path: removed, source: at(2) },
+          },
+        ],
+      })),
+    });
+    history.addImport({ provenance: taken }, { ...USE, ...(alias ? { alias } : {}) });
+    history.mergeImport([imported], { before: [], after: [after] }, () => true);
+
+    const { provenance } = history.collect(program([after]), 'p.prs');
+
+    const path = alias ? `agents.${alias}.a.model` : 'agents.a.model';
+    expect(steps(provenance, path)).toContain(`override removed 3 ${expected}`);
+    expect(taken.entries[0]?.history.at(-1)?.removed?.path).toBe(removed);
   });
 
   it('leaves out a skill which the import does not have', () => {

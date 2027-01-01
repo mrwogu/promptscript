@@ -47,7 +47,7 @@ async function namedAndUsed(
     Object.fromEntries(
       Object.entries(files).map(([name, text]) => [
         name,
-        text.replace('$', () => (name === changed ? other : value)),
+        text.replaceAll('$', () => (name === changed ? other : value)),
       ])
     );
   const resolved = await resolveProject(write());
@@ -227,5 +227,87 @@ describe('the history of a value which two files have', () => {
 
     const entry = provenance.entries.find(({ path }) => path === 'skills.s.description')!;
     expect(basename(entry.source.file)).toBe('main.prs');
+  });
+});
+
+describe('the history of agents from an import with an alias', () => {
+  const agent = (description: string): string =>
+    `@agents { reviewer: { description: "${description}" content: "c" tools: ["Read"] } }`;
+
+  /** The file of each value, and the steps which lead to it. */
+  async function historyOf(syntax: string, shape: Files): Promise<Record<string, string[]>> {
+    const { provenance } = await resolveProject(filesOf(shape, '', () => syntax));
+    return Object.fromEntries(
+      provenance.entries.map(({ path, source, history }) => [
+        path,
+        [source, ...history.map((step) => step.source)].map(({ file }) => basename(file)),
+      ])
+    );
+  }
+
+  const cases = SYNTAXES.flatMap((syntax) =>
+    ['same', 'other'].flatMap((description) =>
+      [true, false].map((isFirst) => ({ syntax, description, isFirst }))
+    )
+  );
+
+  it.each(cases)(
+    'should not mix them with the local ones: $syntax, $description value, declared first: $isFirst',
+    async ({ syntax, description, isFirst }) => {
+      const [own, use] = [agent('same'), '@use ./base as team'];
+
+      const history = await historyOf(syntax, {
+        'main.prs': (isFirst ? [own, use] : [use, own]).join('\n'),
+        'base.prs': agent(description),
+      });
+
+      for (const path of ['reviewer', 'reviewer.description', 'reviewer.tools[0]']) {
+        expect(history[`agents.${path}`]).toEqual(['main.prs', 'main.prs']);
+        expect(history[`agents.team.${path}`]).toEqual(['base.prs', 'main.prs', 'base.prs']);
+      }
+    }
+  );
+
+  const override = '@override agents.reviewer { description: "o" content: "c" }';
+
+  it.each(
+    SYNTAXES.flatMap((syntax) =>
+      [
+        ['@use ./mid as team', 'agents.team.reviewer', '@use ./base'],
+        ['@use ./mid', 'agents.reviewer', '@use ./base'],
+        ['@use ./mid as team', 'agents.team.core.reviewer', '@use ./base as core'],
+      ].map(([use, path, inner]) => ({ syntax, use: use!, path: path!, inner: inner! }))
+    )
+  )(
+    'should name a value taken away like its entry: $syntax, $path',
+    async ({ syntax, use, path, inner }) => {
+      const target = inner.endsWith('core')
+        ? override.replace('agents.reviewer', 'agents.core.reviewer')
+        : override;
+      const { provenance } = await resolveProject(
+        filesOf(
+          { 'main.prs': use, 'mid.prs': `${inner}\n${target}`, 'base.prs': agent('base') },
+          '',
+          () => syntax
+        )
+      );
+
+      const entry = provenance.entries.find((candidate) => candidate.path === path)!;
+      expect(entry.history.flatMap(({ removed }) => (removed ? [removed.path] : []))).toEqual([
+        `${path}.tools`,
+      ]);
+    }
+  );
+
+  it.each(SYNTAXES)('should follow each alias on the way, syntax %s', async (syntax) => {
+    const history = await historyOf(syntax, {
+      'main.prs': `${agent('same')}\n@use ./mid as team`,
+      'mid.prs': `${agent('same')}\n@use ./base as core`,
+      'base.prs': agent('same'),
+    });
+
+    expect(history['agents.reviewer.description']?.[0]).toBe('main.prs');
+    expect(history['agents.team.reviewer.description']?.[0]).toBe('mid.prs');
+    expect(history['agents.team.core.reviewer.description']?.[0]).toBe('base.prs');
   });
 });
