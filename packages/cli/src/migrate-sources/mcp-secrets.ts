@@ -260,7 +260,7 @@ const NAME_ARGUMENT = /^(?:-[\w.-]+|(?:api[_-]?)?(?:key|token|secret|password))$
 function oneWordEach(parts: readonly string[]): string {
   return parts
     .map(masked)
-    .map((part) => (SEPARATORS.test(part) ? part.replaceAll(/[;&|()`\s]/g, '-') : part))
+    .map((part) => (SEPARATORS.test(part) ? part.replaceAll(/[;&|()`\s]/g, '_') : part))
     .join(' ');
 }
 
