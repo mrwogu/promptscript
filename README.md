@@ -414,8 +414,8 @@ PromptScript validates Agent Skills metadata, resolves dependencies and resource
 native skill path for each selected platform. Agents can reference those skills and receive
 target-native model, reasoning, sandbox, tool, permission, and MCP settings.
 
-With `markers: none`, a copy whose original is gone can be your own skill, so compile never changes
-it. [Skill overlays](docs/guides/skill-overlays.md#skills-found-on-disk) reach the other targets.
+With `markers: none`, a copy whose original is gone can be your own skill, so compile does not change
+it on its own. [Skill overlays](docs/guides/skill-overlays.md#skills-found-on-disk) reach the other targets.
 When a copy may be the only remaining files of a skill, compile asks before removing it
 in a terminal. Non-interactive runs keep it unless you pass `--force`.
 

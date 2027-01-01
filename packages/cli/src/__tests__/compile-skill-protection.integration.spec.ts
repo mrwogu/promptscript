@@ -304,10 +304,10 @@ describe('a link at the old place which leads to the moved skill', () => {
 });
 
 describe('a changed skill in a manifest of an earlier release', () => {
-  it.each<[string, (copy: string) => Promise<unknown>]>([
-    ['one more file', (copy) => write(`${copy}/LICENSE`, 'Mine.\n')],
-    ['one file less', (copy) => rm(`${copy}/data/d.txt`)],
-  ])('stays also at a second --force, with %s', async (_, change) => {
+  it.each<[string, (copy: string) => Promise<unknown>, boolean, boolean]>([
+    ['one more file', (copy) => write(`${copy}/LICENSE`, 'Mine.\n'), true, true],
+    ['one file less', (copy) => rm(`${copy}/data/d.txt`), false, false],
+  ])('stays also at a second --force, with %s', async (_, change, resource, license) => {
     const copy = await createProject({ claudeOnly: true, resources: { 'data/d.txt': 'D\n' } });
     // The records of 2.0.2 name neither the origin nor the source of such a file
     await forgetOrigins();
@@ -327,6 +327,8 @@ describe('a changed skill in a manifest of an earlier release', () => {
     expect(await compile({ force: true })).toBeUndefined();
 
     expect(await read(`${copy}/SKILL.md`)).toBe(skill('Text.'));
+    expect(existsSync(`${copy}/data/d.txt`)).toBe(resource);
+    expect(existsSync(`${copy}/LICENSE`)).toBe(license);
     expect(await compile({ check: true })).toBeUndefined();
   });
 });
@@ -351,13 +353,36 @@ describe('a source which moved to another place', () => {
     expect(await compile()).toBeUndefined();
     expect(await read(`${copy}/SKILL.md`)).toContain('Edited.');
   });
+
+  it('and is edited in one step is refused as a possible file of yours', async () => {
+    const copy = await createProject({ claudeOnly: true });
+    await write(
+      'promptscript.yaml',
+      `${await read('promptscript.yaml')}registry:\n  path: ./registry\n`
+    );
+    await project('@skills { alpha: { description: "Alpha skill" } }\n');
+    await expectSettled();
+    await write('registry/@skills/.keep', '');
+    await rename(SOURCE, 'registry/@skills/alpha');
+    await write('registry/@skills/alpha/SKILL.md', skill('Edited.'));
+
+    printed();
+    expect(await compile()).toBe(1);
+
+    const output = printed();
+    expect(output).toContain('Cannot overwrite these files');
+    expect(output).toContain(
+      `${copy}/SKILL.md (its original ${SOURCE}/SKILL.md is gone, so it can be your own file)`
+    );
+    expect(await read(`${copy}/SKILL.md`)).toBe(skill('Text.'));
+  });
 });
 
 describe('a changed skill in the folder of the tool', () => {
-  it.each<[string, (copy: string) => Promise<unknown>]>([
-    ['one more file', (copy) => write(`${copy}/LICENSE`, 'Mine.\n')],
-    ['one file less', (copy) => rm(`${copy}/data/d.txt`)],
-  ])('stays at the first compile with --force, with %s', async (_, change) => {
+  it.each<[string, (copy: string) => Promise<unknown>, boolean, boolean]>([
+    ['one more file', (copy) => write(`${copy}/LICENSE`, 'Mine.\n'), true, true],
+    ['one file less', (copy) => rm(`${copy}/data/d.txt`), false, false],
+  ])('stays at the first compile with --force, with %s', async (_, change, resource, license) => {
     const copy = await createProject({ claudeOnly: true, resources: { 'data/d.txt': 'D\n' } });
     await rm(copy, { recursive: true });
     await rename(SOURCE, copy);
@@ -366,6 +391,8 @@ describe('a changed skill in the folder of the tool', () => {
     expect(await compile({ force: true })).toBeUndefined();
 
     expect(await read(`${copy}/SKILL.md`)).toBe(skill('Text.'));
+    expect(existsSync(`${copy}/data/d.txt`)).toBe(resource);
+    expect(existsSync(`${copy}/LICENSE`)).toBe(license);
   });
 
   it('is not asked about at the first compile', async () => {
