@@ -396,8 +396,11 @@ export interface LinkedSkillComparison {
   planned?: ReadonlyMap<string, FormatterOutput>;
   /** The configured output header */
   header?: string;
-  /** Lays a text of the user out as compile does it with the planned one */
-  format: (output: FormatterOutput, planned: string) => Promise<string>;
+  /**
+   * Lays a text of the user out as compile does it with the planned one. A text which has its
+   * header gets no second one.
+   */
+  format: (output: FormatterOutput, planned: string, hasHeader: boolean) => Promise<string>;
 }
 
 /**
@@ -451,11 +454,12 @@ async function isSameInTarget(
   if (content === undefined) return false;
   if (isSame(content)) return true;
   if (isResource || content.includes(PLACEHOLDER)) return false;
-  // The layout can change the header too, so it is taken out after it
+  // A text with a marker has its header, and the layout can change that too
   const bare = withoutMarker(content, source, undefined);
   const text = withMadeFrontmatter(bare, desired, basename(folder));
-  const laidOut = await format({ ...output, content: text }, output.content);
-  if (bare === withoutMarker(content, undefined, undefined)) return isSame(laidOut);
+  const isMarked = bare !== withoutMarker(content, undefined, undefined);
+  const laidOut = await format({ ...output, content: text }, output.content, isMarked);
+  if (!isMarked) return isSame(laidOut);
   const lines = withoutMarker(laidOut, source, undefined).split('\n');
   takeOutHeader(lines, header);
   return lines.join('\n').trimEnd() === desired;

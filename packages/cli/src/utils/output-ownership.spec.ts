@@ -58,6 +58,10 @@ describe('isMarkedSkillFile', () => {
     ['below another key', `---\nname: x\n# promptscript-generated: static${FIELDS}\n---\n`],
     ['which is a note', '---\nname: x\n---\n\n<!-- PromptScript examples -->\n'],
     ['with other words', '---\n# promptscript-generated: files are skipped\nname: x\n---\n'],
+    [
+      'behind a comment which closed',
+      `<!-- PromptScript static${FIELDS} - do not edit --> was it, now | target: codex - do not edit -->\n`,
+    ],
   ])('takes no text %s', (_name, content) => {
     expect(isMarkedSkillFile(content)).toBe(false);
   });

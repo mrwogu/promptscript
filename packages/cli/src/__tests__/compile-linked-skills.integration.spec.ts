@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { diffCommand } from '../commands/diff.js';
 import { findChangedLinkedSkills } from '../utils/linked-skills.js';
+import { layOutAsPlanned } from '../utils/output-plan.js';
 import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
 
 const SOURCE = '---\nname: x\ndescription: Does x.\n---\n\nDo x.\n';
@@ -395,6 +396,41 @@ describe('compile with a skill folder which is a link', () => {
       expect(await compile({ check: true })).toBe(1);
     });
 
+    it.each([
+      ['without a title', 'Do x.'],
+      ['with a title', '# Notes\n\nDo x.'],
+    ])('takes a reformatted header below a frontmatter as the same, %s', async (_name, body) => {
+      const own = SOURCE.replace('description', 'references:\n  - docs/SKILL.md\ndescription');
+      const written = '.claude/skills/x/docs/SKILL.md';
+      const target = '.agents/skills/x/docs/SKILL.md';
+      await project();
+      await write(OWN, own);
+      await write('.promptscript/skills/x/docs/SKILL.md', SOURCE.replace('Do x.', body));
+      await rm('.agents', { recursive: true });
+      await config('  - claude\n', 'output:\n  header: "- Notice"\n');
+      expect(await compile()).toBeUndefined();
+      const generated = await read(written);
+      expect(generated).toMatch(/^---\n# promptscript-generated: [\s\S]*\n---\n\n- Notice\n/);
+      const reformatted = generated.replace('- Notice', '* Notice');
+      await write(SKILL, own);
+      await write(target, reformatted);
+      await rm(LINK, { recursive: true });
+      await link('../../.agents/skills/x');
+
+      await expectNoDrift();
+
+      for (const changed of [
+        reformatted.replace('Do x.', 'Push.'),
+        generated.replace('- Notice\n\n', ''),
+      ]) {
+        await write(target, changed);
+        expect(await compile({ check: true })).toBe(1);
+        await diffCommand({ pager: false, check: true });
+        expect(process.exitCode).toBe(1);
+        process.exitCode = undefined;
+      }
+    });
+
     it('stops when the skill is removed', async () => {
       await linkedProject();
       await rm('.promptscript/skills/x', { recursive: true });
@@ -619,6 +655,31 @@ describe('compile with a skill folder which is a link', () => {
       );
 
       expect(changed).toEqual(isSame ? [] : [LINK]);
+    });
+
+    it('with no second header below a frontmatter which compile would make', async () => {
+      const marker = 'static | source: a.prs | target: claude';
+      const content = `---\n# promptscript-generated: ${marker}\nname: x\ndescription: x\n---\n\nNotice\n\nDo x.\n`;
+      const linked = `<!-- PromptScript ${marker} - do not edit -->\n\nNotice\n\nDo x.\n`;
+      const logger = { verbose: vi.fn(), debug: vi.fn(), warn: vi.fn() };
+
+      const changed = await findChangedLinkedSkills(
+        [{ path: `${LINK}/SKILL.md`, content, source: 'a.prs' }],
+        new Map([[LINK, '.agents/skills/x']]),
+        {
+          outputRoot: '.',
+          header: 'Notice',
+          planned: new Map([[SKILL, { path: SKILL, content: linked }]]),
+          format: (output, planned, hasHeader) =>
+            layOutAsPlanned(output, planned, {
+              header: hasHeader ? undefined : 'Notice',
+              projectRoot: '.',
+              logger,
+            }),
+        }
+      );
+
+      expect(changed).toEqual([]);
     });
 
     it('with a private use character in place of a star', async () => {

@@ -12,6 +12,7 @@ import {
   stripPromptScriptMarkers,
   maskMarkerTimestamp,
 } from '../utils/markers.js';
+import { KNOWN_TARGETS } from '../types/config.js';
 
 const HTML_MARKER = '<!-- PromptScript 2026-03-22T16:36:39.660Z - do not edit -->';
 const YAML_MARKER = '# promptscript-generated: 2026-03-22 | source: a.prs | target: claude';
@@ -354,6 +355,52 @@ describe('hasMarkerHeader', () => {
   });
 });
 
+describe('the target of a marker', () => {
+  const forms = (target: string): string[] => {
+    const fields = `static | source: <path> | target: ${target}`;
+    const comment = `<!-- PromptScript ${fields} - do not edit -->`;
+    return [
+      `# Headers\n\n${comment}\n\nMy own notes.\n`,
+      `# promptscript-generated: ${fields}\n`,
+      `---\n# promptscript-generated: ${fields}\n---\n`,
+      `---\nname: x\n---\n\n${comment}\n`,
+    ];
+  };
+
+  it.each(['<target>', '...', '{target}', '`claude`', 'claude.', 'claude,cursor'])(
+    'is not %j',
+    (target) => {
+      for (const content of forms(target)) {
+        expect(hasMarkerHeader(content)).toBe(false);
+        expect(hasCompiledMarkerHeader(content)).toBe(false);
+      }
+    }
+  );
+
+  it.each([...KNOWN_TARGETS, 'promptscript', 'custom.md', '@acme/tool:v2'])(
+    'can be %j',
+    (target) => {
+      for (const content of forms(target)) {
+        expect(hasMarkerHeader(content)).toBe(true);
+        expect(hasCompiledMarkerHeader(content)).toBe(true);
+      }
+    }
+  );
+
+  it.each([
+    'a.prs | target: claude - do not edit --> was it, now',
+    'a.prs --> My own text goes on here',
+  ])('is not read behind a comment which closed, after %j', (source) => {
+    const target = source.includes(' | target: ') ? 'cursor' : 'claude';
+    const comment = `<!-- PromptScript static | source: ${source} | target: ${target} - do not edit -->`;
+
+    for (const content of [`${comment}\n`, `---\nname: x\n---\n\n${comment}\n`]) {
+      expect(hasMarkerHeader(content)).toBe(false);
+      expect(hasCompiledMarkerHeader(content)).toBe(false);
+    }
+  });
+});
+
 describe('the fields of a marker', () => {
   const marker = (source: string, target: string): string[] => [
     `<!-- PromptScript static | source: ${source} | target: ${target} - do not edit -->\n`,
@@ -381,16 +428,22 @@ describe('the fields of a marker', () => {
     expect(hasMarkerHeader(content)).toBe(false);
   });
 
-  it.each([' | target: x', ' | target: x ', ' | source: x', ' ', 'x'])(
-    'are read in linear time with many of %j',
-    (part) => {
-      const line = `# promptscript-generated: static | source: ${part.repeat(100_000)} |`;
-      const html = `<!-- PromptScript static | source: ${part.repeat(100_000)} |`;
-      const start = performance.now();
+  it.each([
+    ' | target: x',
+    ' | target: x ',
+    ' | target: a.',
+    ' | source: x',
+    'a.',
+    '-->',
+    ' ',
+    'x',
+  ])('are read in linear time with many of %j', (part) => {
+    const line = `# promptscript-generated: static | source: ${part.repeat(100_000)} |`;
+    const html = `<!-- PromptScript static | source: ${part.repeat(100_000)} |`;
+    const start = performance.now();
 
-      expect(hasMarkerHeader(line)).toBe(false);
-      expect(hasMarkerHeader(html)).toBe(false);
-      expect(performance.now() - start).toBeLessThan(1000);
-    }
-  );
+    expect(hasMarkerHeader(line)).toBe(false);
+    expect(hasMarkerHeader(html)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
 });
