@@ -18,6 +18,12 @@ function placeOf({ raw, loc }: WrittenImport): string {
 export class ImportTargets {
   private readonly own = new Map<string, string>();
   private readonly imported = new Set<ImportTargets>();
+  /**
+   * The file of this result, when it was found in a registry and not accepted.
+   *
+   * @internal
+   */
+  refused?: string;
 
   /**
    * The file of an import, or the folder when it imports one. An import which the resolver

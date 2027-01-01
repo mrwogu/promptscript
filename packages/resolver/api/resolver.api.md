@@ -443,6 +443,8 @@ export class ImportTargets {
     add(path: WrittenImport, target: string): void;
     // @internal
     include(targets: ImportTargets | undefined): void;
+    // @internal
+    refused?: string;
     targetOf(path: WrittenImport): string | undefined;
 }
 

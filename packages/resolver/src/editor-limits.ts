@@ -34,6 +34,10 @@ interface EditorWork {
   stopped?: ResolveError;
   /** The skills which were found in folders. Each file which is resolved looks for them again */
   readonly skills: Set<string>;
+  /** The files which were read, in this order */
+  readonly read: string[];
+  /** The files of vendored copies which are counted. Each import compares their hash again */
+  readonly hashed: Set<string>;
 }
 
 const currentWork = new AsyncLocalStorage<EditorWork>();
@@ -48,12 +52,14 @@ export function isEditorWork(): boolean {
  *
  * @throws ResolveError when the call reached a limit, also when a step has caught the error
  */
-export async function runWithEditorLimits<T>(run: () => Promise<T>): Promise<T> {
+export function runWithEditorLimits<T>(run: () => Promise<T>): Promise<T> {
   const work: EditorWork = {
     end: performance.now() + EDITOR_LIMITS.milliseconds,
     files: 0,
     bytes: 0,
     skills: new Set(),
+    read: [],
+    hashed: new Set(),
   };
   return currentWork.run(work, async () => {
     try {
@@ -114,10 +120,10 @@ function assertFileCount(work: EditorWork): void {
 }
 
 function assertFileSize(path: string, size: number): void {
-  if (size <= EDITOR_LIMITS.fileBytes) return;
+  const limit = EDITOR_LIMITS.fileBytes;
+  if (size <= limit) return;
   throw new EditorLimitError(
-    `File is too large for an editor: ${path} has ${size} bytes, ` +
-      `the limit is ${EDITOR_LIMITS.fileBytes}.`
+    `File is too large for an editor: ${path} has ${size} bytes, the limit is ${limit}.`
   );
 }
 
@@ -128,8 +134,11 @@ function countBytes(work: EditorWork, size: number): void {
   }
 }
 
-/** Give an unsaved text the same limits as a file on the disk. Does nothing for `prs`. */
-export function countUnsavedText(path: string, text: string): void {
+/**
+ * Give a text which was not read here the same limits as a file, for example an unsaved one. Does
+ * nothing for `prs`.
+ */
+export function countText(path: string, text: string): void {
   const work = currentWork.getStore();
   if (!work) return;
   const size = Buffer.byteLength(text);
@@ -144,17 +153,47 @@ export function countUnsavedText(path: string, text: string): void {
 export async function readSourceBytes(path: string): Promise<Buffer> {
   const work = currentWork.getStore();
   if (!work) return readFile(path);
+  return readRegularFile(path, (size) => {
+    assertFileSize(path, size);
+    countBytes(work, size);
+    work.read.push(path);
+  });
+}
+
+/**
+ * Read a file of a vendored copy for its hash. For an editor the file has to be a regular one. It
+ * can be larger than a file which is resolved, and counts once among all bytes.
+ */
+export async function readBytesToHash(path: string): Promise<Buffer> {
+  const work = currentWork.getStore();
+  if (!work) return readFile(path);
+  return readRegularFile(path, (size) => {
+    if (work.hashed.has(path)) return;
+    work.hashed.add(path);
+    countBytes(work, size);
+  });
+}
+
+/** The files which this call has read so far. Empty for `prs`. */
+export function editorReads(): readonly string[] {
+  return currentWork.getStore()?.read ?? [];
+}
+
+/**
+ * Read a file for an editor.
+ *
+ * @param count - Gets the size before the read, since other files can be read at the same time
+ */
+async function readRegularFile(path: string, count: (size: number) => void): Promise<Buffer> {
   checkEditorTime();
   // Without O_NONBLOCK a pipe waits for its other end
   const handle = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) throw new EditorLimitError(`Not a regular file: ${path}`);
-    assertFileSize(path, stat.size);
+    count(stat.size);
     // Not more than the size above, also when the file grows
-    const content = await readUpTo(handle, stat.size);
-    countBytes(work, content.length);
-    return content;
+    return await readUpTo(handle, stat.size);
   } finally {
     await handle.close();
   }

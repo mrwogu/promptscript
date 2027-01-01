@@ -14,9 +14,9 @@ import {
   shownRefusedUrl,
 } from './git-url-utils.js';
 import { lockRepositoryUrl } from './lock-credentials.js';
-import { isRepositoryTarget } from './repository-files.js';
+import { isRepositoryTarget, mayLookAt } from './repository-files.js';
 import { MAX_SMALL_FILE_BYTES, readBoundedRegularFile } from './regular-file.js';
-import { checkEditorTime } from './editor-limits.js';
+import { readBytesToHash } from './editor-limits.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
@@ -97,6 +97,11 @@ async function readGitBooleanConfig(
   }
 }
 
+function linkOutsideError(path: string, cause?: unknown): Error {
+  const message = `Symbolic links must resolve inside vendor repositories: ${path}`;
+  return cause === undefined ? new Error(message) : new Error(message, { cause });
+}
+
 async function resolveSafeRepositorySymlink(
   symlinkPath: string,
   repositoryRoot: string,
@@ -106,9 +111,7 @@ async function resolveSafeRepositorySymlink(
   try {
     targetPath = await realpath(symlinkPath);
   } catch (error) {
-    throw new Error(`Symbolic links must resolve inside vendor repositories: ${symlinkPath}`, {
-      cause: error,
-    });
+    throw linkOutsideError(symlinkPath, error);
   }
   if (
     targetPath === repositoryRoot ||
@@ -116,7 +119,7 @@ async function resolveSafeRepositorySymlink(
     isInsideCachePath(targetPath, gitMetadataRoot) ||
     !isRepositoryTarget(targetPath, repositoryRoot)
   ) {
-    throw new Error(`Symbolic links must resolve inside vendor repositories: ${symlinkPath}`);
+    throw linkOutsideError(symlinkPath);
   }
   const targetMetadata = await lstat(targetPath);
   if (!targetMetadata.isFile()) {
@@ -294,6 +297,7 @@ export async function hashVendorRepository(directory: string): Promise<string> {
       const entryPath = join(currentDirectory, entry.name);
       const relativePath = posix.join(prefix, entry.name);
       if (entry.isSymbolicLink()) {
+        if (!mayLookAt(entryPath, directory)) throw linkOutsideError(entryPath);
         await resolveSafeRepositorySymlink(entryPath, repositoryRoot, gitMetadataRoot);
         // Hash link text so retargeting changes integrity without following external content.
         hash.update(`symlink:${relativePath}\0`);
@@ -304,8 +308,7 @@ export async function hashVendorRepository(directory: string): Promise<string> {
         await visit(entryPath, relativePath);
       } else if (entry.isFile()) {
         hash.update(`file:${relativePath}\0`);
-        checkEditorTime();
-        hash.update(await readFile(entryPath));
+        hash.update(await readBytesToHash(entryPath));
         hash.update('\0');
       } else {
         throw new Error(`Unsupported vendor repository entry: ${entryPath}`);
