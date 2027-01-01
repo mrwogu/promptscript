@@ -91,9 +91,9 @@ describe('ProvenanceHistory', () => {
     const [first, second] = [block(listOf([['a', 2]])), block(listOf([['b', 3]]), 't')];
     const imported = traceOf([first, second]);
     history.addImport({ provenance: imported }, { ...USE, alias: 'one' });
-    history.mergeImport([first], { before: [], after: [first] });
+    history.mergeImport([first], { before: [], after: [first] }, () => false);
     history.addImport({ provenance: imported }, { ...USE, alias: 'two' });
-    history.mergeImport([second], { before: [first], after: [first, second] });
+    history.mergeImport([second], { before: [first], after: [first, second] }, () => false);
 
     const { provenance, contributions } = history.collect(program([first, second]), 'p.prs');
 
@@ -115,7 +115,7 @@ describe('ProvenanceHistory', () => {
         'skills'
       );
     history.addImport({ provenance: traceOf([skills(['x', 'y'])]) }, USE);
-    history.mergeImport([skills(['x'])], { before: [], after: [skills(['x', 'y'])] });
+    history.mergeImport([skills(['x'])], { before: [], after: [skills(['x', 'y'])] }, () => false);
 
     const { provenance } = history.collect(program([skills(['x', 'y'])]), 'p.prs');
 
@@ -291,7 +291,7 @@ describe('ProvenanceHistory', () => {
     const blocks = { before: [own], after: [imported] };
     history.follow({ before: [], after: [own] }, blockStatement(own));
     history.addImport({ provenance: traceOf([imported]) }, USE);
-    history.mergeImport([imported], blocks);
+    history.mergeImport([imported], blocks, () => false);
     history.follow(blocks, statement('UseOperation', 4));
 
     expect(steps(history.collect(program([imported]), 'p.prs').provenance, 's.f')).toEqual([
@@ -301,12 +301,45 @@ describe('ProvenanceHistory', () => {
     ]);
   });
 
+  it.each([
+    [
+      'of the import when it is the one which is used',
+      true,
+      9,
+      ['use selected 4', 'declaration selected 9'],
+    ],
+    [
+      'of the file when the import does not replace it',
+      false,
+      2,
+      ['use selected 4', 'declaration selected 9', 'declaration selected 2'],
+    ],
+  ])('has the place of an equal value %s', (_, isReplaced, line, expected) => {
+    const history = new ProvenanceHistory([]);
+    const fields = (at: number): Block =>
+      block([fieldOf('f', 'x', at), fieldOf('m', { k: 1 }, at), fieldOf('l', ['x'], at)]);
+    // The AST keeps the place of the file
+    const [own, imported, after] = [fields(2), fields(9), fields(2)];
+    history.addImport({ provenance: traceOf([imported]) }, USE);
+    history.mergeImport([imported], { before: [own], after: [after] }, () => isReplaced);
+
+    const { provenance, contributions } = history.collect(program([after]), 'p.prs');
+
+    for (const path of ['s.f', 's.m', 's.m.k']) {
+      expect(lineOf(provenance, path)).toBe(line);
+      expect(steps(provenance, path)).toEqual(expected);
+      expect(lineOf(contributions, path)).toBe(2);
+    }
+    // Both lists are used
+    expect([lineOf(provenance, 's.l'), lineOf(provenance, 's.l[0]')]).toEqual([2, 2]);
+  });
+
   it('drops the steps of an imported value which is gone, and keeps other blocks', () => {
     const events: ProvenanceEvent[] = [];
     const history = new ProvenanceHistory(events);
     const [full, other] = [block([fieldOf('f', ['a'], 9)]), block([fieldOf('g', 'x', 8)], 't')];
     history.addImport({ provenance: traceOf([full, other]) }, USE);
-    history.mergeImport([full, other], { before: [], after: [full, other] });
+    history.mergeImport([full, other], { before: [], after: [full, other] }, () => false);
     const overridden = block([fieldOf('g', 'y', 8)], 't');
     events.push(
       event('t.g', 5, { operation: 'override', target: 't.g' }),
@@ -359,7 +392,7 @@ describe('ProvenanceHistory', () => {
         ? [changed, { provenance, contributions }]
         : [old, { provenance: traceOf([old]) }];
       history.addImport(trace, USE);
-      history.mergeImport([value], blocks);
+      history.mergeImport([value], blocks, () => false);
       history.follow(blocks, statement('UseOperation', 4));
     };
     const line = (history: ProvenanceHistory, value: Block): number | undefined =>
@@ -423,7 +456,7 @@ describe('ProvenanceHistory', () => {
       );
       history.follow({ before: [], after: [own] }, blockStatement(own));
       history.addImport({ provenance: traceOf([imported]) }, USE);
-      history.mergeImport([imported], { before: [own], after: [both] });
+      history.mergeImport([imported], { before: [own], after: [both] }, () => false);
       const place = { ...both, loc: at(2) };
       return steps(history.collect(program([place]), 'p.prs', orderedFile).provenance, 's');
     };

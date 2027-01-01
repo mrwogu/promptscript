@@ -4719,7 +4719,7 @@ export class ProvenanceHistory {
     followBlocks(input: ChangedBlocks): void;
     followExtension(blocks: ChangedBlocks, source: SourceLocation, body?: Block['canonicalBody']): void;
     followNativeSkills(after: readonly Block[]): void;
-    mergeImport(imported: readonly Block[], input: ChangedBlocks): void;
+    mergeImport(imported: readonly Block[], input: ChangedBlocks, replaces: (block: string) => boolean): void;
 }
 
 // @public

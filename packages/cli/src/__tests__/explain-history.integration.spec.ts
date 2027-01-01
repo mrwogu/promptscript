@@ -118,6 +118,26 @@ describe('prs explain', () => {
     expect(place(style!.source)).toBe('project.prs:8');
   });
 
+  it.each([
+    ['1.0.0', 'base.prs:2'],
+    ['1.3.0', 'base.prs:2'],
+    ['1.4.0', 'base.prs:2'],
+    ['1.5.0', 'project.prs:3'],
+    ['1.6.0', 'project.prs:3'],
+  ])('names the file whose value is used when two are equal, %s', async (syntax, used) => {
+    const meta = `@meta { id: "p" syntax: "${syntax}" }\n`;
+    const block = '@standards { n: 1 m: { t: "a" } }\n';
+    writeFileSync(join(directory, '.promptscript', 'base.prs'), `${meta}${block}`);
+    writeFileSync(join(directory, '.promptscript', 'project.prs'), `${meta}@use ./base\n${block}`);
+
+    for (const path of ['standards.n', 'standards.m', 'standards.m.t']) {
+      const [value] = await explain(path);
+
+      expect(place(value!.source)).toBe(used);
+      expect(steps(value!).at(-1)).toBe(`declaration selected ${used}`);
+    }
+  });
+
   it('lists the steps in the order of the statements', async () => {
     const [code] = await explain('standards.code');
 

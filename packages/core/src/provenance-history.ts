@@ -18,6 +18,7 @@ import {
   movedPath,
   PlacedValues,
   placesOf,
+  singleFieldsOf,
 } from './provenance-changes.js';
 import type { MisplacedItem, ProvenanceChanges } from './provenance-changes.js';
 import {
@@ -243,8 +244,13 @@ export class ProvenanceHistory {
    * Follow the imported values to their paths after the last import was merged.
    *
    * @param imported - The imported blocks. Values which the import left out have no path in them
+   * @param replaces - Whether a value of the import replaces the one which a block had
    */
-  mergeImport(imported: readonly Block[], { before, after }: ChangedBlocks): void {
+  mergeImport(
+    imported: readonly Block[],
+    { before, after }: ChangedBlocks,
+    replaces: (block: string) => boolean
+  ): void {
     const kept = new Set(imported.map(({ name }) => name));
     const skills = imported.filter(({ name }) => name === 'skills');
     for (const block of skills) {
@@ -272,6 +278,27 @@ export class ProvenanceHistory {
       imported: new PlacedValues(imported),
       after: new PlacedValues(after),
     });
+    const names = new Set(
+      before.map(({ name }) => name).filter((name) => kept.has(name) && replaces(name))
+    );
+    this.correctReplaced(
+      arrived,
+      after.filter(({ name }) => names.has(name))
+    );
+  }
+
+  /**
+   * The AST keeps the local place of a value which the import has too, as a finding has to name
+   * the local file. But the value of the import is the one which is used.
+   */
+  private correctReplaced(arrived: readonly ImportedEntry[], after: readonly Block[]): void {
+    if (after.length === 0) return;
+    const fields = new Set(after.flatMap((block) => [...singleFieldsOf(block)]));
+    const values = new PlacedValues(after);
+    for (const { entry } of arrived) {
+      const inAst = fields.has(entry.path) && values.placeOf(entry.path);
+      if (inAst) this.corrected.set(entry.path, { inAst, written: entry.source });
+    }
   }
 
   /**

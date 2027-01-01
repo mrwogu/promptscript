@@ -2394,7 +2394,11 @@ export class Resolver {
               [],
               fileFieldValues
             );
-        history.mergeImport(resolvedParent.blocks, { before: ast.blocks, after: blocks });
+        history.mergeImport(
+          resolvedParent.blocks,
+          { before: ast.blocks, after: blocks },
+          () => parentWins
+        );
         if (!parentWins) {
           onParent?.(resolvedParent.blocks);
           return { ...inherited, blocks };
@@ -2538,10 +2542,12 @@ export class Resolver {
           );
           const { blocks: blocksBefore } = result;
           result = resolveUses(result, effectiveUse, resolvedImport);
-          history.mergeImport(resolvedImport.blocks, {
-            before: blocksBefore,
-            after: result.blocks,
-          });
+          history.mergeImport(
+            resolvedImport.blocks,
+            { before: blocksBefore, after: result.blocks },
+            // Of two equal skills the first one stays
+            (block) => block !== 'skills'
+          );
         }
       } catch (err) {
         if (err instanceof CircularDependencyError) {
