@@ -344,6 +344,24 @@ describe('resolving a project', () => {
       expect(found?.map(({ replaced }) => replaced)).toEqual(lines);
     });
 
+    it('should tell nothing about a name with dots which can be read in two ways', async () => {
+      const both = (value: number): string =>
+        `@standards {\n  "a.b": ${value}\n  a: { b: ${value} }\n  "c.d": ${value}\n}\n`;
+      const files = {
+        'main.prs': `${META}@inherit ./base\n${both(2)}`,
+        'base.prs': META + both(1),
+      };
+
+      expect(Object.keys(await told('main.prs', files))).toEqual(['"c.d"']);
+    });
+
+    it('should tell nothing about a file of a vendored copy without an origin', async () => {
+      const copy = '.promptscript/vendor/github.com/acme/a/base';
+      const main = `${META}@inherit ./${copy}\n@standards {\n  code: "b"\n}\n`;
+
+      expect(await told('main.prs', { 'main.prs': main, [`${copy}.prs`]: BASE })).toEqual({});
+    });
+
     it('should never have a value', async () => {
       const base = `${META}@standards {\n  code: "https://user:pass@example.com/x"\n  token: "sk-old"\n}\n`;
       const main = `${META}@inherit ./base\n@standards {\n  code: "https://me:word@example.com"\n  token: "sk-new"\n}\n`;
@@ -389,6 +407,7 @@ describe('resolving a project', () => {
       const found = whoSet(file, main, [{ ...result, origins }], {
         place: projectPlaceOf(file, [root])!,
         outdated: new Set(),
+        cacheDir: join(base, 'cache'),
       });
 
       expect(found.map(({ replaced }) => replaced)).toEqual(shown ? [[shown]] : []);

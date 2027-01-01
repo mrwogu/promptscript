@@ -9,7 +9,7 @@ import { parseForEditor, type OffsetRange } from '@promptscript/parser';
 import type { ResolvedAST } from '@promptscript/resolver';
 import { relative, sep } from 'node:path';
 import type { ProjectKnowledge } from './open-file-result.js';
-import { isInside } from './project-place.js';
+import { isInCopy, isInside } from './repository-copy.js';
 
 /** The most replaced places in one hover. */
 const MAX_REPLACED = 5;
@@ -28,7 +28,12 @@ export interface WhoSet extends OffsetRange {
   readonly replaced: readonly string[];
 }
 
-type WhoSetKnowledge = Pick<ProjectKnowledge, 'place' | 'outdated'>;
+type WhoSetKnowledge = Pick<ProjectKnowledge, 'place' | 'outdated' | 'cacheDir'>;
+
+interface FileName {
+  readonly path: string;
+  readonly note: string;
+}
 
 type Resolved = Pick<ResolvedAST, 'canonicalAst' | 'provenance' | 'origins' | 'errors'>;
 
@@ -36,29 +41,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** The value of a path without list items. Nothing when dots in names give two ways to read it. */
-function valueAt(ast: DeepReadonly<CanonicalProgram>, path: string): unknown {
-  let value: unknown = Object.fromEntries(ast.blocks.map(({ name, content }) => [name, content]));
-  let rest: string | undefined = path;
-  while (rest !== undefined) {
-    if (isNodeOfType(value, 'ObjectContent') || isNodeOfType(value, 'MixedContent')) {
-      value = value.properties;
-    }
-    if (!isRecord(value)) return undefined;
-    const left: string = rest;
-    const [name, ...others] = Object.keys(value).filter(
-      (key) => left === key || left.startsWith(`${key}.`)
-    );
-    if (name === undefined || others.length > 0) return undefined;
-    value = value[name];
-    rest = left === name ? undefined : left.slice(name.length + 1);
-  }
-  return value;
+/** The fields of a value, or nothing for a text, a list and a plain value. */
+function fieldsIn(value: unknown): Record<string, unknown> | undefined {
+  const isContent = isNodeOfType(value, 'ObjectContent') || isNodeOfType(value, 'MixedContent');
+  const fields = isContent ? value.properties : value;
+  return isRecord(fields) ? fields : undefined;
 }
 
-/** Whether a path has one value and not parts which can come from several places. */
-function isPlain(ast: DeepReadonly<CanonicalProgram>, path: string): boolean {
-  return ['string', 'number', 'boolean'].includes(typeof valueAt(ast, path));
+/**
+ * The paths with one value, and not with parts which can come from several places. A path which can
+ * be read in two ways, because names can have dots, is left out. It is made once for all fields,
+ * since a search for each one would take too long in a large file.
+ */
+function plainPaths(ast: DeepReadonly<CanonicalProgram>): Set<string> {
+  const counts = new Map<string, number>();
+  const plain = new Set<string>();
+  const queue = ast.blocks.map(({ name, content }): [string, unknown] => [name, content]);
+  // The list grows while it is read
+  for (const [path, value] of queue) {
+    counts.set(path, (counts.get(path) ?? 0) + 1);
+    if (['string', 'number', 'boolean'].includes(typeof value)) plain.add(path);
+    for (const [name, field] of Object.entries(fieldsIn(value) ?? {})) {
+      queue.push([`${path}.${name}`, field]);
+    }
+  }
+  return new Set([...plain].filter((path) => counts.get(path) === 1));
 }
 
 /** The places which gave the value, in order. Nothing when the trace does not tell them surely. */
@@ -82,31 +89,38 @@ function keyOf({ file, line, column }: SourceLocation): string {
   return JSON.stringify([file, line, column]);
 }
 
-/** A place for a person. Nothing for a file which is not surely one of the project or a repository. */
+/** The name of a file for a person. Nothing when it is not surely one of the project or a repository. */
 function nameOf(
-  { file, line }: SourceLocation,
+  file: string,
   { origins }: Resolved,
-  { place: { workspace }, outdated }: WhoSetKnowledge
-): string | undefined {
+  { place: { workspace }, outdated, cacheDir }: WhoSetKnowledge
+): FileName | undefined {
   if (outdated.has(file)) return undefined;
   const origin = origins?.of(file);
   if (origin === undefined) return undefined;
   const repository = origin.kind === 'local' ? undefined : origin.repository;
-  if (!repository && !isInside(workspace, file)) return undefined;
+  if (!repository && (!isInside(workspace, file) || isInCopy(file, cacheDir))) return undefined;
   // The folder of a copy can have the address in its name
   const path = repository?.path ?? relative(workspace, file).split(sep).join('/');
   if (!PLAIN_PATH.test(path)) return undefined;
-  return `\`${path}:${line}\`${repository ? ' of a repository (not verified)' : ''}`;
+  return { path, note: repository ? ' of a repository (not verified)' : '' };
 }
 
 /** What one entry of the project tells about its fields in the open file, by their offset. */
 function answersOf(file: string, result: Resolved, knowledge: WhoSetKnowledge) {
   const answers: { offset: number; path: string; answer?: Omit<WhoSet, keyof OffsetRange> }[] = [];
+  const plain = plainPaths(result.canonicalAst!);
+  const files = new Map<string, FileName | undefined>();
+  const placeName = ({ file: from, line }: SourceLocation): string | undefined => {
+    if (!files.has(from)) files.set(from, nameOf(from, result, knowledge));
+    const name = files.get(from);
+    return name && `\`${name.path}:${line}\`${name.note}`;
+  };
   for (const entry of result.provenance.entries) {
     const here = entry.history.filter(({ source }) => source.file === file);
     if (here.length === 0) continue;
-    const places = isPlain(result.canonicalAst!, entry.path) ? placesOf(entry) : undefined;
-    const names = places?.map((source) => nameOf(source, result, knowledge));
+    const places = plain.has(entry.path) ? placesOf(entry) : undefined;
+    const names = places?.map(placeName);
     const isKnown = names?.every((name) => name !== undefined);
     for (const offset of new Set(here.flatMap(({ source }) => source.offset ?? []))) {
       const isWinner = entry.source.file === file && entry.source.offset === offset;
