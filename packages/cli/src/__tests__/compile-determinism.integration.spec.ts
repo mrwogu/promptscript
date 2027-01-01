@@ -599,7 +599,6 @@ describe('compile --check and diff --check', () => {
 
   it.each([
     ['static written as the time', TIME, 'static'],
-    ['the word timestamp as the time', TIME, 'timestamp'],
     ['backslashes in the source', /\.promptscript\//, '.promptscript\\'],
     ['another target', /target: claude/, 'target: other'],
   ])('both fail on %s, and pass after a compile', async (_name, from, to) => {
@@ -611,6 +610,19 @@ describe('compile --check and diff --check', () => {
 
     process.exitCode = undefined;
     await compileCommand({});
+    expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
+  });
+
+  it('keeps a file with a word as the time until --force', async () => {
+    const directory = await compiled();
+    await replace(join(directory, 'CLAUDE.md'), TIME, 'false');
+
+    process.exitCode = undefined;
+    await compileCommand({});
+    expect(await exitCodes()).toEqual({ compile: 1, diff: 1 });
+
+    process.exitCode = undefined;
+    await compileCommand({ force: true });
     expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
   });
 
@@ -640,7 +652,7 @@ describe('compile --check and diff --check', () => {
     expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
   });
 
-  it('both compare an example marker in a skill resource exactly', async () => {
+  it('both keep an edited skill resource which mentions a marker', async () => {
     const example = (stamp: string): string =>
       `# Example\n\n\`\`\`markdown\n<!-- PromptScript ${stamp} | source: .promptscript/project.prs | target: claude - do not edit -->\n\`\`\`\n`;
     const directory = await project('');
@@ -656,8 +668,17 @@ describe('compile --check and diff --check', () => {
 
     process.exitCode = undefined;
     await compileCommand({});
-    expect(await readFile(copy, 'utf-8')).toBe(example('2026-01-01T00:00:00.000Z'));
+    expect(await readFile(copy, 'utf-8')).toBe(example('2026-02-02T00:00:00.000Z'));
+
+    process.exitCode = undefined;
+    await compileCommand({ force: true });
     expect(await exitCodes()).toEqual({ compile: undefined, diff: undefined });
+
+    // A copy which nobody edited follows the source
+    await writeFile(resource, example('2026-03-03T00:00:00.000Z'));
+    process.exitCode = undefined;
+    await compileCommand({});
+    expect(await readFile(copy, 'utf-8')).toBe(example('2026-03-03T00:00:00.000Z'));
   });
 
   it.each(['timestamp', 'static'])(

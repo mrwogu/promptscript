@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { getSkillWrites } from '../../commands/init.js';
 import type { CliServices } from '../../services.js';
 import { executeWritePlan } from '../write-plan.js';
 
@@ -118,16 +119,31 @@ describe('executeWritePlan', () => {
   });
 
   it('allows managed PromptScript files to be updated', async () => {
-    const files = { 'managed.md': '<!-- PromptScript generated -->\nold' };
+    const marker = '<!-- PromptScript 2026-01-01T00:00:00.000Z - do not edit -->';
+    const files = { 'managed.md': `${marker}\nold` };
     const { services } = createServices(files);
 
     const result = await executeWritePlan(
-      [{ path: 'managed.md', content: '<!-- PromptScript generated -->\nnew' }],
+      [{ path: 'managed.md', content: `${marker}\nnew` }],
       services
     );
 
     expect(result.updated).toEqual(['managed.md']);
     expect(files['managed.md']).toContain('new');
+  });
+
+  it('keeps a SKILL.md of the user which mentions the marker of init', async () => {
+    const path = '.promptscript/skills/promptscript/SKILL.md';
+    const own = '---\nname: promptscript\n---\n\n```yaml\n# promptscript-generated: true\n```\n';
+    const files = { [path]: own };
+    const { services, writeFile } = createServices(files);
+
+    await expect(executeWritePlan(getSkillWrites([]), services)).rejects.toThrow(
+      'Refusing to overwrite'
+    );
+
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(files[path]).toBe(own);
   });
 
   it('does not treat prose that mentions a marker as managed content', async () => {

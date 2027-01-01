@@ -1810,8 +1810,14 @@ export interface GuardRequiresOptions {
     maxDepth: number;
 }
 
+// @internal
+export function hasCompiledMarkerHeader(content: string): boolean;
+
 // @public
 export function hashPromptBundle(bundle: object): string;
+
+// @internal
+export function hasMarkerHeader(content: string): boolean;
 
 // @internal
 export function hasPendingComposition(blocks: readonly Block[]): boolean;
@@ -3531,6 +3537,12 @@ export function mapModelToTarget(reference: string, target: string, catalog?: Mo
 
 // @public
 export const MARKDOWN_CONVENTION: OutputConvention;
+
+// @internal
+export const MARKER_SOURCE: string;
+
+// @internal
+export const MARKER_STAMP: string;
 
 // @internal
 export interface MarkerHeader {
