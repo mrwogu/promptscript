@@ -15,10 +15,34 @@ const SWITCHES = new Set(
 const SHORT_WITH_VALUE = /^-[diPqtT]*[ehmpvw]$/;
 const WITH_VALUE = new Set(
   [
-    ...['add-host', 'cap-add', 'cap-drop', 'cpus', 'device', 'entrypoint', 'env', 'env-file'],
-    ...['gpus', 'group-add', 'hostname', 'label', 'memory', 'mount', 'name', 'net', 'network'],
-    ...['platform', 'publish', 'pull', 'restart', 'security-opt', 'shm-size', 'tmpfs', 'ulimit'],
-    ...['userns', 'volume', 'workdir'],
+    'add-host',
+    'cap-add',
+    'cap-drop',
+    'cpus',
+    'device',
+    'entrypoint',
+    'env',
+    'env-file',
+    'gpus',
+    'group-add',
+    'hostname',
+    'label',
+    'memory',
+    'mount',
+    'name',
+    'net',
+    'network',
+    'platform',
+    'publish',
+    'pull',
+    'restart',
+    'security-opt',
+    'shm-size',
+    'tmpfs',
+    'ulimit',
+    'userns',
+    'volume',
+    'workdir',
   ].map((name) => `--${name}`)
 );
 
