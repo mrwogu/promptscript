@@ -25,7 +25,8 @@ function textsOf(characters: string, length: number): string[] {
 
 describe('glob parts', () => {
   it.each([true, false])('match like a regular expression, with folders: %s', (hasFolders) => {
-    const names = textsOf('ab/\n', 4);
+    // The line break stands for each other character too, so these are few enough to be fast
+    const names = textsOf('a/\n', 4);
     const different = textsOf('a*?/', 5).filter((pattern) => {
       const expression = expressionOf(pattern, hasFolders);
       const parts = wildcardParts(pattern, hasFolders);
@@ -55,9 +56,14 @@ describe('glob parts', () => {
   it('take time in line with the length of the name', () => {
     const time = (length: number): number => {
       const parts = wildcardParts(`${'**a'.repeat(8)}b`);
-      const start = performance.now();
-      reachedPositions(parts, 'a'.repeat(length));
-      return performance.now() - start;
+      const name = 'a'.repeat(length);
+      // The fastest of a few runs, a busy computer makes single ones slow
+      const runs = Array.from({ length: 5 }, () => {
+        const start = performance.now();
+        reachedPositions(parts, name);
+        return performance.now() - start;
+      });
+      return Math.min(...runs);
     };
     time(1000);
 

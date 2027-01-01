@@ -34,12 +34,22 @@ describe('PS051: valid-only-for', () => {
     ['one name', 'claude', []],
     ['a list', ['claude', 'cursor'], []],
     ['a typo', ['cluade'], ['error: @skills "s": unknown target "cluade" in onlyFor']],
+    ['no plain word', ['q7w8e9r0'], ['error: @skills "s": unknown target in onlyFor']],
     ['no name', [], ['error: @skills "s": onlyFor must name at least one target']],
     ['a number', 1, ['error: @skills "s": onlyFor must name at least one target']],
   ])('checks %s', (_name, onlyFor, expected) => {
     expect(messages({ skills: { s: { content: 'x', onlyFor } } })).toEqual(
       expected.map((message) => `PS051 ${message}`)
     );
+  });
+
+  it('does not repeat a name which is no plain word in the list of an entry', () => {
+    const blocks = { agents: { a: { content: 'x', onlyFor: ['codex', 'q7w8e9r0'] } } };
+
+    expect(messages(blocks, { targets })).toEqual([
+      'PS051 error: @agents "a": unknown target in onlyFor',
+      'PS051 warning: @agents "a": no configured target gets this entry, onlyFor names "codex", a target which is not shown',
+    ]);
   });
 
   it('knows the name of a configured target which is not built in', () => {

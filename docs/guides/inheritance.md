@@ -1204,6 +1204,8 @@ Error: Type mismatch for parameter 'port': expected number, got string
 Error: Type mismatch for parameter 'mode': expected enum("dev", "prod"), got "staging"
 ```
 
+The message repeats a wrong value only when it is a plain word. For another value it has the type.
+
 **Too much filled text:**
 
 ```
