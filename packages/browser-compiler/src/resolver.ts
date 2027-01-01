@@ -1065,7 +1065,11 @@ export class BrowserResolver {
               resolvedParent.blocks
             )
           : recordRedefinedSkills(resolvedParent.blocks, inherited.blocks, ast.loc.file);
-        history.mergeImport(resolvedParent.blocks, { before: ast.blocks, after: blocks });
+        history.mergeImport(
+          resolvedParent.blocks,
+          { before: ast.blocks, after: blocks },
+          () => parentWins
+        );
         if (parentWins) {
           errors.push(
             ...findSealedMergeErrors(resolvedParent.blocks, blocks, ast.blocks),
@@ -1187,10 +1191,12 @@ export class BrowserResolver {
           this.logger.debug(`Merging import${use.alias ? ` as "${use.alias}"` : ''}`);
           const { blocks: blocksBefore } = result;
           result = resolveUseImport(result, use, resolvedImport);
-          history.mergeImport(resolvedImport.blocks, {
-            before: blocksBefore,
-            after: result.blocks,
-          });
+          history.mergeImport(
+            resolvedImport.blocks,
+            { before: blocksBefore, after: result.blocks },
+            // Of two equal skills the first one stays
+            (block) => block !== 'skills'
+          );
         }
       } catch (err) {
         if (err instanceof CircularDependencyError) {
