@@ -170,8 +170,9 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
   - [x] Real-time diagnostics (errors, warnings) of one file, formatting and outline
   - [x] Completion of directives, block names, fields and fixed values from one file
   - Autocomplete of inherited values and names from other files
-  - Jump-to-definition for `@inherit` and `@use` references
-  - Hover documentation
+  - [x] Jump-to-definition for local `@inherit` and `@use`, and for names and references in one file
+  - Jump-to-definition for registry imports and names from other files
+  - [x] Hover documentation of directives, blocks and fields
   - Code actions (quick fixes)
   - Rename refactoring
 
@@ -183,9 +184,9 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 - [x] **LSP integration** (bundled language server using existing parser + validator)
 - [x] **Real-time diagnostics** - errors and warnings of one file as you type
 - [x] **Format Document** - the same result as `prs fmt`
-- [ ] **Go-to-definition** — jump to `@use` / `@inherit` targets
+- [x] **Go-to-definition** - local `@use` / `@inherit` files, and names in the same file
 - [ ] **Autocomplete** — directives, registry paths, block names
-- [ ] **Hover documentation** — inline help for directives
+- [x] **Hover documentation** - inline help for directives, blocks and fields
 - [ ] **Command palette** — compile, validate, migrate from VS Code
 - [ ] **Preview pane** — compiled output side-by-side
 - [x] **Outline view** - navigate sections easily

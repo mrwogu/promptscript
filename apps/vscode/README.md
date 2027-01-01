@@ -49,6 +49,10 @@ type, and you do not need the CLI for it.
 - **Completion** of directives with a snippet, of block names, of fields with their type and of the
   values of a fixed list, such as `risk` or `true` and `false`. Names of your own blocks and entries
   come from the open file only.
+- **Go to Definition**, also with `Ctrl+click` or `Cmd+click`: the file of a local `@use` or
+  `@inherit`, and the block, field, skill or alias which an `@extend` or `@override` of the same file
+  names. **Find All References** lists these places in the open file.
+- **Hover** shows the short text of a block, a directive or a known field.
 - **Format Document** writes the form of `prs fmt`, with the same safety check. A file with syntax
   errors is not formatted. It keeps the line endings of your file.
 - **Outline** of the blocks, and of the entries of skills, agents, commands, guards and prompts.
@@ -61,8 +65,10 @@ does not read the rule settings of `promptscript.yaml`. Run `prs validate --stri
 
 Set `promptscript.diagnostics.enable` to `false` to turn errors and warnings off.
 
-The extension reads only the text of the open file. It starts no program of your project, does not
-use the network and sends no telemetry. On vscode.dev you get the highlighting only.
+The extension reads only the text of the open file. For a local import it also looks whether the file
+is there. The path has to stay in the workspace folder, and a link in the Git repository of the
+project. It starts no program of your project, does not use the network and sends no telemetry. On
+vscode.dev you get the highlighting only.
 
 ## Highlighted Elements
 

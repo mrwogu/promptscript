@@ -298,8 +298,7 @@ export function parseTokens(
   const requestParser = acquireParser();
   try {
     requestParser.source = source;
-    // A tree with errors is read once more by its declarations, so none is needed here
-    const cst = requestParser.parseUpTo(errorLimit, tokens) ?? emptyNode('program');
+    const cst = requestParser.parseUpTo(errorLimit, tokens);
 
     // The end of the file has the offset -1
     const places = requestParser.errors.map(({ token }) => token.startOffset);
@@ -310,10 +309,15 @@ export function parseTokens(
       requestParser.parseUpTo(errorLimit, fixed);
       return requestParser.errors;
     };
-    const errors = describeParseErrors(requestParser.errors, tokens, parseAgain, source).map(
-      ({ message, line, column }) => new ParseError(message, { file: filename, line, column })
-    );
-    return { cst, errors, brokenAt };
+    // One more parse of a source with too many errors would cost what the limit saves
+    const repair = cst ? parseAgain : undefined;
+    const errors = describeParseErrors(requestParser.errors, tokens, repair, source)
+      .slice(0, errorLimit)
+      .map(
+        ({ message, line, column }) => new ParseError(message, { file: filename, line, column })
+      );
+    // A tree with errors is read once more by its declarations, so none is needed here
+    return { cst: cst ?? emptyNode('program'), errors, brokenAt };
   } finally {
     releaseParser(requestParser);
   }

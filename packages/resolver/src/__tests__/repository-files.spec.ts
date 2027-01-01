@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   assertWriteStaysInProject,
   isMissingFile,
+  isReachedInRepository,
   projectRefusal,
   registryBoundOf,
 } from '../repository-files.js';
@@ -48,6 +49,71 @@ describe.skipIf(process.platform === 'win32')('projectRefusal', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('isReachedInRepository', () => {
+  let root: string;
+  let project: string;
+
+  const link = (target: string, name: string): void => symlinkSync(target, join(project, name));
+  const isReached = (path: string, from = project): boolean =>
+    isReachedInRepository(join(from, path), from);
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'prs-reached-')));
+    project = join(root, 'repository', 'project');
+    mkdirSync(join(project, 'folder', 'deep'), { recursive: true });
+    mkdirSync(join(root, 'repository', '.git'));
+    for (const path of ['project/a.prs', 'project/folder/b.prs', 'c.prs', '.git/x']) {
+      writeFileSync(join(root, 'repository', path), 'x');
+    }
+    writeFileSync(join(root, 'outside.prs'), 'x');
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it('should follow links which stay in the repository', () => {
+    link('./folder/b.prs', 'relative.prs');
+    link('../c.prs', 'above.prs');
+    link(join(root, 'repository', 'c.prs'), 'absolute.prs');
+    link('folder/deep', 'deep');
+    link('deep/../b.prs', 'through.prs');
+    link(join(project, 'deep') + '/../b.prs', 'written-through.prs');
+    link('..', 'repository');
+    link(project, 'project');
+
+    const files = 'a.prs relative.prs above.prs absolute.prs through.prs written-through.prs';
+    for (const path of `${files} repository project`.split(' ')) {
+      expect(isReached(path), path).toBe(true);
+    }
+  });
+
+  it('should take the written path of a linked project', () => {
+    const linked = join(root, 'linked');
+    symlinkSync(project, linked);
+    link(join(linked, 'a.prs'), 'written.prs');
+
+    expect(isReached('written.prs', linked)).toBe(true);
+  });
+
+  it('should refuse all other ways', () => {
+    link(join(root, 'outside.prs'), 'absolute.prs');
+    link('../../outside.prs', 'relative.prs');
+    link('../.git/x', 'git.prs');
+    link('loop.prs', 'loop.prs');
+    link('gone', 'dangling.prs');
+    link('../..', 'parent.prs');
+    // The folder in the middle leads out, also when a file with the name is in the project
+    mkdirSync(join(root, 'far', 'deep'), { recursive: true });
+    link(join(root, 'far', 'deep'), 'hop');
+    link(join(project, 'hop') + '/../a.prs', 'hop.prs');
+
+    const files = 'absolute.prs relative.prs git.prs loop.prs dangling.prs parent.prs hop.prs';
+    for (const path of files.split(' ')) {
+      expect(isReached(path), path).toBe(false);
+    }
+    expect(isReached('gone.prs')).toBe(false);
+    expect(isReached('../../outside.prs')).toBe(false);
   });
 });
 
