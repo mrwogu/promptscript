@@ -261,6 +261,8 @@ describe('a line of a shell', () => {
     expect(canCommandHaveSecret(['sqlcmd', '-Q', 'SELECT 1;', '-P', '${PASS}'])).toBe(false);
     expect(canCommandHaveSecret(['mysql', '-e', 'select 1; select 2', '-P', '3306'])).toBe(false);
     expect(canCommandHaveSecret(['zip', 'a.zip', '(PDF) Report.pdf'])).toBe(false);
+    const finds = 'find . -exec unzip -t {} ; -exec scp -P 2222 {} backup:/incoming/ ;'.split(' ');
+    expect(canCommandHaveSecret(finds)).toBe(false);
   });
 
   it('counts an unknown option only in the command of a server', () => {

@@ -256,11 +256,15 @@ export function canHaveSecret(text: string, commands?: readonly string[]): boole
 const NAMED_ARGUMENT = /^([\w.-]+)[=:]([\s\S]*)$/;
 const NAME_ARGUMENT = /^(?:-[\w.-]+|(?:api[_-]?)?(?:key|token|secret|password))$/i;
 
-/** An argument with a separator as one word, so the options behind it count for the same program */
+/**
+ * An argument with a separator as one word, so the options behind it count for the same program.
+ * One which is only a separator ends a command, as in `find -exec`.
+ */
 function oneWordEach(parts: readonly string[]): string {
+  const isText = (part: string): boolean => SEPARATORS.test(part) && /[^;&|()`\s]/.test(part);
   return parts
     .map(masked)
-    .map((part) => (SEPARATORS.test(part) ? part.replaceAll(/[;&|()`\s]/g, '_') : part))
+    .map((part) => (isText(part) ? part.replaceAll(/[;&|()`\s]/g, '_') : part))
     .join(' ');
 }
 
