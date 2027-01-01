@@ -122,7 +122,8 @@ function answersOf(file: string, result: Resolved, knowledge: WhoSetKnowledge) {
     const places = plain.has(entry.path) ? placesOf(entry) : undefined;
     const names = places?.map(placeName);
     const isKnown = names?.every((name) => name !== undefined);
-    for (const offset of new Set(here.flatMap(({ source }) => source.offset ?? []))) {
+    // A place in an open file always has an offset
+    for (const offset of new Set(here.map(({ source }) => source.offset!))) {
       const isWinner = entry.source.file === file && entry.source.offset === offset;
       const answer = isKnown && {
         winner: isWinner ? undefined : names!.at(-1),

@@ -342,6 +342,42 @@ describe('resolving a project', () => {
         code: '**Set here.** It replaces `base.prs:3`.',
         x: '**Set here.** It replaces `base.prs:4`.',
       });
+      expect(await told('base.prs', { 'main.prs': main })).toEqual({
+        code: '**Not used here.** The value comes from `main.prs:4`.',
+        x: '**Not used here.** The value comes from `main.prs:5`.',
+      });
+    });
+
+    it.each([
+      ['a block twice', `@inherit ./base\n@standards { code: "b" }\n@standards { code: "c" }\n`],
+      [
+        'a file which is imported again',
+        `@use ./base\n@override standards.code { "b" }\n@use ./base\n`,
+      ],
+      ['a block above its import', `@standards { code: "b" }\n@inherit ./base\n`],
+    ])('should tell nothing when the history does not tell it surely: %s', async (_, text) => {
+      expect(await told('main.prs', { 'main.prs': META + text })).toEqual({});
+    });
+
+    it('should tell nothing about the files of a project which is in the cache', async () => {
+      const main = `${META}@inherit ./base\n@standards {\n  code: "b"\n}\n`;
+      const files = { 'promptscript.yaml': CONFIG, 'main.prs': main, 'base.prs': BASE };
+
+      const result = await resolve(files, { 'main.prs': main }, { cacheDir: base });
+
+      expect(result.files.get(join(root, 'main.prs'))?.whoSet).toEqual([]);
+    });
+
+    it('should tell nothing about a text which is made of several skills', async () => {
+      const skillWith = (description: string): string =>
+        `${META}@skills {\n  s: { description: "${description}" content: "c" }\n}\n`;
+      const main = `${META}@inherit ./base\n@skills {\n  s: { description: "b" content: "d" }\n  @use ./part\n}\n@extend skills.s { content: "e" }\n`;
+
+      const files = { 'main.prs': main, 'base.prs': skillWith('a'), 'part.prs': skillWith('p') };
+
+      expect(await told('main.prs', files)).toEqual({
+        description: '**Set here.** It replaces `base.prs:3`.',
+      });
     });
 
     it('should tell which place wins', async () => {
@@ -473,32 +509,36 @@ describe('resolving a project', () => {
       }
     );
 
-    it.each([
+    it.each<[string, object | undefined, string | undefined, string?]>([
       ['a repository', repositoryOf('base/a.prs'), '`base/a.prs:3` of a repository (not verified)'],
       ['an unknown place', undefined, undefined],
       ['a path with a login', repositoryOf('https:/me:word@host/a.prs'), undefined],
       ['a path with Markdown', repositoryOf('a`[x](y).prs'), undefined],
-    ])('should not say more than the path in the repository: %s', async (_, origin, shown) => {
-      const main = `${META}@inherit ./base\n@standards {\n  code: "b"\n}\n`;
-      write({ 'promptscript.yaml': CONFIG, 'main.prs': main, 'base.prs': BASE });
-      const file = join(root, 'main.prs');
-      const result = await createEditorResolver({
-        registryPath: join(root, 'registry'),
-        localPath: join(root, '.promptscript'),
-        projectRoot: root,
-      }).resolve(file);
-      const origins = {
-        of: (path: string) => (path === file ? { kind: 'local', path: 'main.prs' } : origin),
-      } as unknown as typeof result.origins;
+      ['a local file in the cache', { kind: 'local', path: 'base.prs' }, undefined, 'work'],
+    ])(
+      'should not say more than the path in the repository: %s',
+      async (_, origin, shown, cache = 'cache') => {
+        const main = `${META}@inherit ./base\n@standards {\n  code: "b"\n}\n`;
+        write({ 'promptscript.yaml': CONFIG, 'main.prs': main, 'base.prs': BASE });
+        const file = join(root, 'main.prs');
+        const result = await createEditorResolver({
+          registryPath: join(root, 'registry'),
+          localPath: join(root, '.promptscript'),
+          projectRoot: root,
+        }).resolve(file);
+        const origins = {
+          of: (path: string) => (path === file ? { kind: 'local', path: 'main.prs' } : origin),
+        } as unknown as typeof result.origins;
 
-      const found = whoSet(file, main, [{ ...result, origins }], {
-        place: projectPlaceOf(file, [root])!,
-        outdated: new Set(),
-        cacheDir: join(base, 'cache'),
-      });
+        const found = whoSet(file, main, [{ ...result, origins }], {
+          place: projectPlaceOf(file, [root])!,
+          outdated: new Set(),
+          cacheDir: join(base, cache),
+        });
 
-      expect(found.map(({ replaced }) => replaced)).toEqual(shown ? [[shown]] : []);
-    });
+        expect(found.map(({ replaced }) => replaced)).toEqual(shown ? [[shown]] : []);
+      }
+    );
   });
 
   it.skipIf(process.platform === 'win32')(
