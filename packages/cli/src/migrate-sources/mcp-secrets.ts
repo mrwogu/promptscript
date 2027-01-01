@@ -1,6 +1,6 @@
 import { isContainerUser } from './container-user.js';
 import { hasKnownPassword, programPlace, SEPARATORS } from './known-password.js';
-import { hasShortPassword } from './short-password.js';
+import { commandName, hasShortPassword } from './short-password.js';
 
 /** Names of secrets. A word such as `licenseKey` counts by its end, and `author` is no `auth`. */
 const SECRET_NAMES = [
@@ -256,6 +256,23 @@ export function canHaveSecret(text: string, commands?: readonly string[]): boole
 const NAMED_ARGUMENT = /^([\w.-]+)[=:]([\s\S]*)$/;
 const NAME_ARGUMENT = /^(?:-[\w.-]+|(?:api[_-]?)?(?:key|token|secret|password))$/i;
 
+/** Programs which make commands out of their arguments, so a separator can end one there */
+const COMMAND_RUNNERS = new Set(
+  'cmd eval fd find parallel powershell pwsh ssh watch wsl'.split(' ')
+);
+
+/**
+ * Whether the arguments have the literal password of a known program. No shell reads them, so a
+ * separator in one is text, and the options behind it count for the same program.
+ */
+function hasPasswordArgument(parts: readonly string[]): boolean {
+  if (parts.some((part) => COMMAND_RUNNERS.has(commandName(part)))) return false;
+  const words = parts.map((part) =>
+    SEPARATORS.test(part) ? masked(part).replaceAll(/[;&|()`\s]/g, '_') : masked(part)
+  );
+  return hasKnownPassword(words.join(' '));
+}
+
 /** Whether a command can have a literal secret. The whole of an argument is a value. */
 export function canCommandHaveSecret(parts: readonly string[]): boolean {
   const line = parts.join(' ');
@@ -264,7 +281,7 @@ export function canCommandHaveSecret(parts: readonly string[]): boolean {
   const quoted = /["']/.test(line)
     ? String.raw`\ ${line}`
     : parts.map((part) => (SEPARATORS.test(part) ? `"${part}"` : part)).join(' ');
-  if (canHaveSecret(line, [quoted])) return true;
+  if (canHaveSecret(line, [quoted]) || hasPasswordArgument(parts)) return true;
   if (hasShortPassword(parts.map(masked))) return true;
   return parts.some((part, index) => {
     const [, name = part, own] = NAMED_ARGUMENT.exec(part) ?? [];
