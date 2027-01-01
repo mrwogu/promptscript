@@ -451,12 +451,14 @@ async function isSameInTarget(
   if (content === undefined) return false;
   if (isSame(content)) return true;
   if (isResource || content.includes(PLACEHOLDER)) return false;
-  const text = withMadeFrontmatter(
-    withoutMarker(content, source, header),
-    desired,
-    basename(folder)
-  );
-  return isSame(await format({ ...output, content: text }, output.content));
+  // The layout can change the header too, so it is taken out after it
+  const bare = withoutMarker(content, source, undefined);
+  const text = withMadeFrontmatter(bare, desired, basename(folder));
+  const laidOut = await format({ ...output, content: text }, output.content);
+  if (bare === withoutMarker(content, undefined, undefined)) return isSame(laidOut);
+  const lines = withoutMarker(laidOut, source, undefined).split('\n');
+  takeOutHeader(lines, header);
+  return lines.join('\n').trimEnd() === desired;
 }
 
 /** The text of a file in the folder to which a link leads, if that is still the same one. */

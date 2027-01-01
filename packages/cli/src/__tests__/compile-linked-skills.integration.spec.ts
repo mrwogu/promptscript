@@ -369,6 +369,32 @@ describe('compile with a skill folder which is a link', () => {
       expect(await compile({ check: true })).toBe(code);
     });
 
+    it.each([
+      ['at the top', 'Read me.\n'],
+      ['below a title', '# Notes\n\nRead me.\n'],
+    ])('takes a header with another list bullet as the same, %s', async (_name, nested) => {
+      const own = SOURCE.replace('description', 'references:\n  - docs/SKILL.md\ndescription');
+      const written = '.claude/skills/x/docs/SKILL.md';
+      const target = '.agents/skills/x/docs/SKILL.md';
+      await project();
+      await write(OWN, own);
+      await write('.promptscript/skills/x/docs/SKILL.md', nested);
+      await rm('.agents', { recursive: true });
+      await config('  - claude\n', 'output:\n  header: "- Notice"\n');
+      expect(await compile()).toBeUndefined();
+      const generated = await read(written);
+      expect(generated).toContain('\n- Notice\n');
+      await write(SKILL, own);
+      await write(target, generated.replace('- Notice', '* Notice'));
+      await rm('.claude/skills/x', { recursive: true });
+      await link('../../.agents/skills/x');
+
+      await expectNoDrift();
+
+      await write(target, generated.replace('- Notice', '* Other'));
+      expect(await compile({ check: true })).toBe(1);
+    });
+
     it('stops when the skill is removed', async () => {
       await linkedProject();
       await rm('.promptscript/skills/x', { recursive: true });

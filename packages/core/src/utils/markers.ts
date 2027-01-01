@@ -100,15 +100,16 @@ export function isGeneratedByPromptScript(content: string): boolean {
 /** @internal The time of a marker, or the word which stands for no time. */
 export const MARKER_STAMP = String.raw`(?:static|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)`;
 
-// A path can have a plain `|` in it, but not the field which follows it
-const SOURCE_PATH = String.raw`(?:(?! \| target: )[^\n])+`;
+// A file name can hold a `|`, also ` | target: `, so the last one names the target. A second
+// ` | source: ` makes no marker. A formatter name is one word
+const FIELDS = String.raw` \| source: (?:(?! \| source: )[^\n])+ \| target: [^\s|]+`;
 
 /** @internal What a marker names behind its time. Older releases wrote none of it. */
-export const MARKER_SOURCE = String.raw`(?: \| source: ${SOURCE_PATH} \| target: [\w-]+)?`;
+export const MARKER_SOURCE = `(?:${FIELDS})?`;
 
 // A source and a target make the line clear enough, also when the time was changed by hand. It
 // still has to look like a time or be `static`, so a word such as `false` is no stamp
-const ANY_STAMP_WITH_SOURCE = String.raw`(?:static|\d[^\s|]*) \| source: ${SOURCE_PATH} \| target: [\w-]+`;
+const ANY_STAMP_WITH_SOURCE = String.raw`(?:static|\d[^\s|]*)` + FIELDS;
 
 // The words which some release wrote behind the YAML prefix in place of a time: `init`,
 // `migrate`, the hook scripts and `governance codeowners`

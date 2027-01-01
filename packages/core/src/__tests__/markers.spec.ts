@@ -353,3 +353,44 @@ describe('hasMarkerHeader', () => {
     expect(hasCompiledMarkerHeader(content)).toBe(false);
   });
 });
+
+describe('the fields of a marker', () => {
+  const marker = (source: string, target: string): string[] => [
+    `<!-- PromptScript static | source: ${source} | target: ${target} - do not edit -->\n`,
+    `---\n# promptscript-generated: static | source: ${source} | target: ${target}\n---\n`,
+  ];
+
+  it.each([
+    ['project | target: x.prs', 'claude'],
+    ['a | b | target: | target: c.prs', 'claude'],
+    ['a.prs', 'custom.md'],
+    ['a.prs', '@acme/tool:v2'],
+  ])('can be the source %j and the target %j', (source, target) => {
+    for (const content of marker(source, target)) {
+      expect(hasMarkerHeader(content)).toBe(true);
+      expect(hasCompiledMarkerHeader(content)).toBe(true);
+    }
+  });
+
+  it.each([
+    '# promptscript-generated: static | source: a.prs | target: claude is written here\n',
+    '---\n# promptscript-generated: static | source: a | target: claude | more\n---\n',
+    '# promptscript-generated: static | source: a | target: b | source: a | target: claude\n',
+    '<!-- PromptScript static | source: a.prs | target: claude - do not edit --> starts it\n',
+  ])('does not take %j', (content) => {
+    expect(hasMarkerHeader(content)).toBe(false);
+  });
+
+  it.each([' | target: x', ' | target: x ', ' | source: x', ' ', 'x'])(
+    'are read in linear time with many of %j',
+    (part) => {
+      const line = `# promptscript-generated: static | source: ${part.repeat(100_000)} |`;
+      const html = `<!-- PromptScript static | source: ${part.repeat(100_000)} |`;
+      const start = performance.now();
+
+      expect(hasMarkerHeader(line)).toBe(false);
+      expect(hasMarkerHeader(html)).toBe(false);
+      expect(performance.now() - start).toBeLessThan(1000);
+    }
+  );
+});
