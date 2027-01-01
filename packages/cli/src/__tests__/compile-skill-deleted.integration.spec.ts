@@ -221,6 +221,20 @@ describe('the copy of a deleted skill without markers', () => {
   });
 
   it.each<[string, () => Promise<unknown>]>([
+    ['its SKILL.md', () => write(`${CLAUDE}/SKILL.md`, skillFile('Mine.'))],
+    ['an added file', () => write(`${CLAUDE}/LICENSE`, 'Mine.\n')],
+    ['a deleted resource', () => rm(`${CLAUDE}/references/r.md`)],
+  ])('stays in the folder of the tool when the user changed %s there', async (_, change) => {
+    await createProject();
+    await deleteSource();
+    await change();
+
+    expect(await compile({ force: true })).toBeUndefined();
+
+    expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(true);
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
     ['is missing', () => rm(`${UNIVERSAL}/references/r.md`)],
     ['is a link now', () => replaceByLink(`${UNIVERSAL}/references/r.md`)],
   ])('stays when compile fails because a declared resource %s', async (_, change) => {

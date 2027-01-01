@@ -1490,8 +1490,9 @@ A compile without `--force` does not overwrite such a file on its own, also when
 a new skill at the old path. At a terminal it asks about each one. It removes it only after you confirm the question, and it asks again
 when the file changed in the meantime. `output.overwrite: true` keeps it too and warns. At the
 question about one file, "All" does not reach such a file, which is asked about on its own.
-`--force` is your yes for one run: it overwrites and removes these files. The record stays when
-you remove only the `SKILL.md`.
+`--force` is your yes for one run: it overwrites and removes these files. A directory in which
+you added, removed or changed a file is your own skill, so nothing removes its files, also not
+`--force`. The record stays when you remove only the `SKILL.md`.
 When a `.prs` file or a registry also has the skill, `prs compile` reports a conflict instead
 and keeps the directory.
 `--force` writes the other content to `SKILL.md` and leaves the other files.

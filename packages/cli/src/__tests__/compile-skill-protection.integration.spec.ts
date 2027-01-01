@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
-import { chmod, rename, rm } from 'node:fs/promises';
+import { chmod, rename, rm, symlink } from 'node:fs/promises';
 import { diffCommand } from '../commands/diff.js';
 import * as pager from '../output/pager.js';
 import { defaultPrompts } from '../services.js';
@@ -279,5 +279,146 @@ describe('the state of a recovered copy', () => {
 
     expect(confirm).toHaveBeenCalledOnce();
     expect(await read(path)).toBe(skill('Newer.'));
+  });
+});
+
+describe('a link at the old place which leads to the moved skill', () => {
+  it.skipIf(process.platform === 'win32').each([
+    ['with the universal folder', false],
+    ['in the folder of the tool', true],
+  ])('is no source, %s', async (_, claudeOnly) => {
+    const copy = await createProject({ claudeOnly, resources: { 'data/d.txt': 'D\n' } });
+    await rm(copy, { recursive: true });
+    await rename(SOURCE, copy);
+    await symlink(`../../${copy}`, SOURCE, 'dir');
+
+    await expectSettled();
+
+    expect(printed()).toContain(KEPT);
+    expect(await read(`${copy}/SKILL.md`)).toBe(skill('Text.'));
+    expect(await read(`${copy}/data/d.txt`)).toBe('D\n');
+    const { files } = await manifest();
+    expect(files[`${copy}/SKILL.md`]).toMatchObject({ origin: 'file', recovered: true });
+  });
+});
+
+describe('a source which moved to another place', () => {
+  it('is the recorded one, so the next edit is written', async () => {
+    const copy = await createProject({ claudeOnly: true });
+    await write(
+      'promptscript.yaml',
+      `${await read('promptscript.yaml')}registry:\n  path: ./registry\n`
+    );
+    await project('@skills { alpha: { description: "Alpha skill" } }\n');
+    await expectSettled();
+    await write('registry/@skills/.keep', '');
+    await rename(SOURCE, 'registry/@skills/alpha');
+    await expectSettled();
+    const { files } = await manifest();
+    expect(files[`${copy}/SKILL.md`]?.source).toBe('registry/@skills/alpha/SKILL.md');
+
+    await write('registry/@skills/alpha/SKILL.md', skill('Edited.'));
+
+    expect(await compile()).toBeUndefined();
+    expect(await read(`${copy}/SKILL.md`)).toContain('Edited.');
+  });
+});
+
+describe('a changed skill in the folder of the tool', () => {
+  it.each<[string, (copy: string) => Promise<unknown>]>([
+    ['one more file', (copy) => write(`${copy}/LICENSE`, 'Mine.\n')],
+    ['one file less', (copy) => rm(`${copy}/data/d.txt`)],
+  ])('stays at the first compile with --force, with %s', async (_, change) => {
+    const copy = await createProject({ claudeOnly: true, resources: { 'data/d.txt': 'D\n' } });
+    await rm(copy, { recursive: true });
+    await rename(SOURCE, copy);
+    await change(copy);
+
+    expect(await compile({ force: true })).toBeUndefined();
+
+    expect(await read(`${copy}/SKILL.md`)).toBe(skill('Text.'));
+  });
+
+  it('is not asked about at the first compile', async () => {
+    const copy = await createProject({ claudeOnly: true });
+    await rm(copy, { recursive: true });
+    await rename(SOURCE, copy);
+    await write(`${copy}/LICENSE`, 'Mine.\n');
+    const confirm = vi.spyOn(defaultPrompts, 'confirm').mockResolvedValue(true);
+
+    await atTerminal(async () => {
+      expect(await compile()).toBeUndefined();
+    });
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(await read(`${copy}/SKILL.md`)).toBe(skill('Text.'));
+  });
+
+  it('keeps a removed resource as an edit when --force comes first', async () => {
+    const copy = await createProject({ resources: { 'references/r.md': 'R\n' } });
+    await rm(SOURCE, { recursive: true });
+    await rm(`${copy}/references/r.md`);
+
+    expect(await compile({ force: true })).toBeUndefined();
+
+    expect(existsSync(`${copy}/SKILL.md`)).toBe(true);
+  });
+});
+
+describe('the old source which comes back beside an edited recovered file', () => {
+  const RESOURCE = 'data/d.txt';
+
+  async function comeBack(mode?: number): Promise<string> {
+    const copy = await createProject({ resources: { [RESOURCE]: 'D\n' } });
+    await move(copy);
+    await write(`${SOURCE}/SKILL.md`, skill('Text.'));
+    await write(`${SOURCE}/${RESOURCE}`, 'D\n');
+    if (mode !== undefined) await chmod(`${SOURCE}/${RESOURCE}`, mode);
+    await config(['claude', 'codex'], '', '  overwrite: true\n');
+    return copy;
+  }
+
+  it('does not overwrite it at a later compile with output.overwrite', async () => {
+    const copy = await comeBack();
+    await write(`${copy}/${RESOURCE}`, 'Edited.\n');
+
+    expect(await compile()).toBeUndefined();
+    expect(await compile()).toBeUndefined();
+
+    expect(await read(`${copy}/${RESOURCE}`)).toBe('Edited.\n');
+  });
+
+  it.skipIf(process.platform === 'win32')('does not change its mode later', async () => {
+    const copy = await comeBack(0o755);
+
+    expect(await compile()).toBeUndefined();
+    expect(await compile()).toBeUndefined();
+
+    expect(statSync(`${copy}/${RESOURCE}`).mode & 0o111).toBe(0);
+    expect(await compile({ check: true })).toBeUndefined();
+  });
+});
+
+describe('a marked skill with a file which the manifest does not list', () => {
+  it('goes with its source, and the file is named', async () => {
+    await enterDirectory();
+    await config(['claude']);
+    await write(
+      'promptscript.yaml',
+      (await read('promptscript.yaml')).replace('  markers: none\n', '')
+    );
+    await project();
+    await write(`${SOURCE}/SKILL.md`, skill('Text.'));
+    await write(`${SOURCE}/data/d.txt`, 'D\n');
+    await expectSettled();
+    await write(`${CLAUDE}/data/mine.txt`, 'Mine.\n');
+    await rm(SOURCE, { recursive: true });
+    printed();
+
+    expect(await compile()).toBeUndefined();
+
+    expect(printed()).toContain('the manifest does not list them');
+    expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(false);
+    expect(await read(`${CLAUDE}/data/mine.txt`)).toBe('Mine.\n');
   });
 });
