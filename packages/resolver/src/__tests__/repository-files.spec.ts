@@ -11,12 +11,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  hasEntry,
   assertWriteStaysInProject,
   isMissingFile,
   isReachedInRepository,
   projectRefusal,
   registryBoundOf,
 } from '../repository-files.js';
+
+describe('hasEntry', () => {
+  it.each([true, false])('should find no path which the system refuses, follows: %s', (follows) => {
+    // A path cannot have such a character, and a name cannot be so long
+    for (const path of ['a\0b', 'x'.repeat(5000)]) expect(hasEntry(path, follows)).toBe(false);
+  });
+});
 
 describe('isMissingFile', () => {
   it('should know only the errors of the file system for a missing file', () => {

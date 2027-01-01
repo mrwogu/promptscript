@@ -928,6 +928,10 @@ A value which is gone has no entry. The value which had it gets a `removed` step
 field or a text away. The text output shows it as `took away <path> <- <source>`. An equal text
 which a list has only once after a merge is not removed.
 
+Two files can set a field to the same value. Then `source` is the place whose value is used, so a
+change there changes the result. It is the same place as for two different values. A list, a map and
+the text of a block are joined from both files, so they have no such place. The fields of a map do.
+
 When a `SKILL.md` file gives another value to a field of a skill, the step has the action `replaced`
 and names the place in this file.
 
