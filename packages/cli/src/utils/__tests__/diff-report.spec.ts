@@ -182,6 +182,14 @@ describe('buildCompilationDiff', () => {
           },
         ],
         [
+          'comment.md',
+          {
+            path: 'comment.md',
+            content:
+              '<!-- PromptScript static | source: a | target: b.prs | target: cursor - do not edit -->\nnew\n',
+          },
+        ],
+        [
           'inside.md',
           createOutput('inside.md', 'inside\n', 'github', join(projectRoot, 'src/entry.prs')),
         ],
@@ -201,6 +209,11 @@ describe('buildCompilationDiff', () => {
           path: 'yaml.md',
           target: 'cursor',
           source: 'marker.prs',
+        }),
+        expect.objectContaining({
+          path: 'comment.md',
+          target: 'cursor',
+          source: 'a | target: b.prs',
         }),
         expect.objectContaining({
           path: 'inside.md',

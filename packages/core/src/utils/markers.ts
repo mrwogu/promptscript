@@ -81,20 +81,15 @@ export function stripPromptScriptMarkers(content: string): string {
 }
 
 /**
- * Check whether content starts with a PromptScript generation marker.
- *
- * Only the head of the file is inspected so markers quoted inside prose are
- * not mistaken for a generation marker.
+ * Check whether a file was produced by PromptScript, so it is not read as a source.
+ * The same check as {@link hasMarkerHeader}.
  *
  * @param content - File content to inspect
- * @returns True when the file was produced by PromptScript
+ * @returns True when the file has a generated header
  * @internal Used by the CLI and resolver for generated file markers.
  */
 export function isGeneratedByPromptScript(content: string): boolean {
-  const head = new RegExp(
-    `^\\s*(?:${YAML_MARKER}|${TYPESCRIPT_MARKER}|${LEGACY_TYPESCRIPT_MARKER}|${HTML_MARKER})`
-  );
-  return content.split('\n', 5).some((line) => head.test(line));
+  return hasMarkerHeader(content);
 }
 
 /** @internal The time of a marker, or the word which stands for no time. */
