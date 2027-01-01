@@ -7,9 +7,8 @@ import {
   BLOCK_TYPES,
   CONTEXTUAL_DIRECTIVES,
   CONTEXTUAL_OPERATION_DIRECTIVES,
-  EDITOR_CATALOGUE,
 } from '@promptscript/core';
-import { getCompletionContext, hasFieldSeparator } from '@promptscript/parser';
+import { getCompletions, type CompletionEntry } from '@promptscript/parser/editor';
 
 export const PRS_LANGUAGE_ID = 'promptscript';
 const CONTROL_DIRECTIVES = ['@meta', '@inherit', '@extend', '@use', ...CONTEXTUAL_DIRECTIVES];
@@ -372,93 +371,59 @@ export function registerPrsLanguage(monaco: typeof Monaco): void {
   });
 }
 
-/** The text behind a column, from the next line with more than spaces and a comment. */
-function textBehind(model: Monaco.editor.ITextModel, line: number, column: number): string {
-  let text = model.getLineContent(line).slice(column - 1);
-  let next = line;
-  while (/^\s*(?:#.*)?$/.test(text) && next < model.getLineCount()) {
-    text = model.getLineContent(++next);
-  }
-  return text.trimStart();
-}
-
 /**
- * Get autocomplete suggestions for PRS.
+ * Get autocomplete suggestions for PRS, the same ones as the VS Code extension has.
  */
 export function createPrsCompletionProvider(
   monaco: typeof Monaco
 ): Monaco.languages.CompletionItemProvider {
   return {
-    triggerCharacters: ['@'],
+    // A dot comes behind the block of an `@extend`
+    triggerCharacters: ['@', '.'],
     provideCompletionItems: (model: Monaco.editor.ITextModel, position: Monaco.Position) => {
-      const word = model.getWordUntilPosition(position);
-      const textBefore = model.getValueInRange({
-        startLineNumber: 1,
-        startColumn: 1,
-        endLineNumber: position.lineNumber,
-        endColumn: position.column,
-      });
-      // "@" is not a word character, so it has to be taken into the range by hand
-      const hasAt = textBefore.charAt(textBefore.length - word.word.length - 1) === '@';
-      const context = getCompletionContext(textBefore, textBefore.length);
-
-      const range = {
-        startLineNumber: position.lineNumber,
-        endLineNumber: position.lineNumber,
-        startColumn: hasAt ? word.startColumn - 1 : word.startColumn,
-        // The word until the cursor ends at it, the whole word is replaced
-        endColumn: model.getWordAtPosition(position)?.endColumn ?? word.endColumn,
-      };
-      const rest = model.getLineContent(position.lineNumber).slice(range.endColumn - 1);
-      // A brace or a separator can stand on a later line
-      const behind = textBehind(model, position.lineNumber, range.endColumn);
-
       const { CompletionItemKind, CompletionItemInsertTextRule } = monaco.languages;
-      const directives = (): Monaco.languages.CompletionItem[] =>
-        EDITOR_CATALOGUE.map(({ name, description, snippet }) => ({
-          label: `@${name}`,
-          kind: CompletionItemKind.Keyword,
-          // In front of other text the rest of a snippet would double it
-          ...(rest.trim() || behind.startsWith('{')
-            ? { insertText: `@${name}` }
-            : {
-                insertText: snippet,
-                insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet,
-              }),
-          documentation: description,
-          range,
-        }));
-      switch (context.kind) {
-        case 'none':
-        case 'path':
-          return { suggestions: [] };
-        case 'block':
+      const kinds: Record<CompletionEntry['kind'], Monaco.languages.CompletionItemKind> = {
+        directive: CompletionItemKind.Keyword,
+        field: CompletionItemKind.Field,
+        value: CompletionItemKind.EnumMember,
+        block: CompletionItemKind.Module,
+        entry: CompletionItemKind.Reference,
+      };
+      const entries = getCompletions(model.getValue(), model.getOffsetAt(position), {
+        snippets: true,
+      });
+      // The entries of one place replace the same word
+      let replaced: { start: number; end: number; range: Monaco.IRange } | undefined;
+      const rangeOf = ({ start, end }: CompletionEntry): Monaco.IRange => {
+        if (replaced?.start === start && replaced.end === end) return replaced.range;
+        const from = model.getPositionAt(start);
+        const to = model.getPositionAt(end);
+        const range = {
+          startLineNumber: from.lineNumber,
+          startColumn: from.column,
+          endLineNumber: to.lineNumber,
+          endColumn: to.column,
+        };
+        replaced = { start, end, range };
+        return range;
+      };
+      return {
+        suggestions: entries.map((entry) => {
           return {
-            suggestions: BLOCK_TYPES.map((name) => ({
-              label: name,
-              kind: CompletionItemKind.Keyword,
-              insertText: name,
-              range,
-            })),
+            label: entry.label,
+            kind: kinds[entry.kind],
+            insertText: entry.insertText,
+            ...(entry.isSnippet && {
+              insertTextRules: CompletionItemInsertTextRule.InsertAsSnippet,
+            }),
+            documentation: { value: entry.documentation },
+            range: rangeOf(entry),
+            ...(entry.detail !== undefined && { detail: entry.detail }),
+            ...(entry.filterText !== undefined && { filterText: entry.filterText }),
+            ...(entry.sortText !== undefined && { sortText: entry.sortText }),
           };
-        case 'field': {
-          const block = EDITOR_CATALOGUE.find((item) => item.name === context.block);
-          const fields = context.scope === 'entry' ? block?.entryFields : block?.fields;
-          const separator = hasFieldSeparator(behind) ? '' : ': ';
-          const suggestions = Object.entries(fields ?? {}).map(([name, field]) => ({
-            label: name,
-            kind: CompletionItemKind.Field,
-            insertText: `${name}${separator}`,
-            detail: field.type,
-            documentation: field.description,
-            range,
-          }));
-          // A block can hold directives too, such as @header
-          return { suggestions: [...suggestions, ...directives()] };
-        }
-        case 'directive':
-          return { suggestions: directives() };
-      }
+        }),
+      };
     },
   };
 }

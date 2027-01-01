@@ -22,6 +22,7 @@ import {
 import { isExecutableBitDrift } from '../utils/file-mode.js';
 import {
   cleanupRecords,
+  withKeptFiles,
   findStaleManifestFiles,
   isRecordedFor,
   keepsGeneratedManifest,
@@ -56,7 +57,14 @@ import {
   isBelowLink,
   isInLinkedSkill,
 } from '../utils/linked-skills.js';
-import { describeKeptSkill, keepSkillSources } from '../utils/installed-skills.js';
+import {
+  assertNoGrownSkills,
+  describeKeptSkill,
+  describeOldSkillFiles,
+  describeSkillsWithoutFiles,
+  findInstalledSkills,
+  keepSkillSources,
+} from '../utils/installed-skills.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
@@ -498,7 +506,12 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       appended: skills.appended(),
       format: layOut,
     });
-    const keptSkillNotes = keptSkills.map(describeKeptSkill);
+    const installedSkills = await findInstalledSkills(
+      outputRoot,
+      skills.read,
+      skills.from,
+      universalSkillsKeys(config.universalDir)
+    );
 
     // Files that compile would remove because the manifest lists them and no target writes them.
     const keepsManifest = keepsGeneratedManifest(config.output);
@@ -517,6 +530,16 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const manifest = await readRecords(outputRoot, outputs, scope);
     // Compile of single resources keeps every record it does not write
     const covered = partial ? { ...scope, targets: new Set<string>() } : scope;
+    const oldSkillFiles = describeOldSkillFiles(
+      Object.keys(manifest?.files ?? {}),
+      installedSkills,
+      outputRoot
+    );
+    const installedNotes = [
+      ...keptSkills.map(describeKeptSkill),
+      ...describeSkillsWithoutFiles(outputs, installedSkills, outputRoot),
+      ...(oldSkillFiles === undefined ? [] : [oldSkillFiles]),
+    ];
     const stale = await findStaleManifestFiles(
       keepsManifest ? manifest : undefined,
       plannedPaths,
@@ -556,7 +579,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         dryRun: true,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
         recorded: manifest?.files,
-        ...cleanupRecords(manifest, scope, keepsManifest),
+        ...withKeptFiles(cleanupRecords(manifest, scope, keepsManifest), installedSkills.files),
         header: config.output?.header,
       });
       return [...cleanup.removed, ...staleFiles.map((path) => resolve(outputRoot, path))];
@@ -574,10 +597,21 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     });
     const leftOut = [...outputs.values()].filter(({ path }) => isInLinkedSkill(path, linkedSkills));
     for (const { path } of leftOut) outputs.delete(path);
-    // The files below a link belong to another place, so compile takes their records out
+    await assertNoGrownSkills(
+      outputs.values(),
+      outputRoot,
+      skills.appended(),
+      config.output?.markers
+    );
+    const inInstalled = [...outputs.keys()].filter((path) => installedSkills.includes(path));
+    for (const path of inInstalled) outputs.delete(path);
+    // Compile takes the records of files out which lie below a link or in an installed skill
     const dropsRecords =
       keepsManifest &&
       (leftOut.some(({ path }) => isRecordedFor(covered, manifest, path)) ||
+        Object.keys(manifest?.files ?? {}).some(
+          (path) => installedSkills.includes(path) && isRecordedFor(covered, manifest, path)
+        ) ||
         [...stale.edited, ...stale.unchanged].some((path) => isBelowLink(outputRoot, path)));
     const changedLinks = await findChangedLinkedSkills(leftOut, linkedSkills, {
       outputRoot,
@@ -597,6 +631,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
         staleFiles,
         linkedSkills,
+        keptFiles: installedSkills.files,
         dropsRecords,
         partial,
         keepsManifest,
@@ -627,7 +662,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
                   message: linkWarning,
                 },
               ]),
-          ...keptSkillNotes.map((message) => ({
+          ...installedNotes.map((message) => ({
             ruleId: 'DIFF0006',
             ruleName: 'installed-skill',
             severity: 'warning' as const,
@@ -656,7 +691,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     spinner.succeed('Diff computed');
     for (const line of describeLinkedSkills(linkedSkills)) ConsoleOutput.info(line);
     if (linkWarning) ConsoleOutput.warning(linkWarning);
-    keptSkillNotes.forEach((text) => ConsoleOutput.warning(text));
+    installedNotes.forEach((text) => ConsoleOutput.warning(text));
     ConsoleOutput.newline();
     let hasDiff = false;
     const showFull = options.full ?? false;
