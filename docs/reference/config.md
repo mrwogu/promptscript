@@ -976,6 +976,10 @@ each compile writes its own hooks with a marker that names the build
 (`# promptscript-generated:build:<build>:<name>`). Compile then replaces or removes only the
 hooks of the active build, and leaves the other builds, a top-level compile, and your own hooks
 in place. A top-level compile still uses the unscoped `# promptscript-generated:<name>` marker.
+Older named builds wrote those unscoped markers too. After an upgrade, a named build no longer
+removes them. Delete an unscoped hook by hand when no top-level compile owns it any more,
+including one left behind after you remove it from `@hooks`. Leave unscoped hooks that a
+top-level compile still writes.
 
 Compile does not see a second config file, or another project, which writes the same settings file.
 Its hooks go too then. Use one config with `builds`, or give each config its own folder.

@@ -183,6 +183,56 @@ describe('migrateLegacyFactoryHooks', () => {
     expect(result.ambiguous).toEqual(['hooks.customEvent', 'hooks.PreToolUse[0]']);
   });
 
+  it('keeps another build’s scoped hooks when this build migrates settings.json', () => {
+    const foreign = {
+      matcher: 'Execute',
+      hooks: [
+        {
+          type: 'command',
+          command: 'echo a # promptscript-generated:build:a:hook-a',
+        },
+      ],
+    };
+    const result = migrateLegacyFactoryHooks(
+      { model: 'mine', hooks: { PreToolUse: [foreign] } },
+      {
+        hooks: {
+          PostToolUse: [
+            {
+              matcher: '.*',
+              hooks: [
+                {
+                  type: 'command',
+                  command: 'echo b # promptscript-generated:build:b:hook-b',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      { buildName: 'b' }
+    );
+
+    expect(result.legacy).toEqual({ model: 'mine' });
+    expect(result.canonical).toEqual({
+      hooks: {
+        PostToolUse: [
+          {
+            matcher: '.*',
+            hooks: [
+              {
+                type: 'command',
+                command: 'echo b # promptscript-generated:build:b:hook-b',
+              },
+            ],
+          },
+        ],
+        PreToolUse: [foreign],
+      },
+    });
+    expect(result.migrated).toBe(1);
+  });
+
   it('drops previously owned entries without copying them to the canonical file', () => {
     const result = migrateLegacyFactoryHooks(
       {

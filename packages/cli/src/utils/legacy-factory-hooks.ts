@@ -5,6 +5,7 @@ import { mergeGeneratedSettings } from './managed-output-cleanup.js';
 import { unwrapFactoryHooks, wrapFactoryHooks } from './factory-hooks-shape.js';
 import type { FormatterOutput } from '@promptscript/compiler';
 import type { FactoryHooksFile, TargetConfig } from '@promptscript/core';
+import { hookMarkerBelongsToBuild, parseHookOwnershipMarker } from '@promptscript/formatters';
 import { jsonFileError, parseJsonText } from './json-error.js';
 
 export interface LegacyFactoryMigrationResult {
@@ -20,6 +21,8 @@ export interface LegacyFactoryMigrationResult {
 export interface LegacyFactoryMigrationOptions {
   preserveInstalledHooks?: boolean;
   rejectMixedOwnership?: boolean;
+  /** Build profile whose generated handlers this migration may drop. */
+  buildName?: string;
 }
 
 export interface LegacyFactoryMigrationPlan {
@@ -37,6 +40,8 @@ export interface LegacyFactoryMigrationPlan {
 export interface PrepareLegacyFactoryMigrationOptions {
   /** Factory target `hooksFile`; `settings.json` keeps hooks where they are. */
   hooksFile?: FactoryHooksFile;
+  /** Build profile whose generated handlers this migration may drop. */
+  buildName?: string;
 }
 
 /**
@@ -61,7 +66,11 @@ export async function prepareLegacyFactoryMigration(
   // With hooksFile: settings.json the settings `hooks` key is the canonical place.
   if (options.hooksFile === 'settings.json') return undefined;
   const factoryOutput = outputs.get('.factory/hooks.json');
-  const plan = await planLegacyFactoryHooksMigration(outputRoot, factoryOutput?.content);
+  const plan = await planLegacyFactoryHooksMigration(
+    outputRoot,
+    factoryOutput?.content,
+    options.buildName
+  );
   if (!plan) return undefined;
   if (plan.migration.ambiguous.length > 0) {
     throw new Error(
@@ -204,7 +213,7 @@ function hasOnlyOwnedLegacyFactoryHooks(value: unknown): boolean {
         found: true,
         valid:
           isPromptScriptHookCommand(object['command']) ||
-          /# promptscript-generated:(?:build:[^:\s]+:)?[A-Za-z0-9._-]+\s*$/.test(object['command']),
+          parseHookOwnershipMarker(object['command']) !== undefined,
       };
     }
     return scan(Object.values(object));
@@ -341,7 +350,8 @@ export function migrateLegacyFactoryHooks(
 
 export async function planLegacyFactoryHooksMigration(
   outputRoot: string,
-  generatedCanonicalContent?: string
+  generatedCanonicalContent?: string,
+  buildName?: string
 ): Promise<LegacyFactoryMigrationPlan | undefined> {
   const hooksPath = resolve(outputRoot, '.factory', 'hooks.json');
   try {
@@ -371,6 +381,7 @@ export async function planLegacyFactoryHooksMigration(
   const migration = migrateLegacyFactoryHooks(legacy, canonical, {
     preserveInstalledHooks: true,
     rejectMixedOwnership: true,
+    buildName,
   });
   return {
     settingsPath,
@@ -390,7 +401,10 @@ function splitLegacyEntry(
 
   const handlers = object['hooks'];
   if (!Array.isArray(handlers)) {
-    if (isGeneratedCommandObject(object)) return { ambiguous: false };
+    if (isGeneratedCommandObject(object, options.buildName)) return { ambiguous: false };
+    if (isForeignGeneratedCommandObject(object, options.buildName)) {
+      return { userEntry: object, ambiguous: false };
+    }
     if (options.preserveInstalledHooks && isInstalledCommandObject(object)) {
       return { userEntry: object, ambiguous: false };
     }
@@ -405,11 +419,17 @@ function splitLegacyEntry(
   }
   if (handlers.length === 0) return { ambiguous: true };
 
-  const generatedHandlers = handlers.filter(isGeneratedCommandObject);
+  const generatedHandlers = handlers.filter((handler) =>
+    isGeneratedCommandObject(handler, options.buildName)
+  );
+  const foreignHandlers = handlers.filter((handler) =>
+    isForeignGeneratedCommandObject(handler, options.buildName)
+  );
   const installedHandlers = handlers.filter(isInstalledCommandObject);
   const userHandlers = handlers.filter(
     (handler) =>
-      !isGeneratedCommandObject(handler) &&
+      !isGeneratedCommandObject(handler, options.buildName) &&
+      !isForeignGeneratedCommandObject(handler, options.buildName) &&
       !isInstalledCommandObject(handler) &&
       isCommandObject(handler)
   );
@@ -425,6 +445,7 @@ function splitLegacyEntry(
   const migratedHandlers = handlers.filter(
     (handler) =>
       userHandlers.includes(handler) ||
+      foreignHandlers.includes(handler) ||
       (options.preserveInstalledHooks && installedHandlers.includes(handler))
   );
   if (migratedHandlers.length === 0) return { ambiguous: false };
@@ -487,7 +508,10 @@ function collectGeneratedCommands(
     ) {
       continue;
     }
-    for (const handler of canonicalHandlers.filter(isGeneratedCommandObject)) {
+    for (const handler of canonicalHandlers.filter((candidate) => {
+      const command = getObject(candidate)?.['command'];
+      return typeof command === 'string' && parseHookOwnershipMarker(command) !== undefined;
+    })) {
       commands.add(stripGeneratedWrapping(String(getObject(handler)?.['command'])));
     }
   }
@@ -550,12 +574,23 @@ function isCommandObject(value: unknown): boolean {
   return object['statusMessage'] === undefined || typeof object['statusMessage'] === 'string';
 }
 
-function isGeneratedCommandObject(value: unknown): boolean {
+function isGeneratedCommandObject(value: unknown, buildName?: string): boolean {
   const object = getObject(value);
   return (
     typeof object?.['command'] === 'string' &&
     isCommandObject(object) &&
-    /# promptscript-generated:(?:build:[^:\s]+:)?[A-Za-z0-9._-]+\s*$/.test(object['command'])
+    hookMarkerBelongsToBuild(object['command'], buildName)
+  );
+}
+
+/** A generated handler of another build, or of a top-level compile, which this run must keep. */
+function isForeignGeneratedCommandObject(value: unknown, buildName?: string): boolean {
+  const object = getObject(value);
+  return (
+    typeof object?.['command'] === 'string' &&
+    isCommandObject(object) &&
+    parseHookOwnershipMarker(object['command']) !== undefined &&
+    !hookMarkerBelongsToBuild(object['command'], buildName)
   );
 }
 
@@ -564,7 +599,7 @@ function isInstalledCommandObject(value: unknown): boolean {
   return (
     typeof object?.['command'] === 'string' &&
     isCommandObject(object) &&
-    !isGeneratedCommandObject(object) &&
+    parseHookOwnershipMarker(object['command']) === undefined &&
     isPromptScriptHookCommand(object['command'])
   );
 }

@@ -1956,6 +1956,7 @@ async function compileCommandWithResult(
       hasFactoryTarget && migrateFactoryHooks
         ? await prepareLegacyFactoryMigration(result.outputs, effectiveOptions.output, {
             hooksFile: factoryHooksFile,
+            buildName: options.build,
           })
         : undefined;
     const legacySettingsPath =

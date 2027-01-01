@@ -1484,17 +1484,23 @@ export function isPromptScriptOwnedHookOutput(path: string, content: string): bo
 }
 
 function getHookNames(content: string): string[] {
+  return getHookIdentities(content).map((identity) => identity.hookId);
+}
+
+/** Build-scoped identities of the generated hooks in a JSON hook file. */
+function getHookIdentities(content: string): Array<{ key: string; hookId: string }> {
   const markers = content.matchAll(
-    /# promptscript-generated:(?:build:[^:\s]+:)?([A-Za-z0-9._-]+)\s*"/g
+    /# promptscript-generated:((?:build:[^:\s]+:)?([A-Za-z0-9._-]+))\s*"/g
   );
-  return [...markers].map(([, name]) => name!);
+  return [...markers].map((match) => ({ key: match[1]!, hookId: match[2]! }));
 }
 
 /** The names in the markers of the hooks which a JSON hook file has before, but not after. */
 export function getDroppedHookNames(path: string, before: string, after: string): string[] {
   if (!getHookOutputContract(path.replaceAll('\\', '/'))) return [];
-  const kept = new Set(getHookNames(after));
-  return [...new Set(getHookNames(before))].filter((name) => !kept.has(name));
+  const kept = new Set(getHookIdentities(after).map((identity) => identity.key));
+  const dropped = getHookIdentities(before).filter((identity) => !kept.has(identity.key));
+  return [...new Set(dropped.map((identity) => identity.hookId))];
 }
 
 /**
@@ -2217,7 +2223,9 @@ function mergeHookEvents(
       }
       kept.push(...pruned.entries);
     }
-    if (kept.length > 0) merged[event] = kept;
+    // Keep the original key even when this compile emptied the event, so a
+    // generated refill does not move the key behind later events.
+    if (kept.length > 0 || Object.hasOwn(generated, event)) merged[event] = kept;
   }
   for (const [event, entries] of Object.entries(generated)) {
     if (!Array.isArray(entries)) {
@@ -2231,6 +2239,12 @@ function mergeHookEvents(
       at === undefined
         ? [...previous, ...entries]
         : [...previous.slice(0, at), ...entries, ...previous.slice(at)];
+  }
+  for (const event of Object.keys(merged)) {
+    const entries = merged[event];
+    if (Array.isArray(entries) && entries.length === 0 && !Object.hasOwn(generated, event)) {
+      delete merged[event];
+    }
   }
   return merged;
 }

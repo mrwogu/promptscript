@@ -12,6 +12,7 @@ import {
   isHookOutputPath,
   isPromptScriptOwnedHookOutput,
   mergePromptScriptCodexConfig,
+  getDroppedHookNames,
   mergePromptScriptHookOutput,
   migrateCodexConfig,
   replacesHookOutput,
@@ -550,6 +551,63 @@ describe('cleanupManagedOutputs', () => {
         'b'
       )
     ).toBe(false);
+  });
+
+  it('should keep event key order when two builds own different events', () => {
+    const buildA = {
+      matcher: '.*',
+      hooks: [{ type: 'command', command: 'echo a # promptscript-generated:build:a:hook-a' }],
+    };
+    const buildB = {
+      matcher: '.*',
+      hooks: [{ type: 'command', command: 'echo b # promptscript-generated:build:b:hook-b' }],
+    };
+    const existing = JSON.stringify({
+      hooks: { PreToolUse: [buildA], PostToolUse: [buildB] },
+    });
+    const generated = JSON.stringify({ hooks: { PreToolUse: [buildA] } });
+
+    const merged = mergePromptScriptHookOutput(
+      '.claude/settings.json',
+      existing,
+      generated,
+      true,
+      'a'
+    )!;
+
+    expect(Object.keys(JSON.parse(merged).hooks)).toEqual(['PreToolUse', 'PostToolUse']);
+    expect(mergePromptScriptHookOutput('.claude/settings.json', merged, generated, true, 'a')).toBe(
+      merged
+    );
+  });
+
+  it('should report a dropped hook even when another build keeps the same id', () => {
+    const before = JSON.stringify({
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: '.*',
+            hooks: [{ type: 'command', command: 'echo a # promptscript-generated:build:a:check' }],
+          },
+          {
+            matcher: '.*',
+            hooks: [{ type: 'command', command: 'echo b # promptscript-generated:build:b:check' }],
+          },
+        ],
+      },
+    });
+    const after = JSON.stringify({
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: '.*',
+            hooks: [{ type: 'command', command: 'echo a # promptscript-generated:build:a:check' }],
+          },
+        ],
+      },
+    });
+
+    expect(getDroppedHookNames('.claude/settings.json', before, after)).toEqual(['check']);
   });
 
   it('should keep legacy unscoped hooks when a named build is cleaned up', () => {

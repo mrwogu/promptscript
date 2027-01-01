@@ -469,6 +469,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     if (hasFactoryTarget && !partial) {
       await prepareLegacyFactoryMigration(result.outputs, outputRoot, {
         hooksFile: getFactoryHooksFile(targets),
+        buildName: options.build,
       });
     }
     const finalized = await finalizeOutputPlan(result, {

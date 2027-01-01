@@ -141,6 +141,14 @@ describe('hook-adapters', () => {
       expect(hookMarkerBelongsToBuild('echo hi # promptscript-generated:lint')).toBe(true);
     });
 
+    it('treats an empty build name as a top-level compile', () => {
+      expect(formatHookOwnershipMarker('lint', '')).toBe('# promptscript-generated:lint');
+      expect(hookMarkerBelongsToBuild('echo hi # promptscript-generated:lint', '')).toBe(true);
+      expect(hookMarkerBelongsToBuild('echo hi # promptscript-generated:build:app:lint', '')).toBe(
+        false
+      );
+    });
+
     it('writes a scoped marker when a build name is given', () => {
       const hooks = extractHooks(
         makeHooksBlock({

@@ -265,11 +265,13 @@ describe('compile after @hooks was removed, with settings in the config', () => 
       await compileCommand({ cwd: directory, build: 'b' });
       const afterB = JSON.stringify(await read());
       await compileCommand({ cwd: directory, allBuilds: true });
+      expect(process.exitCode).toBeUndefined();
       await compileCommand({ cwd: directory, build: 'a' });
-      process.exitCode = undefined;
+      expect(process.exitCode).toBeUndefined();
       await compileCommand({ cwd: directory, build: 'a', check: true });
+      expect(process.exitCode).toBeUndefined();
       await compileCommand({ cwd: directory, build: 'b' });
-      process.exitCode = undefined;
+      expect(process.exitCode).toBeUndefined();
       await compileCommand({ cwd: directory, build: 'b', check: true });
       process.chdir(directory);
       await diffCommand({ build: 'b', check: true, pager: false });
@@ -279,6 +281,44 @@ describe('compile after @hooks was removed, with settings in the config', () => 
       expect(afterB).toContain('promptscript-generated:build:a:hook-a');
       expect(afterB).toContain('promptscript-generated:build:b:hook-b');
       expect(shared).toBe(afterB);
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('should keep event key order when two builds own different events', async () => {
+      await writeFile(
+        join(directory, '.promptscript', 'a.prs'),
+        sourceText(true).replace('  a: {', '  hook-a: {').replace('post-tool-use', 'pre-tool-use')
+      );
+      await writeFile(
+        join(directory, '.promptscript', 'b.prs'),
+        sourceText(true).replace('  a: {', '  hook-b: {')
+      );
+      await writeBuilds({
+        a: { entry: '.promptscript/a.prs' },
+        b: { entry: '.promptscript/b.prs' },
+      });
+
+      await compileCommand({ cwd: directory, build: 'a' });
+      expect(process.exitCode).toBeUndefined();
+      await compileCommand({ cwd: directory, build: 'b' });
+      expect(process.exitCode).toBeUndefined();
+      const afterB = await read();
+      const eventOrder = Object.keys(afterB.hooks!);
+      expect(eventOrder).toEqual(expect.arrayContaining(['PreToolUse', 'PostToolUse']));
+
+      await compileCommand({ cwd: directory, build: 'a' });
+      expect(process.exitCode).toBeUndefined();
+      await compileCommand({ cwd: directory, build: 'a', check: true });
+      expect(process.exitCode).toBeUndefined();
+      await compileCommand({ cwd: directory, build: 'b' });
+      expect(process.exitCode).toBeUndefined();
+      await compileCommand({ cwd: directory, build: 'b', check: true });
+      process.chdir(directory);
+      await diffCommand({ build: 'b', check: true, pager: false });
+      expect(process.exitCode).toBeUndefined();
+      await diffCommand({ build: 'b', check: true, format: 'json' });
+
+      expect(Object.keys((await read()).hooks!)).toEqual(eventOrder);
       expect(process.exitCode).toBeUndefined();
     });
 

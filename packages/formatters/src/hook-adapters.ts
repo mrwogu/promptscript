@@ -145,10 +145,11 @@ function decodeBuildName(encoded: string): string | undefined {
  */
 export function formatHookOwnershipMarker(hookId: string, buildName?: string): string {
   const safeId = safeHookId(hookId);
-  if (buildName === undefined || buildName.length === 0) {
+  const owner = normalizeBuildName(buildName);
+  if (owner === undefined) {
     return `${HOOK_OWNERSHIP_MARKER}:${safeId}`;
   }
-  return `${HOOK_OWNERSHIP_MARKER}:build:${encodeBuildName(buildName)}:${safeId}`;
+  return `${HOOK_OWNERSHIP_MARKER}:build:${encodeBuildName(owner)}:${safeId}`;
 }
 
 /**
@@ -175,7 +176,12 @@ export function parseHookOwnershipMarker(command: string): HookOwnership | undef
  */
 export function hookMarkerBelongsToBuild(command: string, buildName?: string): boolean {
   const ownership = parseHookOwnershipMarker(command);
-  return ownership !== undefined && ownership.buildName === buildName;
+  return ownership !== undefined && ownership.buildName === normalizeBuildName(buildName);
+}
+
+/** Empty build names are unscoped, the same as a top-level compile. */
+function normalizeBuildName(buildName?: string): string | undefined {
+  return buildName === undefined || buildName.length === 0 ? undefined : buildName;
 }
 
 const SHELL_SAFE_ARGUMENT = /^[A-Za-z0-9_@%+=:,./-]+$/;
