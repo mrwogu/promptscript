@@ -16,6 +16,7 @@ export function Editor() {
   const content = usePlaygroundStore(selectActiveFileContent);
   const updateFile = usePlaygroundStore((s) => s.updateFile);
   const monacoRef = useRef<Monaco | null>(null);
+  const completionRef = useRef<{ dispose: () => void } | null>(null);
   const editorRef = useRef<MonacoEditorApi.IStandaloneCodeEditor | null>(null);
   const files = usePlaygroundStore((s) => s.files);
   const loading = usePlaygroundStore((s) => s.loading);
@@ -50,6 +51,9 @@ export function Editor() {
     []
   );
 
+  // Monaco keeps a provider longer than the component which registered it
+  useEffect(() => () => completionRef.current?.dispose(), []);
+
   const handleEditorWillMount = (monaco: Monaco) => {
     // The editor mounts again after a message took its place, Monaco keeps what was set up
     if (monacoRef.current) return;
@@ -58,7 +62,7 @@ export function Editor() {
     registerPrsLanguage(monaco);
 
     // Register completion provider
-    monaco.languages.registerCompletionItemProvider(
+    completionRef.current = monaco.languages.registerCompletionItemProvider(
       PRS_LANGUAGE_ID,
       createPrsCompletionProvider(monaco)
     );
@@ -110,6 +114,9 @@ export function Editor() {
           automaticLayout: true,
           padding: { top: 12 },
           suggestOnTriggerCharacters: true,
+          // Words of the file are no help in a .prs file
+          wordBasedSuggestions:
+            languageForPath(activeFile) === PRS_LANGUAGE_ID ? 'off' : 'matchingDocuments',
           quickSuggestions: {
             other: true,
             strings: false,

@@ -1,9 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
-import {
-  createPrsCompletionProvider,
-  prsLanguageDefinition,
-  prsThemeRules,
-} from '../utils/prs-language';
+import { describe, it, expect } from 'vitest';
+import { prsLanguageDefinition, prsThemeRules } from '../utils/prs-language';
+import { suggestAt } from './monaco-model';
 
 interface Piece {
   text: string;
@@ -115,27 +112,7 @@ describe('runtime slots in the Monaco tokenizer', () => {
 
 describe('@prompts completion', () => {
   it('offers a snippet with a declared input and its slot', () => {
-    const monaco = {
-      languages: {
-        CompletionItemKind: { Keyword: 14 },
-        CompletionItemInsertTextRule: { InsertAsSnippet: 4 },
-      },
-    };
-    const model = {
-      getLineCount: vi.fn().mockReturnValue(1),
-      getWordAtPosition: vi.fn().mockReturnValue(null),
-      getLineContent: vi.fn().mockReturnValue(''),
-      getWordUntilPosition: vi.fn().mockReturnValue({ word: '', startColumn: 2, endColumn: 2 }),
-      getValueInRange: vi.fn().mockReturnValue('@'),
-    };
-    const provider = createPrsCompletionProvider(monaco as never);
-
-    const { suggestions } = provider.provideCompletionItems(
-      model as never,
-      { lineNumber: 1, column: 2 } as never,
-      {} as never,
-      {} as never
-    ) as { suggestions: Array<{ label: string; insertText: string }> };
+    const suggestions = suggestAt('@', 1);
 
     const prompts = suggestions.find((item) => item.label === '@prompts');
     expect(prompts?.insertText).toContain('@prompts {');
