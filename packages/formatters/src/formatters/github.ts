@@ -1160,6 +1160,16 @@ export class GitHubFormatter extends BaseFormatter {
     if (examples) sections.push(examples);
   }
 
+  private architecture(ast: Program, renderer: ConventionRenderer): string | null {
+    const body = this.architectureBody(ast, (part) => this.stripAllIndent(part));
+    if (body === null) return null;
+
+    return renderer.renderSection(
+      this.sectionTitle(ast, renderer, 'architecture', 'architecture'),
+      body
+    );
+  }
+
   private header(_ast: Program): string {
     return `# GitHub Copilot Instructions`;
   }
@@ -1288,27 +1298,6 @@ export class GitHubFormatter extends BaseFormatter {
     }
 
     return items;
-  }
-
-  private architecture(ast: Program, renderer: ConventionRenderer): string | null {
-    const context = this.findBlock(ast, 'context');
-    if (!context) return null;
-
-    const text = this.extractText(context.content);
-    const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-    const property = this.contextArchitectureProperty(ast);
-    const parts = property ? [property] : [];
-    if (archMatch) {
-      parts.push(
-        this.sectionBody(archMatch, '## Architecture', (part) => this.stripAllIndent(part))
-      );
-    }
-    if (parts.length === 0) return null;
-
-    return renderer.renderSection(
-      this.sectionTitle(ast, renderer, 'architecture', 'architecture'),
-      parts.join('\n\n')
-    );
   }
 
   private contextSection(ast: Program, renderer: ConventionRenderer): string | null {

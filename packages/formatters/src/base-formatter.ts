@@ -636,6 +636,24 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
+   * The body of the Architecture section: the `architecture` property of `@context`, then the
+   * `## Architecture` section of its text. Returns null when there is neither.
+   *
+   * @param normalize - How the target writes the lines of the section
+   */
+  protected architectureBody(ast: Program, normalize: (text: string) => string): string | null {
+    const context = this.findBlock(ast, 'context');
+    if (!context) return null;
+
+    const text = this.extractText(context.content);
+    const section = this.extractSectionWithCodeBlock(text, '## Architecture');
+    const property = this.contextArchitectureProperty(ast);
+    const parts = property ? [property] : [];
+    if (section) parts.push(this.sectionBody(section, '## Architecture', normalize));
+    return parts.length > 0 ? parts.join('\n\n') : null;
+  }
+
+  /**
    * Render `@context` properties that no dedicated section consumes as
    * `Label: value` items, so structured context is never silently dropped.
    */

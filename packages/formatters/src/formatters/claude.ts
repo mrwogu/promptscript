@@ -1317,6 +1317,13 @@ export class ClaudeFormatter extends BaseFormatter {
     this.addSection(sections, this.examples(ast, renderer));
   }
 
+  private architecture(ast: Program, renderer: ConventionRenderer): string | null {
+    const body = this.architectureBody(ast, (part) => this.normalizeMarkdownForPrettier(part));
+    if (body === null) return null;
+
+    return renderer.renderSection(this.sectionTitle(ast, renderer, 'architecture'), body) + '\n';
+  }
+
   private addSection(sections: string[], content: string | null): void {
     if (content) sections.push(content);
   }
@@ -1390,29 +1397,6 @@ export class ClaudeFormatter extends BaseFormatter {
     }
 
     return items;
-  }
-
-  private architecture(ast: Program, renderer: ConventionRenderer): string | null {
-    const context = this.findBlock(ast, 'context');
-    if (!context) return null;
-
-    const text = this.extractText(context.content);
-    const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-    const property = this.contextArchitectureProperty(ast);
-    const parts = property ? [property] : [];
-    if (archMatch) {
-      parts.push(
-        this.sectionBody(archMatch, '## Architecture', (part) =>
-          this.normalizeMarkdownForPrettier(part)
-        )
-      );
-    }
-    if (parts.length === 0) return null;
-
-    return (
-      renderer.renderSection(this.sectionTitle(ast, renderer, 'architecture'), parts.join('\n\n')) +
-      '\n'
-    );
   }
 
   private contextSection(ast: Program, renderer: ConventionRenderer): string | null {

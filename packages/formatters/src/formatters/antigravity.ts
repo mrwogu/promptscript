@@ -709,10 +709,6 @@ ${this.stripAllIndent(content)}`;
     return items;
   }
 
-  /**
-   * The Architecture section, from the `architecture` property of @context, the
-   * `## Architecture` section of its text and the @architecture block.
-   */
   private architecture(ast: Program, _renderer: ConventionRenderer): string | null {
     const parts: string[] = [];
     const context = this.findBlock(ast, 'context');

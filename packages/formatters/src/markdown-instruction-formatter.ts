@@ -722,27 +722,12 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
   }
 
   protected architecture(ast: Program, renderer: ConventionRenderer): string | null {
-    const context = this.findBlock(ast, 'context');
-    if (!context) return null;
-
-    const text = this.extractText(context.content);
-    const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-    const property = this.contextArchitectureProperty(ast);
-    const parts = property ? [property] : [];
-    if (archMatch) {
-      parts.push(
-        this.sectionBody(archMatch, '## Architecture', (part) =>
-          this.normalizeMarkdownForPrettier(part)
-        )
-      );
-    }
-    if (parts.length === 0) return null;
+    const body = this.architectureBody(ast, (part) => this.normalizeMarkdownForPrettier(part));
+    if (body === null) return null;
 
     return (
-      renderer.renderSection(
-        this.getRenderedSectionName(ast, 'architecture', renderer),
-        parts.join('\n\n')
-      ) + '\n'
+      renderer.renderSection(this.getRenderedSectionName(ast, 'architecture', renderer), body) +
+      '\n'
     );
   }
 
