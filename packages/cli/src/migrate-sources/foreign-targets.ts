@@ -66,18 +66,20 @@ export function withForeignSettings(
 
 /** Say which agents a new config leaves out of a target. */
 export function agentLimitNotes(
-  { agentLimits, toolName }: ForeignProject,
+  { agentLimits }: ForeignProject,
   targets: readonly ParsedTarget[]
 ): string[] {
-  return targets.flatMap(({ name }) => {
-    const agents = agentsOff(name, agentLimits);
-    if (agents.length === 0) return [];
-    return [
-      `${name} does not get these agents: ${agents.join(', ')}. ${toolName} limits what they may ` +
-        `do, and PromptScript cannot write that limit for ${name}. promptscript.yaml has them ` +
-        `in excludeAgents.`,
-    ];
-  });
+  const namesFor = new Map<string, string[]>();
+  for (const { name } of targets) {
+    const agents = agentsOff(name, agentLimits).join(', ');
+    if (agents !== '') namesFor.set(agents, [...(namesFor.get(agents) ?? []), name]);
+  }
+  return [...namesFor].map(
+    ([agents, names]) =>
+      `These agents are left out for ${names.join(' and ')}: ${agents}. Their files limit what ` +
+      'they may do, and PromptScript cannot write that limit there, so they could do more. ' +
+      'promptscript.yaml has them in excludeAgents.'
+  );
 }
 
 /** Say what an existing config does not write, because it is not changed. */

@@ -138,7 +138,8 @@ is printed as a warning. These are the common ones:
 - **Large files.** The command stops and names a rule or config file of Ruler which is over 1 MB.
 - **Symbolic links.** They are not followed, also not `.ruler`, `.gitignore` or the
   `.skillignore` of a skill.
-- **Limits of a subagent.** Some targets have no place for `tools`, `disallowedTools`, `readonly` or
+- **Limits of a subagent.** An agent with a tool limit is left out for targets which cannot write it,
+  for example Cursor and Codex. Some targets have no place for `tools`, `disallowedTools`, `readonly` or
   the OpenCode permissions, and only GitHub Copilot keeps an empty `tools` list. The subagent would get
   more there than before, so a new config has it in `excludeAgents` of these targets. With an existing
   config the subagent is left out until you add that line. Claude Code never got `readonly` from

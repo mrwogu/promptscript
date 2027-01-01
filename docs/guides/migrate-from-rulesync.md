@@ -206,7 +206,8 @@ that is left out is printed as a warning. These are the common ones:
   nearest one. A hook without a timeout keeps the default of the tool: 10 minutes for Claude Code (30
   seconds for `beforeSubmitPrompt`) and for OpenCode. Cursor does not document its default. There
   the hook gets 10 seconds, and a warning names it.
-- **Limits of a subagent.** PromptScript cannot write some of them, for example `tools` and
+- **Limits of a subagent.** A subagent with a tool limit is left out for targets which cannot write it,
+  for example Cursor and Codex. PromptScript cannot write some of them, for example `tools` and
   `permission` of OpenCode, `sandbox_mode` of Codex or `readonly` of Cursor. The subagent would be able
   to do more there than before, so that target is not in its `only-for`.
 - **Cursor.** It gets `version: full` when there are skills, subagents, servers or hooks, because the

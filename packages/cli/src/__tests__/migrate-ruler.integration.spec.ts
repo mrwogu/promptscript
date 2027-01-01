@@ -45,6 +45,9 @@ const CONTEXT = '.promptscript/migrated/context.prs';
 const AGENT =
   '---\nname: tester\ndescription: Runs the tests\ntools: [Read, Bash]\nis_background: true\n---\n\nRun the tests.\n';
 
+/** An agent without a limit, so each target can have it. */
+const FREE_AGENT = '---\nname: free\ndescription: Helps\n---\n\nHelp.\n';
+
 async function put(path: string, content: string | Buffer): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, content);
@@ -112,6 +115,7 @@ describe('migrate a Ruler project', () => {
     await put('.ruler/skills/team/review/run.sh', '#!/bin/sh\necho ok\n');
     await chmod('.ruler/skills/team/review/run.sh', 0o755);
     await put('.ruler/agents/tester.md', AGENT);
+    await put('.ruler/agents/free.md', FREE_AGENT);
     await put(
       '.ruler/ruler.toml',
       [
@@ -137,7 +141,7 @@ describe('migrate a Ruler project', () => {
     expect(process.exitCode).toBeUndefined();
     expect((await config()).targets).toEqual([
       { claude: { output: 'docs/CLAUDE.md' } },
-      'codex',
+      { codex: { excludeAgents: ['tester'] } },
       'github',
     ]);
     expect(await readFile('.promptscript/skills/review/logo.bin')).toEqual(
@@ -166,6 +170,7 @@ describe('migrate a Ruler project', () => {
     expect(rules).toContain('Keep functions short.');
     expect(await read('.claude/skills/review/SKILL.md')).toContain('Read the diff first.');
     expect(await read('.claude/agents/tester.md')).toContain('Run the tests.');
+    expect(await readdir('.codex/agents')).toEqual(['free.toml']);
     expect(JSON.parse(await read('.mcp.json'))).toMatchObject({
       mcpServers: { files: { command: 'npx', args: ['-y', 'files "x"'] } },
     });
@@ -840,15 +845,17 @@ describe('migrate a Ruler project', () => {
     it('leaves out an agent which a target would write without its limits', async () => {
       const limited = '---\nname: reader\ndescription: Reads\ntools: []\n---\n\nRead.\n';
       await put('.ruler/agents/reader.md', limited);
+      await put('.ruler/agents/free.md', FREE_AGENT);
       await put('.ruler/ruler.toml', '[agents]\nenabled = true\n');
       await initialized('', '  - cursor\n  - opencode');
 
       await migrateCommand({ static: true });
-      expectWarning('Agent reader was left out', 'opencode', 'excludeAgents: [reader]');
+      expectWarning('Agent reader was left out', 'cursor, opencode', 'excludeAgents: [reader]');
       expect(existsSync('.promptscript/agents/reader.md')).toBe(false);
 
       warnings = [];
-      await initialized('', '  - cursor\n  - opencode:\n      excludeAgents: [reader]');
+      const exclude = 'excludeAgents: [reader]';
+      await initialized('', `  - cursor: { ${exclude} }\n  - opencode: { ${exclude} }`);
       await migrateCommand({ static: true });
       expect(existsSync('.promptscript/agents/reader.md')).toBe(true);
       expect(warnings.join('\n')).not.toContain('left out');
@@ -1106,7 +1113,7 @@ describe('migrate a Ruler project', () => {
 
   it('selects the version in which cursor writes skills, agents and servers', async () => {
     await put('.ruler/skills/review/SKILL.md', SKILL);
-    await put('.ruler/agents/tester.md', AGENT);
+    await put('.ruler/agents/free.md', FREE_AGENT);
     await put(
       '.ruler/ruler.toml',
       'default_agents = ["cursor"]\n[agents]\nenabled = true\n[mcp_servers.files]\ncommand = "npx"\n'
@@ -1117,7 +1124,7 @@ describe('migrate a Ruler project', () => {
 
     expect((await config()).targets).toEqual([{ cursor: { version: 'full' } }]);
     expect(existsSync('.agents/skills/review/SKILL.md')).toBe(true);
-    expect(existsSync('.cursor/agents/tester.md')).toBe(true);
+    expect(existsSync('.cursor/agents/free.md')).toBe(true);
     expect(await read('.cursor/mcp.json')).toContain('npx');
   });
 
@@ -1138,10 +1145,14 @@ describe('migrate a Ruler project', () => {
 
     expect((await config()).targets).toEqual([
       { claude: { excludeAgents: ['none'] } },
-      { codex: { excludeAgents: ['passive'] } },
+      { codex: { excludeAgents: ['none', 'passive', 'some'] } },
       { opencode: { excludeAgents: ['none', 'passive', 'some'] } },
     ]);
-    expectWarning('opencode does not get these agents', 'none, passive, some');
+    expectWarning(
+      'These agents are left out for codex and opencode: none, passive, some. ',
+      'cannot write that limit there'
+    );
+    expect(await readdir('.codex/agents')).toEqual(['free.toml']);
     expect(await readdir('.opencode/agents')).toEqual(['free.md']);
     expect(new Set(await readdir('.claude/agents'))).toEqual(
       new Set(['free.md', 'passive.md', 'some.md'])

@@ -261,6 +261,13 @@ export function agentFields(
     if (isFirst) targets[target] = taken;
   }
   noteLost(lost, file, notes);
+  const open = writers.filter((target) => limited.includes(target));
+  if (open.length > 0) {
+    notes.push(
+      `Agent ${name} was left out for ${open.join(' and ')}: PromptScript cannot write its limits ` +
+        'there, so it could do more.'
+    );
+  }
   const list = listFor(file, [...limited, ...targetsWithout(source, writers)]);
   if (list?.length === 0) return undefined;
   // Fields for a target which does not get the agent have no effect
