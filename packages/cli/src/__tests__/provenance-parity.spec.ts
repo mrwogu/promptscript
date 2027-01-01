@@ -29,7 +29,7 @@ const BASE = `@identity { """You help.""" }
   s: { description: "d" content: "x" references: ["./a.md", "./b.md"] allowedTools: ["Read"] }
 }
 `;
-const MID = `@standards { code: ["From mid", "No any"] testing: ["mid"] }
+const MID = `@standards { code: ["From mid", "No any"] testing: ["mid"] style: "tabs" review: { by: "team" } }
 @identity { """Mid.""" }
 `;
 const OVER = `@inherit ./base
@@ -41,6 +41,7 @@ const DOCS = { 'a.md': 'a', 'b.md': 'b', 'c.md': 'c' };
 const STATEMENTS: Record<string, string> = {
   block: '@standards { code: ["Own", "Strict mode"] style: "spaces" }',
   'block of another shape': '@standards { code: "none" }',
+  'block with equal values': '@standards { style: "tabs" review: { by: "team" } }',
   import: '@use ./mid',
   'import of the base again': '@use ./base(exclude: ["skills"])',
   'import which changes the base': '@use ./over(exclude: ["skills"])',

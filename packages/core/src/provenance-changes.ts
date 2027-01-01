@@ -384,6 +384,27 @@ export function placesOf(name: string, body: BlockBody): Map<string, SourceLocat
   return placesBelow(partsOfBody(body), name);
 }
 
+/** Adds the paths of the fields which are no list, and of the ones in their maps. */
+function collectSingleFields({ fields }: Parts, path: string, found: Set<string>): void {
+  for (const [name, { value }] of fields) {
+    if (value?.type === 'ArrayValueNode') continue;
+    found.add(`${path}.${name}`);
+    collectSingleFields(partsOfValue(value), `${path}.${name}`, found);
+  }
+}
+
+/**
+ * The fields of a block of which a merge keeps one value, such as a text or a number, and the
+ * maps which hold them. A merge joins lists, so these and the values in them are left out.
+ *
+ * @internal Used by the history.
+ */
+export function singleFieldsOf(block: Block): Set<string> {
+  const found = new Set<string>();
+  collectSingleFields(partsOfBody(bodyOf(block)), block.name, found);
+  return found;
+}
+
 /** Data which a value has next to what somebody wrote. */
 const isWritten = (name: string, value: unknown): unknown =>
   isInternalProperty(name) || name === 'loc' ? undefined : value;
