@@ -635,6 +635,19 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
     );
   });
 
+  it('should take a SKILL.md of the registry whose link has no target for missing, as prs does', async () => {
+    const registryPath = join(project, 'registry');
+    mkdirSync(join(registryPath, '@skills/s'), { recursive: true });
+    symlinkSync('missing.md', join(registryPath, '@skills/s/SKILL.md'));
+    write(project, { 'project.prs': `${META}\n@skills { s: { description: "d" } }\n` });
+
+    const { errors } = await resolve();
+    const plain = await createResolver(projectOptions()).resolve(join(project, 'project.prs'));
+
+    expect(errors).toBe(plain.errors.map(({ message }) => message).join('\n'));
+    expect(errors).not.toContain('outside the repository');
+  });
+
   it('should not read metadata of the cache which is too large or a link', async () => {
     const file = join(checkout, '.prs-registry-meta.json');
     const text = readFileSync(file, 'utf-8');

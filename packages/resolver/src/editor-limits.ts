@@ -180,7 +180,10 @@ export async function readBytesToHash(path: string): Promise<Buffer> {
   });
 }
 
-/** The hash of a vendored copy, which one call of an editor makes only once. */
+/**
+ * The hash of a vendored copy, which one call of an editor makes only once. A file which changes
+ * after it is seen only in the next call after `invalidate`.
+ */
 export function hashOnce(folder: string, hash: () => Promise<string>): Promise<string> {
   const hashes = currentWork.getStore()?.hashes;
   const known = hashes?.get(folder);
