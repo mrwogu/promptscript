@@ -21,8 +21,6 @@ export interface SkillSourceOptions {
   from: ReadonlyMap<string, string>;
   /** SKILL.md files which an `@extend` appends a text to. Compile refuses to write them. */
   appended: readonly string[];
-  /** Unedited generated copies that supplied their skills. */
-  recovered: readonly string[];
   /** Lays a text of the user out as compile does it with the planned one */
   format: (output: FormatterOutput, planned: string) => Promise<string>;
 }
@@ -83,26 +81,25 @@ function isPlainSkillFile(outputRoot: string, path: string): boolean {
 
 /**
  * Plan the text of the disk for each SKILL.md which is its own source, such as one that an
- * installer has put into `.agents/skills`. An unedited generated copy can still be refreshed.
+ * installer has put into `.agents/skills`. So compile finds nothing to change in it.
  *
  * @param outputs - Planned outputs by path, changed in place
  * @returns Paths of the files for which the project has another text
  */
 export async function keepSkillSources(
   outputs: Map<string, FormatterOutput>,
-  { outputRoot, read, from, appended, recovered, format }: SkillSourceOptions
+  { outputRoot, read, from, appended, format }: SkillSourceOptions
 ): Promise<string[]> {
   if (read.length === 0) return [];
   const sources = new Set(read.map(pathOnDisk));
   const refused = new Set(appended.map(pathOnDisk));
-  const generated = new Set(recovered.map(pathOnDisk));
   const changed: string[] = [];
   for (const [path, output] of outputs) {
     if (!isPlainSkillFile(outputRoot, path)) continue;
     const file = pathOnDisk(resolve(outputRoot, path));
     if (!sources.has(file)) continue;
-    // An output can be refreshed if it is still generated or if another file now supplies it.
-    if (generated.has(file) || pathOnDisk(from.get(basename(dirname(path))) ?? '') !== file) {
+    // Another file with the same skill has replaced this one, so it is no source any more
+    if (pathOnDisk(from.get(basename(dirname(path))) ?? '') !== file) {
       outputs.set(path, { ...output, content: withoutMarker(output.content) });
       continue;
     }

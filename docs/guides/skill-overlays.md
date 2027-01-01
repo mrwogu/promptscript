@@ -49,7 +49,8 @@ when it leaves the body to `SKILL.md`. The entry file discovers any other skills
 When there is no `skills` block at that point, from the file itself or from `@use` or `@inherit`,
 a name which is nowhere is ignored with a "not found" warning.
 
-With `markers: none`, a metadata extension can keep an unedited generated copy and its resources.
+With `markers: none`, a metadata extension can name an unedited generated copy whose original is
+gone. Compile does not change that copy or its resources, and the other targets get the metadata.
 An extension that changes the copy's body requires an explicit declaration of that skill. This
 applies in either order, when the metadata comes from an imported fragment, and
 on subsequent compiles while the recovered copy is unedited.

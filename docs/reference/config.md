@@ -1483,6 +1483,11 @@ keeps the copy and reads it as your own skill from then on. It warns when the `S
 has the origin `copy` and is unchanged. Delete its directory
 if you do not need it. The same applies to an unedited copy while `@skills` or `@extend` in a
 `.prs` file still names the skill and leaves the body to `SKILL.md`.
+
+Once a compile has seen that the original of such a copy is gone, the manifest marks the files
+of its directory as `recovered`. The record is only for the removal which you confirm, at the
+question or with `--force`. It never lets compile overwrite a file, also when you later write a
+new skill at the old path, and it stays when you remove only the `SKILL.md`.
 When a `.prs` file or a registry also has the skill, `prs compile` reports a conflict instead
 and keeps the directory.
 `--force` writes the other content to `SKILL.md` and leaves the other files.

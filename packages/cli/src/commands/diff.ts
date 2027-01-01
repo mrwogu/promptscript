@@ -506,7 +506,6 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       read: skills.read,
       from: skills.from,
       appended: skills.appended(),
-      recovered: skills.recovered(),
       format: layOut,
     });
     const installedSkills = await findInstalledSkills(
@@ -534,7 +533,9 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     // Compile of single resources keeps every record it does not write
     const covered = partial ? { ...scope, targets: new Set<string>() } : scope;
     const oldSkillFiles = describeOldSkillFiles(
-      Object.keys(manifest?.files ?? {}),
+      Object.entries(manifest?.files ?? {}).flatMap(([path, { recovered }]) =>
+        recovered ? [] : path
+      ),
       installedSkills,
       outputRoot
     );

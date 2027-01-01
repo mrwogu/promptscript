@@ -97,6 +97,9 @@ describe('the copy of a deleted skill without markers', () => {
 
     expect(await compile({ dryRun: true })).toBeUndefined();
     expect(printed()).toContain('Run prs compile --force to remove');
+    // The manifest does not yet say that the copy is only for the cleanup
+    expect(await compile({ check: true })).toBe(1);
+    expect(await compile()).toBeUndefined();
     expect(await compile({ check: true })).toBeUndefined();
     expect(await compile({ check: true, force: true })).toBe(1);
     expect(printed()).toContain('Would remove stale generated file');
@@ -312,10 +315,11 @@ describe('the copy of a deleted skill without markers', () => {
     expect(await compile({ force: true })).toBeUndefined();
 
     expect(printed()).toContain(KEPT);
+    // The copy is an installed skill now, so only the other target gets the new text
+    expect(await read(`${UNIVERSAL}/SKILL.md`)).toContain('Alpha overlay');
+    expect(await read(`${CLAUDE}/SKILL.md`)).toContain('Retained alpha');
     for (const target of ['.agents', '.claude']) {
-      const skill = await read(`${target}/skills/alpha/SKILL.md`);
-      expect(skill).toContain('Retained alpha');
-      expect(skill).toContain('Text.');
+      expect(await read(`${target}/skills/alpha/SKILL.md`)).toContain('Text.');
       expect(await read(`${target}/skills/alpha/references/r.md`)).toContain('Reference.');
       expect(existsSync(`${target}/skills/beta`)).toBe(false);
     }
@@ -356,9 +360,10 @@ describe('the copy of a deleted skill without markers', () => {
     expect(exitCode, report).toBeUndefined();
 
     expect(report).toContain(KEPT);
+    expect(await read(`${UNIVERSAL}/SKILL.md`)).toContain('Alpha skill');
+    expect(await read(`${CLAUDE}/SKILL.md`)).toContain('Retained alpha');
     for (const target of ['.agents', '.claude']) {
       const skill = await read(`${target}/skills/alpha/SKILL.md`);
-      expect(skill).toContain('Retained alpha');
       expect(skill.match(/Text\./g)).toHaveLength(1);
       expect(await read(`${target}/skills/alpha/references/r.md`)).toContain('Reference.');
       expect(existsSync(`${target}/skills/beta`)).toBe(false);
@@ -367,42 +372,32 @@ describe('the copy of a deleted skill without markers', () => {
 
     await expectSettled();
 
-    for (const copy of COPIES) expect(await read(`${copy}/SKILL.md`)).toContain('Updated alpha');
+    expect(await read(`${UNIVERSAL}/SKILL.md`)).toContain('Alpha skill');
+    expect(await read(`${CLAUDE}/SKILL.md`)).toContain('Updated alpha');
   });
 
   it.each(['a user edit', 'an older manifest'] as const)(
-    'refreshes a recovered copy until it has %s',
+    'never writes a recovered copy, also after %s',
     async (change) => {
       await createProject();
       await deleteSource();
       const path = `${UNIVERSAL}/SKILL.md`;
       const description = (text: string): Promise<void> =>
         project(`@extend skills.alpha { description: "${text}" }\n`);
+      const copy = await read(path);
       await description('Retained alpha');
       await expectSettled();
-      const recovered = await read(path);
-
-      await description('Updated alpha');
-      expect(await compile({ check: true })).toBe(1);
-      printed();
-      await diffCommand({ check: true, format: 'json', pager: false });
-      const report = JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0])) as {
-        changes: { path: string; kind: string }[];
+      expect(await read(path)).toBe(copy);
+      const manifest = JSON.parse(await read(GENERATED_MANIFEST_FILE)) as {
+        files: Record<string, { recovered?: true; source?: string }>;
       };
-      expect(report.changes).toContainEqual(expect.objectContaining({ path, kind: 'changed' }));
-      expect(await read(path)).toBe(recovered);
-      await expectSettled();
+      expect(manifest.files[path]?.recovered).toBe(true);
+      expect(manifest.files[path]?.source).toBeUndefined();
 
-      const updated = await read(path);
-      expect(updated).toContain('Updated alpha');
-      const own = change === 'a user edit' ? updated.replace('Text.', 'User text.') : updated;
+      const own = change === 'a user edit' ? copy.replace('Text.', 'User text.') : copy;
       if (change === 'a user edit') {
         await write(path, own);
       } else {
-        const manifest = JSON.parse(await read(GENERATED_MANIFEST_FILE)) as {
-          files: Record<string, { recovered?: true }>;
-        };
-        expect(manifest.files[path]?.recovered).toBe(true);
         delete manifest.files[path]?.recovered;
         await write(GENERATED_MANIFEST_FILE, JSON.stringify(manifest));
       }
@@ -428,10 +423,10 @@ describe('the copy of a deleted skill without markers', () => {
 
     const kept = await records();
     for (const copy of COPIES) {
-      const path = `${copy}/SKILL.md`;
-      expect(kept[path]).toEqual(recovered[path]);
-      expect(await read(path)).toContain('Retained alpha');
+      expect(kept[`${copy}/SKILL.md`]).toEqual(recovered[`${copy}/SKILL.md`]);
     }
+    expect(await read(`${UNIVERSAL}/SKILL.md`)).toContain('Alpha skill');
+    expect(await read(`${CLAUDE}/SKILL.md`)).toContain('Retained alpha');
     expect(await compile({ force: true })).toBeUndefined();
     for (const copy of COPIES) expect(existsSync(copy), copy).toBe(false);
   });
@@ -483,9 +478,9 @@ describe('the copy of a deleted skill without markers', () => {
     expect(printed()).toContain('@extend target "skills.alpha" not found');
     await expectSettled();
     expect(printed()).toContain('@extend target "skills.alpha" not found');
+    expect(await read(`${CLAUDE}/SKILL.md`)).toContain('Retained alpha');
     for (const copy of COPIES) {
       const skill = await read(`${copy}/SKILL.md`);
-      expect(skill).toContain('Retained alpha');
       expect(skill).toContain('Text.');
       expect(skill).not.toContain('Replacement.');
       expect(skill).not.toContain('Phase instructions.');
@@ -521,9 +516,9 @@ describe('the copy of a deleted skill without markers', () => {
     expect(report).toContain('@extend target "skills.alpha" not found');
     await expectSettled();
     expect(printed()).toContain('@extend target "skills.alpha" not found');
+    expect(await read(`${CLAUDE}/SKILL.md`)).toContain('Retained alpha');
     for (const copy of COPIES) {
       const skill = await read(`${copy}/SKILL.md`);
-      expect(skill).toContain('Retained alpha');
       expect(skill).toContain('Text.');
       expect(skill).not.toContain('Replacement.');
       expect(await read(`${copy}/references/r.md`)).toContain('Reference.');

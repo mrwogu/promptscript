@@ -1220,7 +1220,9 @@ async function writeOutputs(
       // A Claude file which only the default version of grok writes
       addNote(outputPath, GROK_DEFAULT_NOTE);
     }
-    const listed = ownership.recorded?.files[output.path] !== undefined;
+    const entry = ownership.recorded?.files[output.path];
+    // A recovered record is only for the cleanup, so the file counts as one without a record
+    const listed = entry !== undefined && !entry.recovered;
     const json = output.path.endsWith('.json') && !isHookOutputPath(output.path);
     if (json && !listed && !ownership.keepsManifest) unprovable.add(outputPath);
     // Neither a skill resource nor a JSON file has a marker, only the manifest knows them
@@ -2038,7 +2040,6 @@ async function compileCommandWithResult(
     }
     const markerMode = config.output?.markers ?? 'timestamp';
     skills.warnKept();
-    const recovered = skills.recovered();
     const layOut = (
       output: FormatterOutput,
       planned: string,
@@ -2055,7 +2056,6 @@ async function compileCommandWithResult(
       read: skills.read,
       from: skills.from,
       appended: skills.appended(),
-      recovered,
       format: layOut,
     });
     for (const path of keptSkills) {
@@ -2085,7 +2085,9 @@ async function compileCommandWithResult(
       { selectedTarget, partial: resourceKinds.size > 0 }
     );
     const oldSkillFiles = describeOldSkillFiles(
-      Object.keys(previousManifest?.files ?? {}),
+      Object.entries(previousManifest?.files ?? {}).flatMap(([path, { recovered }]) =>
+        recovered ? [] : path
+      ),
       installedSkills,
       effectiveOptions.output
     );
@@ -2151,7 +2153,6 @@ async function compileCommandWithResult(
           read: skills.read,
           inline: skills.inline(),
           from: skills.from,
-          recovered,
           skillBaseDirs,
           written: contentWritten,
         },

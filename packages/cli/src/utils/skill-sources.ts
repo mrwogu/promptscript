@@ -14,8 +14,6 @@ export interface TrackedSkillSources {
   read: string[];
   /** SKILL.md files which an `@extend` appends a text to */
   appended(): string[];
-  /** Unedited generated copies that supplied their skills. */
-  recovered(): string[];
   /** Skills written in a `.prs` file that no SKILL.md supplies */
   inline(): Set<string>;
   /** Warn about each generated copy that was read because its source is gone */
@@ -46,7 +44,6 @@ export async function trackSkillSources(
   const isGeneratedCopy = either('isGeneratedCopy');
   const isCopyOfSource = either('isCopyOfSource');
   const isUneditedCopy = either('isUneditedCopy');
-  const isUneditedGeneratedSource = either('isUneditedGeneratedSource');
   const copies = {
     ...(isGeneratedCopy ? { isGeneratedCopy } : {}),
     ...(isCopyOfSource ? { isCopyOfSource } : {}),
@@ -57,7 +54,6 @@ export async function trackSkillSources(
   const kept = new Map<string, string>();
   const from = new Map<string, string>();
   const appended = new Map<string, string>();
-  const recovered = new Map<string, string>();
   return {
     from,
     hooks: {
@@ -65,11 +61,8 @@ export async function trackSkillSources(
       onSkillSource: (path, name, takesAppendedText) => {
         if (takesAppendedText) appended.set(name, path);
         else appended.delete(name);
-        const content = isCopyOfSource ? readFileSync(path, 'utf-8') : '';
-        if (isCopyOfSource?.(path, content)) kept.set(name, path);
+        if (copies.isCopyOfSource?.(path, readFileSync(path, 'utf-8'))) kept.set(name, path);
         else kept.delete(name);
-        if (isUneditedGeneratedSource?.(path, content)) recovered.set(name, path);
-        else recovered.delete(name);
         read.push(path);
         from.set(name, path);
         inlineNames.delete(name);
@@ -80,12 +73,10 @@ export async function trackSkillSources(
         from.delete(name);
         kept.delete(name);
         appended.delete(name);
-        recovered.delete(name);
       },
     },
     read,
     appended: () => [...appended.values()],
-    recovered: () => [...recovered.values()],
     inline: () => new Set(inlineNames),
     // The project root exists also when the output directory does not yet.
     warnKept: () => {
