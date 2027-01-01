@@ -37,33 +37,31 @@ const UPPER_PROGRAMS = new Set([
   'unzip',
   'zip',
 ]);
-/** Programs and words of a shell which can have another command among their words */
-const LAUNCHERS = new Set(
-  (
-    'bash dash ksh sh zsh cmd powershell pwsh wsl winpty sudo doas env exec eval time timeout nohup ' +
-    'nice command xargs find watch ssh docker docker-compose podman nerdctl kubectl oc npx pnpx bunx ' +
-    'uvx uv pipx poetry pipenv echo printf if then else do while until ! {'
-  ).split(' ')
+/** Commands whose later words are tasks, files or branches, and never programs */
+const PLAIN_COMMANDS = new Set(
+  'npm pnpm yarn bun make gradle gradlew mvn mvnw cp mv rm ln ls cat cd rsync git tar'.split(' ')
 );
 /** Options whose value is a name, which can be the one of a program too */
 const NAME_OPTION =
   /^--(?:context|hostname|label|name|namespace|network|network-alias|resource-group)$/;
 
+/** Where a command can end. The `&` of `2>&1`, `<&0` and `&>` is a part of a stream. */
+export const SEPARATORS = /(?<![<>])[&|](?!>)|[;()`\n]/;
+
 const OPTION = /^-p=?(.*)$/;
 const ATTACHED_OPTION = /^-(?:hp|p)(?!-$)(.+)$/;
 const UPPER_OPTION = /^-P=?(.*)$/;
 /**
- * The place of the first of the programs which a command runs, or -1. A file, a task or a container
- * can have the name of a program, so it counts only where a command can stand.
+ * The place of the first of the programs which a command runs, or -1. It can stand after any word,
+ * such as `sudo` or a part of a path with spaces. A name, a task or a file is no program.
  */
 export function programPlace(words: readonly string[], programs: ReadonlySet<string>): number {
   const first = words.findIndex((word) => word !== '' && !/^\w+=/.test(word));
-  if (first < 0) return -1;
-  const canLaunch = words[first]!.includes('\0') || LAUNCHERS.has(commandName(words[first]!));
+  const isPlain = first >= 0 && PLAIN_COMMANDS.has(commandName(words[first]!));
   return words.findIndex((word, index) => {
     if (!programs.has(commandName(word))) return false;
     const before = words[index - 1] ?? '';
-    return index === first || before === '--' || (canLaunch && !NAME_OPTION.test(before));
+    return before === '--' || !(isPlain || NAME_OPTION.test(before));
   });
 }
 
@@ -95,7 +93,7 @@ function hasValue(words: readonly string[], place: number, option: RegExp): bool
  */
 export function hasKnownPassword(line: string): boolean {
   // Without its quotes the command of `bash -c "..."` is like any other
-  return line.split(/[;&|()`\n]/).some((command) => {
+  return line.split(SEPARATORS).some((command) => {
     const words = command.split(/\s+/);
     const program = programPlace(words, PROGRAMS);
     return (

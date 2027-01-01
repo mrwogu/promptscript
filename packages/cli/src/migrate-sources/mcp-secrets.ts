@@ -1,5 +1,5 @@
 import { isContainerUser } from './container-user.js';
-import { hasKnownPassword, programPlace } from './known-password.js';
+import { hasKnownPassword, programPlace, SEPARATORS } from './known-password.js';
 import { hasShortPassword } from './short-password.js';
 
 /** Names of secrets. A word such as `licenseKey` counts by its end, and `author` is no `auth`. */
@@ -97,16 +97,6 @@ function isLiteralLogin(login: string): boolean {
   return !login.includes('://') && hasLiteralPassword(login);
 }
 
-/** Whether a command runs HTTPie with a literal password. */
-function hasHttpieLogin(form: string): boolean {
-  const isRun = form
-    .split(/[;&|()`\n]/)
-    .some((command) => programPlace(command.split(/\s+/), HTTPIE) >= 0);
-  return (
-    isRun && [...form.matchAll(HTTPIE_LOGIN)].some(([, value]) => isLiteralLogin(loginIn(value!)))
-  );
-}
-
 /** Whether an option has a login with a literal password. */
 function hasLoginOption(text: string): boolean {
   return [...text.matchAll(LOGIN_OPTION)].some(({ 0: option, 1: value, index }) => {
@@ -175,29 +165,62 @@ function hasSecretPair(text: string): boolean {
 }
 
 /**
- * The commands of a line of a shell. All of it is one command when it is not sure where one ends, for
- * example because of a quote in a quote.
+ * The parts of a line of a shell, where each second one is in quotes. Undefined when it is not sure
+ * where a command ends, for example because of a quote in a quote.
  */
-function commandsIn(line: string): string[] {
+function quotedParts(line: string): string[] | undefined {
   const parts = line.split(/("[^"]*"|'[^']*')/);
   const isUnsure = parts.some((part, index) => index % 2 === 0 && /["'\\(`]/.test(part));
-  if (isUnsure) return [line];
-  const open = parts.map((part, index) =>
-    index % 2 === 0 ? part.replaceAll(/(?<!>)[&|](?!>)|[;\n]/g, END) : part
+  return isUnsure ? undefined : parts;
+}
+
+/** The commands of a line of a shell. All of it is one command when it is not sure. */
+function commandsIn(line: string): string[] {
+  const open = quotedParts(line)?.map((part, index) =>
+    index % 2 === 0 ? part.replaceAll(/(?<![<>])[&|](?!>)|[;\n]/g, END) : part
   );
-  return open.join('').split(END);
+  return open?.join('').split(END) ?? [line];
+}
+
+function runsHttpie(form: string): boolean {
+  return programPlace(form.split(/\s+/), HTTPIE) >= 0;
+}
+
+function hasLiteralLogin(form: string): boolean {
+  return [...form.matchAll(HTTPIE_LOGIN)].some(([, value]) => isLiteralLogin(loginIn(value!)));
+}
+
+/** Whether a command runs HTTPie with a literal password. */
+function hasHttpieLogin(command: string): boolean {
+  const parts = quotedParts(command);
+  // A command in a quote can have quotes and ends of its own, so all of the text counts
+  if (!parts || /\$\(|`/.test(command)) {
+    const form = masked(command);
+    return form.split(SEPARATORS).some(runsHttpie) && hasLiteralLogin(form);
+  }
+  // A text with a separator is one value, as in an address, or a line of its own, as after `-c`
+  const isLine = (part: string, index: number): boolean => index % 2 === 1 && SEPARATORS.test(part);
+  const outer = parts.map((part, index) =>
+    isLine(part, index) ? part.replaceAll(/[\s;&|()]/g, '-') : part
+  );
+  return (
+    masked(outer.join(''))
+      .split(SEPARATORS)
+      .some((form) => runsHttpie(form) && hasLiteralLogin(form)) ||
+    parts.filter(isLine).some((part) => hasHttpieLogin(part.slice(1, -1)))
+  );
 }
 
 /** Whether one command has a literal password in a short option, also in an address. */
 function hasPasswordOption(command: string): boolean {
-  return [command, decoded(command) ?? '']
-    .map(masked)
-    .some(
-      (form) =>
-        (PASSWORD_COMMANDS.test(form) && PASSWORD_OPTION.test(form)) ||
-        (REDIS.test(form) && REDIS_OPTION.test(form)) ||
-        hasHttpieLogin(form)
+  return [command, decoded(command) ?? ''].some((text) => {
+    const form = masked(text);
+    return (
+      (PASSWORD_COMMANDS.test(form) && PASSWORD_OPTION.test(form)) ||
+      (REDIS.test(form) && REDIS_OPTION.test(form)) ||
+      hasHttpieLogin(text)
     );
+  });
 }
 
 /**
@@ -230,8 +253,12 @@ const NAME_ARGUMENT = /^(?:-[\w.-]+|(?:api[_-]?)?(?:key|token|secret|password))$
 /** Whether a command can have a literal secret. The whole of an argument is a value. */
 export function canCommandHaveSecret(parts: readonly string[]): boolean {
   const line = parts.join(' ');
-  // The quotes around an argument are gone, so nobody knows where a command in it ends
-  if (canHaveSecret(line, [line])) return true;
+  // An argument with a separator is one value, so it gets its quotes back. With quotes of its own
+  // nobody knows where a command in it ends, and the backslash says so.
+  const quoted = /["']/.test(line)
+    ? String.raw`\ ${line}`
+    : parts.map((part) => (SEPARATORS.test(part) ? `"${part}"` : part)).join(' ');
+  if (canHaveSecret(line, [quoted])) return true;
   if (hasShortPassword(parts.map(masked))) return true;
   return parts.some((part, index) => {
     const [, name = part, own] = NAMED_ARGUMENT.exec(part) ?? [];

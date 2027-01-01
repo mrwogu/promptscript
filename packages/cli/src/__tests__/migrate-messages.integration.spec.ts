@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { compileCommand } from '../commands/compile.js';
 import { initCommand } from '../commands/init.js';
 import { migrateCommand } from '../commands/migrate.js';
+import { copyOf } from '../migrate-sources/foreign-project.js';
 import { ConsoleOutput } from '../output/console.js';
 import { createDefaultServices } from '../services.js';
 
@@ -26,32 +27,31 @@ async function put(path: string, content: string): Promise<void> {
 
 describe('messages of a migration from another tool', () => {
   const originalCwd = process.cwd();
-  const originalHome = process.env['HOME'];
-  let projectDir: string;
   let warnings: string[];
   let infos: string[];
 
+  /** The texts which the command prints with a method */
+  function printed(method: 'warn' | 'info' | 'muted' | 'success'): string[] {
+    const texts: string[] = [];
+    vi.spyOn(ConsoleOutput, method).mockImplementation((text) => {
+      texts.push(text);
+    });
+    return texts;
+  }
+
   beforeEach(async () => {
-    process.exitCode = undefined;
-    projectDir = await mkdtemp(join(tmpdir(), 'promptscript-messages-'));
-    process.chdir(projectDir);
-    process.env['HOME'] = projectDir;
-    warnings = [];
-    infos = [];
-    vi.spyOn(ConsoleOutput, 'warn').mockImplementation((text) => {
-      warnings.push(text);
-    });
-    vi.spyOn(ConsoleOutput, 'info').mockImplementation((text) => {
-      infos.push(text);
-    });
+    process.chdir(await mkdtemp(join(tmpdir(), 'promptscript-messages-')));
+    vi.stubEnv('HOME', process.cwd());
+    warnings = printed('warn');
+    infos = printed('info');
   });
 
   afterEach(async () => {
-    vi.restoreAllMocks();
-    process.exitCode = undefined;
+    const projectDir = process.cwd();
     process.chdir(originalCwd);
-    if (originalHome === undefined) delete process.env['HOME'];
-    else process.env['HOME'] = originalHome;
+    process.exitCode = undefined;
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
     await rm(projectDir, { recursive: true, force: true });
   });
 
@@ -181,7 +181,7 @@ describe('messages of a migration from another tool', () => {
 
       it.each([
         ['another description', 'description: Never delete tags', BODY],
-        ['a description which is no text', 'description: [a', BODY],
+        ['a description which is no YAML', 'description: [a', BODY],
         ['a comment', '# Keep the branches\nalwaysApply: true', BODY],
         ['a comment after a value', 'alwaysApply: true # Keep the branches', BODY],
         ['another field', 'alwaysApply: true\nowner: me', BODY],
@@ -228,6 +228,22 @@ describe('messages of a migration from another tool', () => {
       await migrate();
 
       expect(oldFiles()).toEqual([]);
+    });
+
+    it.each([
+      ['a list', 'description:\n  - Never delete tags', 0],
+      ['a number', 'description: 1', 0],
+      ['a switch', 'description: false', 0],
+      ['nothing', 'description:', 1],
+      ['an empty text', "description: ''", 1],
+    ])('without a description are compared with %s there', async (_name, header, count) => {
+      await rulesync(['claudecode']);
+      await put('.rulesync/rules/git.md', 'Rule for Git.\n');
+      await put('.claude/rules/git.md', `---\n${header}\n---\nRule for Git.\n`);
+
+      await migrate();
+
+      expect(oldFiles()).toHaveLength(count);
     });
 
     it('of Ruler are compared with each of their rules', async () => {
@@ -752,6 +768,19 @@ describe('messages of a migration from another tool', () => {
       expect(await modeOf('more.md')).toBe(0o600);
     }
   );
+
+  it('lets the user read a copy which only the group of the source can read', async () => {
+    const services = createDefaultServices();
+    const fs = {
+      ...services.fs,
+      readFile: vi.fn().mockResolvedValue('true\n'),
+      lstat: vi.fn().mockResolvedValue({ mode: 0o040 }),
+    };
+
+    const copy = await copyOf('from.sh', 'to.sh', { ...services, fs });
+
+    expect(copy).toEqual({ path: 'to.sh', content: 'true\n', mode: 0o640 });
+  });
 
   describe('settings', () => {
     it.each([

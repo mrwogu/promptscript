@@ -176,6 +176,8 @@ describe('a line of a shell', () => {
     'cqlsh -p',
     'cqlsh -p -u bob',
     'mysql --version && mkdir -p dist',
+    'mysql 0<&0 -p${PASS}',
+    'docker login 0<&0 -p ${PASS}',
     'redis-cli ping; serve -w dist',
     'docker run --name login -p 8080:80 x',
     'az webapp up --name login -p demo',
@@ -186,6 +188,8 @@ describe('a line of a shell', () => {
     './gradlew zip -Pmode=demo',
     'npm run zip -- -Pproduction',
     'docker run --name zip -P nginx',
+    'git checkout zip -P',
+    'make zip -Pdemo',
     'echo ok; cp -P zip x',
     'rar a -p a.rar x',
     'rar a -p- a.rar x',
@@ -195,43 +199,56 @@ describe('a line of a shell', () => {
     expect(canHaveSecret(line)).toBe(false);
   });
 
-  it.each([
-    ['a login to a registry', 'docker login -u bob -p demo'],
-    ['a login with a number', 'podman login -u bob -p 1234'],
-    ['a login in the same word', 'helm registry login -u bob -pdemo'],
-    ['a login in a shell', 'bash -c "cd x && docker login -p demo"'],
-    ['a login beside a reference', 'docker login -p ${PASS}demo'],
-    ['a program for a database', '/usr/bin/cqlsh -u bob -p=demo'],
-    ['an archive', '7z x -pdemo a.7z'],
-    ['a second command', 'mkdir -p dist && mysql -pdemo'],
-    ['a named option', 'tool --password demo'],
-    ['a named option before a tab', 'tool --password\tdemo'],
-    ['a name with two spaces', 'curl -H "X-Api-Key:  demo" https://example.com'],
-    ['a name before a tab', 'curl -H "X-Api-Key:\tdemo" https://example.com'],
-    ['a scheme with two spaces', 'curl -H "Authorization:  Basic  demo" https://example.com'],
-    ['a database option after a tab', 'mysql\t-pdemo'],
-    ['a value with a hyphen at its start', 'docker login -u ci -p=-demo'],
-    ['a program in upper case', 'Docker.exe login -p demo'],
-    ['a login after a switch', 'docker --debug login -p demo'],
-    ['a login after an option with a value', 'docker --context a login -p demo'],
-    ['a login after an option in one word', 'docker -Hunix:///x.sock login -u bob -p demo'],
-    ['a login after an unknown switch', 'skopeo --insecure-policy login -p demo'],
-    ['an archive with -P', 'zip -P demo a.zip x'],
-    ['an archive after sudo', 'sudo -u bob A=b zip -P demo a.zip x'],
-    ['an archive in a condition', 'if true; then zip -P demo a.zip x; fi'],
-    ['an archive after a variable', 'A=b zip -P demo a.zip x'],
-    ['an archive after a program of somebody', 'op run -- zip -P demo a.zip x'],
-    ['a database in a container', 'docker exec db /opt/bin/sqlcmd -U sa -P demo'],
-    ['an archive to unpack', 'unzip -Pdemo a.zip'],
-    ['a database with -P', 'sqlcmd -S db -U sa -P demo -Q "select 1"'],
-    ['a message broker', 'mosquitto_pub -p 1883 -u bob -P demo'],
-    ['an archive with -p in one word', 'unrar x -pdemo a.rar'],
-    ['an archive with names', 'rar a -hpdemo a.rar x'],
-    ['a text with a separator', 'mysql -e "select 1; select 2" -pdemo'],
-    ['a quote in a quote', 'mysql -e "a \\"b; c" -pdemo'],
-    ['a command in a command', 'mysql -h $(a; b) -pdemo'],
-    ['a stream before the option', 'mysql 2>&1 -pdemo'],
-  ])('finds a password in %s', (_name, line) => {
+  /** The same in a hook and in the command of a server */
+  const PASSWORDS = {
+    'a login to a registry': 'docker login -u bob -p demo',
+    'a login with a number': 'podman login -u bob -p 1234',
+    'a login in the same word': 'helm registry login -u bob -pdemo',
+    'a login in a shell': 'bash -c "cd x && docker login -p demo"',
+    'a login beside a reference': 'docker login -p ${PASS}demo',
+    'a program for a database': '/usr/bin/cqlsh -u bob -p=demo',
+    'an archive': '7z x -pdemo a.7z',
+    'a second command': 'mkdir -p dist && mysql -pdemo',
+    'a named option': 'tool --password demo',
+    'a named option before a tab': 'tool --password\tdemo',
+    'a name with two spaces': 'curl -H "X-Api-Key:  demo" https://example.com',
+    'a name before a tab': 'curl -H "X-Api-Key:\tdemo" https://example.com',
+    'a scheme with two spaces': 'curl -H "Authorization:  Basic  demo" https://example.com',
+    'a database option after a tab': 'mysql\t-pdemo',
+    'a value with a hyphen at its start': 'docker login -u ci -p=-demo',
+    'a program in upper case': 'Docker.exe login -p demo',
+    'a login after a switch': 'docker --debug login -p demo',
+    'a login after an option with a value': 'docker --context a login -p demo',
+    'a login after an option in one word': 'docker -Hunix:///x.sock login -u bob -p demo',
+    'a login after an unknown switch': 'skopeo --insecure-policy login -p demo',
+    'an archive with -P': 'zip -P demo a.zip x',
+    'an archive after sudo': 'sudo -u bob A=b zip -P demo a.zip x',
+    'an archive in a condition': 'if true; then zip -P demo a.zip x; fi',
+    'an archive after a variable': 'A=b zip -P demo a.zip x',
+    'an archive after a program of somebody': 'op run -- zip -P demo a.zip x',
+    'a database in a container': 'docker exec db /opt/bin/sqlcmd -U sa -P demo',
+    'an archive to unpack': 'unzip -Pdemo a.zip',
+    'a database with -P': 'sqlcmd -S db -U sa -P demo -Q "select 1"',
+    'a message broker': 'mosquitto_pub -p 1883 -u bob -P demo',
+    'an archive with -p in one word': 'unrar x -pdemo a.rar',
+    'an archive with names': 'rar a -hpdemo a.rar x',
+    'a text with a separator': 'mysql -e "select 1; select 2" -pdemo',
+    'a quote in a quote': 'mysql -e "a \\"b; c" -pdemo',
+    'a command in a command': 'mysql -h $(a; b) -pdemo',
+    'a stream before the option': 'mysql 2>&1 -pdemo',
+    'an input stream before the option': 'mysql 0<&0 -pdemo',
+    'a file for both streams before the option': 'mysql &>log -pdemo',
+    'a login after an input stream': 'docker login 0<&0 -p demo',
+    'an archive after a stream': 'zip 2>&1 -P demo a.zip x',
+    'a path with a space': '"C:/Program Files/7-Zip/7z.exe" a -pdemo a.7z x',
+    'a login with a path with a space': '"/opt/Docker Desktop/bin/docker" login -u bob -p demo',
+    'an archive of busybox': 'busybox unzip -P demo a.zip',
+    'a command of another user': 'su postgres -c "zip -P demo a.zip x"',
+    'a database in a container of podman': 'podman-compose exec db sqlcmd -U sa -P demo',
+    'an archive after npm and --': 'npm exec -- zip -P demo a.zip x',
+  };
+
+  it.each(Object.entries(PASSWORDS))('finds a password in %s', (_name, line) => {
     expect(canHaveSecret(line)).toBe(true);
     expect(canCommandHaveSecret(['sh', '-c', line])).toBe(true);
   });
@@ -274,6 +291,9 @@ describe('the login of HTTPie', () => {
     'npx http-server -a 127.0.0.1:80',
     'cd src/http && rsync -a host:/srv/x .',
     'rsync ./http -a user:/dest',
+    'bash -c "http example.com/health && rsync -a host:/srv/x ."',
+    'http -a "bob:$(pass show a)" example.com',
+    'http -a "bob:$(pass show $(cat a))" example.com',
     'http "https://example.com/?a=1&b=2" -a "$USER:$PASS"',
   ])('is no literal in %s', (line) => {
     expect(canHaveSecret(line)).toBe(false);
@@ -285,6 +305,8 @@ describe('the login of HTTPie', () => {
     ['with two numbers', 'http GET example.com -a 12:34'],
     ['of a path', '/usr/bin/http -a bob:demo example.com'],
     ['after a package', 'uvx --from httpie http -a bob:demo example.com'],
+    ['after a stream', 'http example.com 2>&1 -a bob:demo'],
+    ['after another program', 'conda run -n api http -a bob:demo example.com'],
   ])('is found %s', (_name, line) => {
     expect(canHaveSecret(line)).toBe(true);
     expect(canCommandHaveSecret(line.split(' '))).toBe(true);
@@ -295,8 +317,26 @@ describe('the login of HTTPie', () => {
     ['a text with a separator', "http --raw 'a; b' -a bob:demo example.com"],
     ['a command', 'http example.com a=$(cat t) -a bob:demo'],
     ['another command', 'cd x && http example.com -a bob:demo'],
+    ['the start of a shell', 'bash -c "cd x && http example.com -a bob:demo"'],
+    ['a quote in a shell', `bash -c "http 'https://example.com/?a=1&b=2' -a bob:demo"`],
+    ['a value with a separator', 'http "https://example.com/?a=1&b=2" -a "bob:de&mo"'],
+    ['a variable before a separator', 'http -a "bob:$PASS&demo" example.com'],
+    ['a command in quotes', 'echo "$(http -a bob:demo example.com)"'],
   ])('is found after %s', (_name, line) => {
     expect(canHaveSecret(line)).toBe(true);
+    expect(canCommandHaveSecret(['sh', '-c', line])).toBe(true);
+  });
+
+  it('is looked for in each argument of a server', () => {
+    const address = 'https://example.com/?a=1&b=2';
+    expect(canCommandHaveSecret(['http', address, '-a', 'bob:demo'])).toBe(true);
+    expect(canCommandHaveSecret(['http', address, '-a', 'bob:${PASS}'])).toBe(false);
+    const json = '{"a": "b; c"; }';
+    expect(canCommandHaveSecret(['http', '--raw', json, '-a', 'bob:demo'])).toBe(true);
+    for (const end of [' &&', ';', '\n']) {
+      const line = `http example.com/health${end} rsync -a host:/srv/x .`;
+      expect(canCommandHaveSecret(['bash', '-c', line])).toBe(false);
+    }
   });
 });
 
@@ -533,41 +573,17 @@ describe('the command which has the option -p', () => {
   });
 
   it.each([
-    [
-      ['db-mcp', '-p=${PASS}'],
-      ['db-mcp', '-p=${PASS}demo'],
-    ],
-    [
-      ['db-mcp', '-p', '${PASS}'],
-      ['db-mcp', '-p', '${PASS}1234'],
-    ],
-    [
-      ['docker', '-p', '${PORT}:80'],
-      ['docker', '-p', '${PORT}:demo'],
-    ],
-    [
-      ['docker', '-p', '127.0.0.1:${PORT}:80'],
-      ['docker', '-p', '127.0.0.1:${PORT}80'],
-    ],
-    [
-      ['docker', '-p', '127.0.0.1:8080:80'],
-      ['docker', '-p', '127.0.0.1:demo:80'],
-    ],
-    [
-      ['serve', '-p', '${DIR}/x'],
-      ['serve', '-p', '${DIR}x'],
-    ],
-    [
-      ['db-mcp', '-p', '3.12'],
-      ['db-mcp', '-p', '3.12demo'],
-    ],
-    [
-      ['redis-cli', '-p', '6379'],
-      ['redis-cli', '-p', 'demo'],
-    ],
-  ])('takes the value in %j, but not in %j', (valid, literal) => {
-    expect(canCommandHaveSecret(valid)).toBe(false);
-    expect(canCommandHaveSecret(literal)).toBe(true);
+    ['db-mcp -p=${PASS}', 'db-mcp -p=${PASS}demo'],
+    ['db-mcp -p ${PASS}', 'db-mcp -p ${PASS}1234'],
+    ['docker -p ${PORT}:80', 'docker -p ${PORT}:demo'],
+    ['docker -p 127.0.0.1:${PORT}:80', 'docker -p 127.0.0.1:${PORT}80'],
+    ['docker -p 127.0.0.1:8080:80', 'docker -p 127.0.0.1:demo:80'],
+    ['serve -p ${DIR}/x', 'serve -p ${DIR}x'],
+    ['db-mcp -p 3.12', 'db-mcp -p 3.12demo'],
+    ['redis-cli -p 6379', 'redis-cli -p demo'],
+  ])('takes the value in %s, but not in %s', (valid, literal) => {
+    expect(canCommandHaveSecret(valid.split(' '))).toBe(false);
+    expect(canCommandHaveSecret(literal.split(' '))).toBe(true);
   });
 
   it.each([

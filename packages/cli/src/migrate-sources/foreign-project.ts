@@ -227,7 +227,7 @@ export function unreadNotes(
   return left.length > 0 ? [`These files were not read: ${left.join(', ')}.`] : [];
 }
 
-/** A copy with the same bytes and the rights of its source. The user can edit it. */
+/** A copy with the same bytes and the rights of its source. The user can read and edit it. */
 export async function copyOf(
   from: string,
   to: string,
@@ -235,7 +235,7 @@ export async function copyOf(
 ): Promise<PlannedFile> {
   const content = await services.fs.readFile(from);
   const stat = await services.fs.lstat?.(from);
-  return { path: to, content, ...(stat ? { mode: (Number(stat.mode) & 0o777) | 0o200 } : {}) };
+  return { path: to, content, ...(stat ? { mode: (Number(stat.mode) & 0o777) | 0o600 } : {}) };
 }
 
 const SERVER_KEYS = new Set([

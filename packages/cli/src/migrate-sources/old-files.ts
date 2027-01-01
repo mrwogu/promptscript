@@ -124,10 +124,9 @@ function isGeneratedHeader(lines: readonly string[], description: unknown): bool
   }
   if (ofDescription.length === 0) return true;
   const fields = parseFrontmatter(`---\n${ofDescription.join('\n')}\n---\n`)?.fields;
-  return (
-    fields !== undefined &&
-    plainDescription(fields['description']) === plainDescription(description)
-  );
+  // No value at all is `null`, and a list or a number is from the user
+  const own = fields ? (fields['description'] ?? '') : undefined;
+  return typeof own === 'string' && plainDescription(own) === plainDescription(description);
 }
 
 export interface CopiedRule {
