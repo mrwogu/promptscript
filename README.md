@@ -414,6 +414,10 @@ $ prs validate --strict
 | PS014 | Bidi controls and marks, zero-width and tag characters, homoglyphs                                        |
 | PS010 | Plain HTTP links, link shorteners, and credentials in URLs                                                |
 
+The reference texts and scripts of a skill are scanned too, not only its `SKILL.md`. A hidden payload
+or a hidden character there counts. What is often normal in such a file, like an `http://` link in a
+script, is only printed. A scan does not tell if a script is safe to run.
+
 `--strict` turns validation warnings into errors. Run it in CI so a poisoned skill fails the build, not
 the agent. Warnings about imports and overlays are printed, but do not fail it. See
 the [security guide](https://getpromptscript.dev/guides/security/).

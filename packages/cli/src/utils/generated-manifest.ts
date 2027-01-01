@@ -6,7 +6,7 @@ import {
   classifyOutputResource,
   collectSkillResourcePaths,
   compareCodeUnits,
-  isGeneratedByPromptScript,
+  hasMarkerHeader,
   isMarkedTomlPath,
   isPlainRulesPath,
   type PromptScriptConfig,
@@ -573,6 +573,14 @@ export interface CleanupRecords {
   recordedElsewhere: string[];
   /** Hashes of the other files, by path. They stay when edited. */
   recordedHashes: Record<string, string>;
+}
+
+/** The files which no cleanup of a managed directory may remove, with those of the records. */
+export function withKeptFiles<T extends { recordedElsewhere?: readonly string[] }>(
+  records: T,
+  files: readonly string[]
+): T {
+  return { ...records, recordedElsewhere: [...(records.recordedElsewhere ?? []), ...files] };
 }
 
 /**
@@ -1265,13 +1273,13 @@ async function isFileOnDisk(path: string): Promise<boolean> {
 /** Whether a file exists and carries no generation marker. */
 async function isUnmarked(path: string): Promise<boolean> {
   const content = await readFile(path, 'utf-8').catch(() => undefined);
-  return content !== undefined && !isGeneratedByPromptScript(content);
+  return content !== undefined && !hasMarkerHeader(content);
 }
 
 /** Whether a file exists and carries a generation marker. */
 async function isMarked(path: string): Promise<boolean> {
   const content = await readFile(path, 'utf-8').catch(() => undefined);
-  return content !== undefined && isGeneratedByPromptScript(content);
+  return content !== undefined && hasMarkerHeader(content);
 }
 
 /** Manifest keys of the skill files that were read as sources. */

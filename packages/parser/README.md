@@ -138,7 +138,7 @@ source.slice(use.path!.start, use.path!.end); // ./base
 const role = ranges.get(ast.blocks[0]!.body.entries[0]!.loc.offset!)!;
 source.slice(role.value!.start, role.value!.end); // "dev"
 
-errors[0]!.message; // Expected ":" but found "}".
+errors[0]!.message; // Expected ":" and a value after "na".
 ```
 
 | Field      | Description                                                                    |

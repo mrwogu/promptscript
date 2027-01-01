@@ -25,6 +25,8 @@ import {
   withoutRepeated,
   describeOutputCollision,
   describeOverlongOutputs,
+  hasMarkerHeader,
+  truncateToUtf8Bytes,
 } from '@promptscript/core';
 import {
   FormatterRegistry,
@@ -224,13 +226,18 @@ function addMarkerToOutput(
 
   // TOML takes a comment before the first key. A string further down may quote a marker.
   if (isMarkedTomlPath(path)) {
-    return content.startsWith('# promptscript-generated: ')
+    return hasMarkerHeader(content)
       ? output
       : { ...output, content: `${generateYamlMarker(source, target, mode)}\n${content}` };
   }
 
-  // Skip if marker already present (check for both HTML and YAML patterns)
-  if (content.includes('<!-- PromptScript') || content.includes('# promptscript-generated:')) {
+  // Skip if a marker header is within the portion that survives truncation. A marker which the
+  // text only mentions is not the one of this file
+  const searchable =
+    output.truncateToMaxBytes && output.maxBytes !== undefined
+      ? truncateToUtf8Bytes(content, output.maxBytes)
+      : content;
+  if (hasMarkerHeader(searchable)) {
     return output;
   }
 
@@ -1022,6 +1029,8 @@ export class Compiler {
               ? { managedOutputFiles: file.managedOutputFiles }
               : {}),
             ...(file.retiredOutputFiles && { retiredOutputFiles: file.retiredOutputFiles }),
+            maxBytes: file.maxBytes,
+            truncateToMaxBytes: file.truncateToMaxBytes,
           },
           labelFor(target),
           target,

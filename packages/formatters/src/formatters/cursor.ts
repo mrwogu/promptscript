@@ -279,16 +279,10 @@ export class CursorFormatter extends BaseFormatter {
    * Generate inline references section from @skills block.
    * Finds all skills with resources in a references/ subdirectory and
    * appends them as a ## References section.
-   *
-   * @param writesSkills - The version writes skill files, so a skill it skips gives no references
    */
-  private inlineSkillReferences(
-    ast: Program,
-    options?: FormatOptions,
-    writesSkills = false
-  ): string {
-    const sections = this.getReferenceSkills(ast, options, writesSkills).flatMap(
-      ([skillName, skill]) => this.renderSkillReferences(skillName, skill['resources'])
+  private inlineSkillReferences(ast: Program, options?: FormatOptions): string {
+    const sections = this.getReferenceSkills(ast, options).flatMap(([skillName, skill]) =>
+      this.renderSkillReferences(skillName, skill['resources'])
     );
 
     if (sections.length === 0) return '';
@@ -298,8 +292,7 @@ export class CursorFormatter extends BaseFormatter {
   /** The skills whose references go into the main file. */
   private getReferenceSkills(
     ast: Program,
-    options: FormatOptions | undefined,
-    writesSkills: boolean
+    options: FormatOptions | undefined
   ): [string, Record<string, Value>][] {
     const skillsBlock = this.findBlock(ast, 'skills');
     if (!skillsBlock) return [];
@@ -307,7 +300,6 @@ export class CursorFormatter extends BaseFormatter {
     return Object.entries(this.getProps(skillsBlock.content)).filter(
       (entry): entry is [string, Record<string, Value>] => {
         const [skillName, value] = entry;
-        if (writesSkills && !this.isSafeSkillName(skillName)) return false;
         return this.shouldIncludeSkill(skillName, options) && isObjectValue(value);
       }
     );
@@ -432,7 +424,7 @@ export class CursorFormatter extends BaseFormatter {
     mainSections.push(this.frontmatter(ast));
     this.addCommonSections(ast, mainSections);
 
-    const inlineRefs = this.inlineSkillReferences(ast, options, writesSkills);
+    const inlineRefs = writesSkills ? '' : this.inlineSkillReferences(ast, options);
 
     return {
       path: options?.outputPath ?? CURSOR_VERSIONS.modern.outputPath,
@@ -930,31 +922,28 @@ ${fullText}`;
     const context = this.findBlock(ast, 'context');
     if (!context) return null;
 
-    // First try explicit architecture property
-    const arch = this.getProp(context.content, 'architecture');
-    if (arch) {
-      const text = typeof arch === 'string' ? arch : this.valueToString(arch);
-      if (text.trim()) {
-        return this.introduce(
-          `${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}:`,
-          trimText(text)
-        );
-      }
-    }
-
-    // Fall back to an "## Architecture" section with a code block, matching
-    // the claude/markdown-instruction extraction rule. Free-form text that
-    // merely mentions architecture stays in the context section, otherwise
-    // the whole context body would be duplicated here.
+    const title = resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' });
+    // Only an "## Architecture" section with a code block, matching the
+    // claude/markdown-instruction extraction rule. Free-form text that merely
+    // mentions architecture stays in the context section, otherwise the whole
+    // context body would be duplicated here.
     const text = this.extractText(context.content);
     const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-    if (!archMatch) return null;
+    const section = archMatch
+      ? this.sectionBody(archMatch, '## Architecture', (part) =>
+          this.normalizeMarkdownForPrettier(part)
+        )
+      : null;
 
-    const title = resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' });
-    const content = this.sectionBody(archMatch, '## Architecture', (part) =>
-      this.normalizeMarkdownForPrettier(part)
-    );
-    return `## ${title}\n\n${content}`;
+    let property = '';
+    const arch = this.getProp(context.content, 'architecture');
+    if (arch) property = trimText(typeof arch === 'string' ? arch : this.valueToString(arch));
+    if (!property) return section === null ? null : `## ${title}\n\n${section}`;
+
+    // Without @identity the intro has the whole text, the section too
+    const isWritten = this.contextTextConsumedByProject(ast);
+    const body = section === null || isWritten ? property : `${property}\n\n${section}`;
+    return this.introduce(`${title}:`, body);
   }
 
   private contextSection(ast: Program): string | null {

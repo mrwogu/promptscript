@@ -452,7 +452,9 @@ two targets that resolve to the same path are reconciled once instead of racing 
   targets share, and last a file with less content (`hermes`, and `cursor` with
   `version: agents-md`). Between two of the same kind the last one in `targets` wins.
 - Codex reads only the first 32 KiB of its file. With `version: multifile` and `full` the `codex` target
-  cuts a longer one there, with `simple` it does not. Next to another target the whole file of that one
+  cuts a longer one there, with `simple` it does not. The CLI and browser compiler cut after path
+  tokens, markers, `output.header`, and Prettier; programmatic callers of `Compiler.compile()` receive
+  the uncut text and can call `truncateOverlongPlan()` from `@promptscript/core` afterward. Next to another target the whole file of that one
   is used, and `PS4002` says that Codex does not read all of it. It can come with `codex` alone too.
   Make the text shorter. Another `output` of `codex` only ends the collision, Codex does not read the
   rest there either.
@@ -661,7 +663,9 @@ prs validate --format json
 `prs validate` also shows the warnings of the resolver, such as an `@extend` whose target does not
 exist. They are those of `prs compile`. Each one is shown once, after the warnings of the
 rules. They have no rule, and `--strict` does not fail because of them. `prs validate --fix` shows
-those of the files it reads.
+those of the files it reads. What a security rule only prints for a
+[file of a skill](../guides/security.md#files-of-a-skill) has the heading `Security notes on skill files`
+and starts with the id of the rule. It does not fail `--strict` either.
 
 `prs validate` and `prs check` read the same files as `prs compile`, with the skills, commands and
 agents of the [universal directory](./config.md#universaldir). A `SKILL.md` there that
@@ -679,7 +683,8 @@ entry files, of the project and of its `builds`, are raised for what the directo
 With `--format json`, stdout holds one document that matches
 [`validate-report/v1.json`](json-output.md). It has `success`, `errors`, `warnings` and a `summary`
 with the counts. With `--strict`, a warning sets `success` to `false`, and it stays in `warnings`.
-Warnings of the resolver are strings in `resolverWarnings`. The field is absent when there are none,
+Warnings of the resolver, and the security notes on skill files, are strings in `resolverWarnings`. The
+string of a note starts with the id of its rule, such as `PS010: `. The field is absent when there are none,
 and they are not in `warningCount`.
 An error has a `code` when it is a PromptScript error (`PS` and three or four digits). The code is
 absent when the run stops before the compile with another error, such as a missing entry file.
@@ -692,7 +697,9 @@ code, such as `PS1000`. `cause` is absent on errors that do not wrap another Pro
 An error and a warning have a `suggestion` when the rule knows how to fix it.
 A location has `file`, `line`, `column` and, on some warnings,
 `offset`. A parse error without a position reports `-1` for `line` and `column`. Paths are as the
-compiler reports them, usually absolute. With several files, `errors` and `warnings` hold the
+compiler reports them, usually absolute. An import which cannot be read has the location of the import.
+In a file of a registry, its `file` is the name of the registry and the path in it, such as
+`@acme/base.prs`. With several files, `errors` and `warnings` hold the
 results of all of them in file order.
 `--fix` cannot be combined with `--format json`: the command prints an error to stderr and exits 1.
 

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { rm, symlink } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { diffCommand } from '../commands/diff.js';
 import { compile, enterDirectory, read, useCompileHooks, write } from './skill-compile-harness.js';
 
 const UNIVERSAL = '.agents/skills/alpha/SKILL.md';
@@ -103,6 +105,23 @@ describe('a skill with an appended text', () => {
 
       expect(codes).toEqual([undefined, undefined]);
       expect(await read(UNIVERSAL)).toBe(source);
+    }
+  );
+
+  // compile stops at such a link before, and diff also looks at the file behind it
+  it.each(['\n', '\r\n'])(
+    'is no change for diff when the append is empty and a folder is a link: %j',
+    async (lineEnding) => {
+      await createProject('codex', '');
+      await write('shared/skills/alpha/SKILL.md', SOURCE.replaceAll('\n', lineEnding));
+      await symlink(resolve('shared'), '.agents', 'junction');
+      const error = vi.mocked(console.error);
+      error.mockClear();
+
+      await diffCommand({ all: true });
+
+      expect(error.mock.calls.join('\n')).toBe('');
+      expect(process.exitCode).toBeUndefined();
     }
   );
 

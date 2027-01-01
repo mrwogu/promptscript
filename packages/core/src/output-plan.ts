@@ -48,6 +48,10 @@ export interface OutputArtifact {
   rank?: SharedFileRank;
   /** The tool of the target reads only so many bytes of this file. */
   maxBytes?: number;
+  /** Cut `content` to `maxBytes` UTF-8 bytes after path tokens, markers, headers, and formatting. */
+  truncateToMaxBytes?: boolean;
+  /** Full UTF-8 byte length before the output was cut to fit `maxBytes`. */
+  truncatedFromBytes?: number;
 }
 
 /** Role an artifact plays in collision resolution. */
@@ -83,10 +87,7 @@ export interface OutputPlanCandidate {
 /**
  * One normalized file in an output plan.
  */
-export interface OutputPlanFile extends Omit<
-  OutputArtifact,
-  'additionalFiles' | 'rank' | 'maxBytes'
-> {
+export interface OutputPlanFile extends Omit<OutputArtifact, 'additionalFiles' | 'rank'> {
   /** Normalized project-relative path. */
   path: string;
   /** Original formatter path before normalization. */
@@ -358,6 +359,13 @@ function toPlanFile(
     ...(managed.files !== undefined ? { managedOutputFiles: managed.files } : {}),
     ...(output.retiredOutputFiles && { retiredOutputFiles: output.retiredOutputFiles }),
     ...(output.repeatsMainFile ? { repeatsMainFile: true } : {}),
+    ...(output.maxBytes !== undefined ? { maxBytes: output.maxBytes } : {}),
+    ...(output.truncateToMaxBytes !== undefined
+      ? { truncateToMaxBytes: output.truncateToMaxBytes }
+      : {}),
+    ...(output.truncatedFromBytes !== undefined
+      ? { truncatedFromBytes: output.truncatedFromBytes }
+      : {}),
     owner,
     role,
     ...(resourceOf !== undefined ? { resourceOf } : {}),
@@ -440,9 +448,69 @@ export function describeOutputCollision(collision: OutputPlanCollision): {
   };
 }
 
+const UTF8_ENCODER = new TextEncoder();
+
+function utf8CodePointLength(codePoint: number): number {
+  if (codePoint <= 0x7f) return 1;
+  if (codePoint <= 0x7ff) return 2;
+  if (codePoint <= 0xffff) return 3;
+  return 4;
+}
+
+/** UTF-8 byte length of a string. */
+export function utf8ByteLength(text: string): number {
+  return UTF8_ENCODER.encode(text).length;
+}
+
 /**
- * What `PS4002` says about each file which is longer than the tool of a target reads.
- * Call it with the final content, because a marker counts too.
+ * Truncate a string to at most `maxBytes` UTF-8 bytes without splitting a
+ * multi-byte character or UTF-16 surrogate pair.
+ */
+export function truncateToUtf8Bytes(text: string, maxBytes: number): string {
+  let bytes = 0;
+  let index = 0;
+  while (index < text.length) {
+    const codePoint = text.codePointAt(index)!;
+    const charBytes = utf8CodePointLength(codePoint);
+    if (bytes + charBytes > maxBytes) break;
+    bytes += charBytes;
+    index += codePoint > 0xffff ? 2 : 1;
+  }
+  return text.slice(0, index);
+}
+
+/**
+ * Cut any winning file marked `truncateToMaxBytes` whose UTF-8 byte length
+ * exceeds `maxBytes`, recording the uncut byte count in `truncatedFromBytes`.
+ * Returns the original plan when nothing needs cutting.
+ */
+export function truncateOverlongPlan(plan: OutputPlan): OutputPlan {
+  let changed = false;
+  const files = plan.files.map((file) => {
+    if (!file.truncateToMaxBytes || file.maxBytes === undefined) return file;
+    const fullBytes = utf8ByteLength(file.content);
+    if (fullBytes <= file.maxBytes) return file;
+    changed = true;
+    return {
+      ...file,
+      content: truncateToUtf8Bytes(file.content, file.maxBytes),
+      truncatedFromBytes: fullBytes,
+    };
+  });
+  if (!changed) return plan;
+  return {
+    ...plan,
+    files,
+    outputs: new Map(files.map((file) => [file.path, file])),
+    resources: files.filter((file) => file.role === 'resource'),
+    injected: files.filter((file) => file.role === 'injected'),
+  };
+}
+
+/**
+ * What `PS4002` says about each file which is longer than the tool of a target reads,
+ * or was cut by a formatter to fit that limit.
+ * Call it with the final content, because markers, headers, and formatting count too.
  */
 export function describeOverlongOutputs({
   files,
@@ -450,8 +518,20 @@ export function describeOverlongOutputs({
 }: Pick<OutputPlan, 'files' | 'readLimits'>): { message: string; suggestion: string }[] {
   return readLimits.flatMap(({ path, target, maxBytes }) => {
     const file = files.find((candidate) => candidate.path === path);
-    const bytes = new TextEncoder().encode(file?.content).length;
-    if (!file || bytes <= maxBytes) return [];
+    if (!file) return [];
+    if (file.truncatedFromBytes !== undefined && file.truncatedFromBytes > maxBytes) {
+      return [
+        {
+          message:
+            `'${target}' reads only the first ${maxBytes} bytes of '${path}'. ` +
+            `The file of '${file.owner}' was cut from ${file.truncatedFromBytes} bytes.`,
+          suggestion:
+            'Make the instructions shorter. Another `output` path does not change the limit.',
+        },
+      ];
+    }
+    const bytes = UTF8_ENCODER.encode(file.content).length;
+    if (bytes <= maxBytes) return [];
     return [
       {
         message:
@@ -480,13 +560,42 @@ interface RankedFile {
  */
 function mergeIdentical(existing: RankedFile, incoming: RankedFile): RankedFile {
   const { repeatsMainFile, ...merged } = mergeManagedMetadata(existing.file, incoming.file);
+  const keepWholeFile =
+    existing.file.role === 'primary' &&
+    incoming.file.role === 'primary' &&
+    existing.file.truncateToMaxBytes !== incoming.file.truncateToMaxBytes;
+  const withTruncation = keepWholeFile ? { ...merged, truncateToMaxBytes: undefined } : merged;
   const file =
-    repeatsMainFile && incoming.file.repeatsMainFile ? { ...merged, repeatsMainFile } : merged;
+    repeatsMainFile && incoming.file.repeatsMainFile
+      ? { ...withTruncation, repeatsMainFile }
+      : withTruncation;
   if (incoming.file.role !== 'primary') return { file, rank: existing.rank };
   if (existing.file.role !== 'primary') {
     return { file: { ...file, role: 'primary', resourceOf: undefined }, rank: incoming.rank };
   }
   return { file, rank: Math.min(existing.rank, incoming.rank) as SharedFileRank };
+}
+
+/** Decide between two candidates with identical write semantics. */
+function settleIdentical(
+  existing: RankedFile,
+  incoming: RankedFile
+): { selected: RankedFile; resolution: OutputPlanCollision['resolution'] } {
+  const existingWouldCut = wouldTruncate(existing.file);
+  const incomingWouldCut = wouldTruncate(incoming.file);
+  if (incoming.file.role === 'primary' && existingWouldCut && !incomingWouldCut) {
+    return {
+      selected: { file: mergeManagedMetadata(incoming.file, existing.file), rank: incoming.rank },
+      resolution: 'replace-existing',
+    };
+  }
+  if (existing.file.role === 'primary' && incomingWouldCut && !existingWouldCut) {
+    return {
+      selected: { file: mergeManagedMetadata(existing.file, incoming.file), rank: existing.rank },
+      resolution: 'preserve-existing',
+    };
+  }
+  return { selected: mergeIdentical(existing, incoming), resolution: 'merge-identical' };
 }
 
 /** Decide between the file in use and a later one with the same path. */
@@ -495,7 +604,7 @@ function settleCollision(
   incoming: RankedFile
 ): { selected: RankedFile; resolution: OutputPlanCollision['resolution'] } {
   if (hasIdenticalWriteSemantics(existing.file, incoming.file)) {
-    return { selected: mergeIdentical(existing, incoming), resolution: 'merge-identical' };
+    return settleIdentical(existing, incoming);
   }
   if (incoming.file.role !== 'primary') {
     return { selected: existing, resolution: 'preserve-existing' };
@@ -526,14 +635,23 @@ function findReplacedCopy(left: OutputPlanFile, right: OutputPlanFile): OutputPl
  */
 function isMainFileUsed(
   copy: OutputPlanFile | undefined,
+  candidates: readonly OutputPlanCandidate[],
   selected: ReadonlyMap<string, RankedFile>
 ): boolean {
   if (copy?.resourceOf === undefined) return false;
   const mainKey = normalizeOutputCollisionKey(copy.resourceOf);
-  return (
-    mainKey === normalizeOutputCollisionKey(copy.path) ||
-    selected.get(mainKey)?.file.owner === copy.owner
-  );
+  if (mainKey === normalizeOutputCollisionKey(copy.path)) return true;
+  const used = selected.get(mainKey)?.file;
+  if (!used) return false;
+  // The used file can belong to another target which writes the same content
+  return candidates
+    .flatMap(flattenCandidate)
+    .some(
+      (file) =>
+        file.owner === copy.owner &&
+        normalizeOutputCollisionKey(file.path) === mainKey &&
+        hasIdenticalWriteSemantics(file, used)
+    );
 }
 
 function findOmittedManagedDirectories(
@@ -560,6 +678,22 @@ function findReadLimits(
   });
 }
 
+function wouldTruncate(
+  output: Pick<OutputArtifact, 'content' | 'maxBytes' | 'truncateToMaxBytes'>
+): boolean {
+  return (
+    output.truncateToMaxBytes === true &&
+    output.maxBytes !== undefined &&
+    utf8ByteLength(output.content) > output.maxBytes
+  );
+}
+
+function candidateRank(candidate: OutputPlanCandidate): SharedFileRank {
+  if (candidate.output.rank !== undefined) return candidate.output.rank;
+  if (wouldTruncate(candidate.output)) return 4;
+  return candidate.rank ?? DEFAULT_SHARED_FILE_RANK;
+}
+
 /**
  * Build a deterministic output plan from formatter artifacts.
  *
@@ -574,7 +708,7 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
   const replacedCopies = new Map<OutputPlanCollision, OutputPlanFile | undefined>();
 
   for (const candidate of candidates) {
-    const rank = candidate.output.rank ?? candidate.rank ?? DEFAULT_SHARED_FILE_RANK;
+    const rank = candidateRank(candidate);
     for (const file of flattenCandidate(candidate)) {
       const collisionKey = normalizeOutputCollisionKey(file.path);
       const existing = selected.get(collisionKey);
@@ -600,7 +734,8 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
 
   for (const collision of collisions) {
     collision.usedOwner = selected.get(normalizeOutputCollisionKey(collision.path))?.file.owner;
-    collision.lossless = isMainFileUsed(replacedCopies.get(collision), selected) || undefined;
+    collision.lossless =
+      isMainFileUsed(replacedCopies.get(collision), candidates, selected) || undefined;
   }
 
   const readLimits = findReadLimits(candidates, selected);

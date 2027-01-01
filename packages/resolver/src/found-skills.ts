@@ -1,5 +1,6 @@
 import { makeBlock, makeObjectContent } from './ast-factory.js';
 import type { Block, ExtendBlock, Logger, Value } from '@promptscript/core';
+import { warnAt } from './import-place.js';
 import { authoredFields } from '@promptscript/core';
 import { IMPLICIT_SKILL_REFERENCE, writtenSkillBodies } from './extended-content.js';
 import { skillEntriesContent, type SkillExtensionTargets } from './skills.js';
@@ -78,9 +79,11 @@ export function createSkillDeclarer(
     });
     for (const skill of unknown) {
       const path = name === undefined ? `skills.${skill}` : extension.targetPath;
-      logger.warn(
+      warnAt(
+        logger,
         `@extend target "${path}" not found — overlay will be ignored. ` +
-          `If the base skill was removed or renamed, update or remove this @extend block.`
+          `If the base skill was removed or renamed, update or remove this @extend block.`,
+        extension.loc
       );
     }
     const applied = unknown.length > 0 ? withoutSkills(extension, unknown, name) : extension;

@@ -2,7 +2,7 @@ import { dirname, basename, resolve, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { access, mkdir, readFile, stat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { constants, readdirSync, readFileSync, existsSync, lstatSync, realpathSync } from 'node:fs';
+import { constants, readdirSync, readFileSync, existsSync, lstatSync } from 'node:fs';
 import chokidar from 'chokidar';
 import { minimatch } from 'minimatch';
 import type { CompileOptions } from '../types.js';
@@ -74,6 +74,7 @@ import {
   type StaleManifestFiles,
   recordsOf,
   cleanupRecords,
+  withKeptFiles,
   renderGeneratedManifest,
   type GeneratedManifest,
   type ManifestScope,
@@ -98,6 +99,7 @@ import { formatEditedStaleHint, formatKeptFilesHint } from '../utils/output-owne
 import {
   finalizeOutputPlan,
   layOutAsPlanned,
+  replaceOverlongWarnings,
   withoutInjectedHeader,
 } from '../utils/output-plan.js';
 import {
@@ -113,7 +115,15 @@ import {
   type LinkedSkills,
   withoutFilesBelowLinks,
 } from '../utils/linked-skills.js';
-import { describeKeptSkill, keepSkillSources } from '../utils/installed-skills.js';
+import {
+  assertNoGrownSkills,
+  describeKeptSkill,
+  describeOldSkillFiles,
+  describeSkillsWithoutFiles,
+  findInstalledSkills,
+  keepSkillSources,
+  type InstalledSkills,
+} from '../utils/installed-skills.js';
 import {
   collectSkillBaseDirs,
   filterOutputsByResources,
@@ -314,6 +324,8 @@ interface WriteResult {
   skipped: string[];
   /** Files of skill folders which are links to the same skill in another folder */
   linked: FormatterOutput[];
+  /** Files of installed skills, which are not written */
+  installed: FormatterOutput[];
   unchanged: string[];
   /** Unchanged files which this run was writing when another run got there first */
   accepted: Map<string, string>;
@@ -964,6 +976,7 @@ interface WriteOwnership {
   sharedSettings?: ReadonlySet<string>;
   /** Skill folders which are links, nothing is written there */
   linkedSkills?: LinkedSkills;
+  installedSkills?: InstalledSkills;
 }
 
 const NO_RECORD_NOTE = ` (no record of it in ${GENERATED_MANIFEST_FILE})`;
@@ -1126,6 +1139,7 @@ function createWriteResult(): WriteResult {
     created: [],
     skipped: [],
     linked: [],
+    installed: [],
     unchanged: [],
     accepted: new Map(),
     conflicts: [],
@@ -1157,7 +1171,7 @@ async function writeOutputs(
   // planned path and its write settings.
   // A linked skill folder is left out before the checks, so nothing below can write there.
   const linkedSkills = ownership.linkedSkills ?? new Map<string, string>();
-  const plannedOutputs = [...outputs.values()].filter((output) => {
+  let plannedOutputs = [...outputs.values()].filter((output) => {
     if (!isInLinkedSkill(output.path, linkedSkills)) return true;
     result.linked.push(output);
     return false;
@@ -1240,24 +1254,19 @@ async function writeOutputs(
     );
   }
 
-  // Pre-flight: a text or phases added to a SKILL.md must not go into that file, or they
-  // are added again on each run. --force does not change this.
-  const appended = new Set((ownership.appendedSources ?? []).map((path) => realpathSync(path)));
-  const grown: string[] = [];
-  for (const output of appended.size > 0 ? plannedOutputs : []) {
-    const path = resolve(outputRoot, output.path);
-    if (!existsSync(path) || !appended.has(realpathSync(path))) continue;
-    // An empty append leaves the file as it is, so there is nothing to refuse.
-    const existing = await readFileOrUndefined(path);
-    if (existing === undefined || !sameContent(output, existing, output.content)) grown.push(path);
-  }
-  if (grown.length > 0) {
-    const grownList = grown.map((path) => `  - ${path}`).join('\n');
-    throw new PSError(
-      `Refusing to write an appended text or the phases of an inline @use into the SKILL.md they were added to:\n${grownList}\n\nNo file was written. Move the whole skill folder, with its files, to .promptscript/skills/<name>.`,
-      ErrorCode.INVALID_PATH
-    );
-  }
+  await assertNoGrownSkills(
+    plannedOutputs,
+    outputRoot,
+    ownership.appendedSources ?? [],
+    ownership.markers
+  );
+
+  // Left out after the check above, which also speaks of a SKILL.md that is not written
+  plannedOutputs = plannedOutputs.filter((output) => {
+    if (!ownership.installedSkills?.includes(output.path)) return true;
+    result.installed.push(output);
+    return false;
+  });
 
   await refuseUnmergeableSettings(plannedOutputs, outputRoot, config.output?.header);
 
@@ -1989,6 +1998,11 @@ async function compileCommandWithResult(
       additionalOutputPaths: legacyMigration ? ['.factory/hooks.json'] : [],
       postFormat: config.formatting?.postFormat,
     });
+    result.warnings = replaceOverlongWarnings(
+      result.warnings,
+      result.outputPlan,
+      finalized.outputPlan
+    );
     let effectiveOutputs = finalized.outputs;
     const skillBaseDirs = collectSkillBaseDirs(targets);
     if (legacyMigration?.settingsFolded) {
@@ -2025,9 +2039,13 @@ async function compileCommandWithResult(
     const markerMode = config.output?.markers ?? 'timestamp';
     skills.warnKept();
     const recovered = skills.recovered();
-    const layOut = (output: FormatterOutput, planned: string): Promise<string> =>
+    const layOut = (
+      output: FormatterOutput,
+      planned: string,
+      hasHeader?: boolean
+    ): Promise<string> =>
       layOutAsPlanned(output, planned, {
-        header: config.output?.header,
+        header: hasHeader ? undefined : config.output?.header,
         projectRoot,
         logger,
         postFormat: config.formatting?.postFormat,
@@ -2045,6 +2063,20 @@ async function compileCommandWithResult(
       if (!namedSkills.has(file)) ConsoleOutput.warning(describeKeptSkill(path));
       namedSkills.add(file);
     }
+    const installedSkills = await findInstalledSkills(
+      effectiveOptions.output,
+      skills.read,
+      skills.from,
+      universalSkillsKeys(config.universalDir)
+    );
+    for (const text of describeSkillsWithoutFiles(
+      effectiveOutputs,
+      installedSkills,
+      effectiveOptions.output
+    )) {
+      if (!namedSkills.has(text)) ConsoleOutput.warning(text);
+      namedSkills.add(text);
+    }
     const { useManifest, scope, previousManifest } = await openManifest(
       config,
       effectiveOptions,
@@ -2052,6 +2084,15 @@ async function compileCommandWithResult(
       effectiveOutputs,
       { selectedTarget, partial: resourceKinds.size > 0 }
     );
+    const oldSkillFiles = describeOldSkillFiles(
+      Object.keys(previousManifest?.files ?? {}),
+      installedSkills,
+      effectiveOptions.output
+    );
+    if (oldSkillFiles !== undefined && !namedSkills.has(oldSkillFiles)) {
+      ConsoleOutput.warning(oldSkillFiles);
+      namedSkills.add(oldSkillFiles);
+    }
     const writeResult = createWriteResult();
     const confirmSkillRemoval =
       !effectiveOptions.dryRun && isTTY() && process.stdin.isTTY === true
@@ -2084,7 +2125,9 @@ async function compileCommandWithResult(
         outputs,
         skipped: new Set([
           ...writeResult.skipped,
-          ...writeResult.linked.map(({ path }) => resolve(effectiveOptions.output, path)),
+          ...[...writeResult.linked, ...writeResult.installed].map(({ path }) =>
+            resolve(effectiveOptions.output, path)
+          ),
           ...writeResult.merged,
         ]),
         written: contentWritten,
@@ -2126,7 +2169,10 @@ async function compileCommandWithResult(
         dryRun: true,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
         recorded: previousManifest?.files,
-        ...cleanupRecords(previousManifest, scope, useManifest),
+        ...withKeptFiles(
+          cleanupRecords(previousManifest, scope, useManifest),
+          installedSkills.files
+        ),
         header: config.output?.header,
       });
       if (!useManifest) return cleanup.removed;
@@ -2157,6 +2203,7 @@ async function compileCommandWithResult(
     });
     const ownership: WriteOwnership = {
       linkedSkills,
+      installedSkills,
       markers: markerMode,
       keepsManifest: useManifest,
       appendedSources: skills.appended(),
@@ -2186,6 +2233,7 @@ async function compileCommandWithResult(
       named: keptSkills,
       // Nothing was written, so the files of this run are not there yet
       ...(effectiveOptions.dryRun ? { planned: effectiveOutputs } : {}),
+      header: config.output?.header,
       format: layOut,
     });
     // With --check it is an error at the end
@@ -2239,7 +2287,7 @@ async function compileCommandWithResult(
         dryRun: effectiveOptions.dryRun,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
         recorded: previousManifest?.files,
-        ...cleanupRecords(records, scope, useManifest),
+        ...withKeptFiles(cleanupRecords(records, scope, useManifest), installedSkills.files),
         header: config.output?.header,
       });
       drift.push(...cleanupResult.removed, ...(cleanupResult.rewritten ?? []));

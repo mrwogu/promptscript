@@ -195,6 +195,14 @@ describe('PS041: valid-model-reference', () => {
       );
     });
 
+    it('names only the field for a value which is no model name', () => {
+      const messages = validate([agents({ a: { specModel: 'q7w8e9r0t1y2' } })], models);
+
+      expect(messages.map(({ message }) => message)).toEqual([
+        'Agent "a": specModel is not in the model catalog',
+      ]);
+    });
+
     it('reports models outside the set', () => {
       const messages = validate([agents({ a: { model: 'acme-mini-1' } })], {
         ...models,

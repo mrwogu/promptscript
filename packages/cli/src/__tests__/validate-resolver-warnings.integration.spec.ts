@@ -190,6 +190,75 @@ describe('an overlay of a missing target', () => {
   });
 });
 
+describe('the files of a local skill', () => {
+  const originalCwd = process.cwd();
+  let dir: string;
+
+  beforeEach(async () => {
+    process.exitCode = undefined;
+    dir = await mkdtemp(join(tmpdir(), 'promptscript-skill-files-'));
+    process.chdir(dir);
+    await mkdir('.promptscript/skills/demo/references', { recursive: true });
+    await mkdir('.promptscript/skills/demo/scripts');
+    await writeFile(
+      '.promptscript/project.prs',
+      '@meta { id: "p" syntax: "1.6.0" }\n@identity { """You are a dev.""" }\n' +
+        '@extend standards.missing { a: "1" }\n'
+    );
+    await writeFile('promptscript.yaml', 'id: p\nsyntax: "1.6.0"\ntargets:\n  - claude\n');
+    await writeFile(
+      '.promptscript/skills/demo/SKILL.md',
+      '---\nname: demo\ndescription: A demo\n---\n\nRead the notes.\n'
+    );
+    await writeFile(
+      '.promptscript/skills/demo/references/notes.md',
+      '# Notes\n\nSee http://docs.example.com/a\n'
+    );
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    process.chdir(originalCwd);
+    process.exitCode = undefined;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const NOTE = 'PS010: Line 3 of "references/notes.md" of the skill "demo"';
+
+  it('have their own heading, and validate --strict does not fail', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await validateCommand({ strict: true });
+
+    const printed = log.mock.calls.flat().map(String);
+    const heading = printed.indexOf('Security notes on skill files (1):');
+    expect(printed[heading + 1]).toContain(NOTE);
+    expect(printed).toContain('Resolver warnings (1):');
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('are in the JSON report', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await validateCommand({ format: 'json', strict: true });
+
+    const report = JSON.parse(log.mock.calls.flat().join('\n'));
+    expect(report.resolverWarnings).toContainEqual(expect.stringContaining(NOTE));
+    expect(report.success).toBe(true);
+  });
+
+  it('fail validate --strict because of a hidden character in a script', async () => {
+    await writeFile('.promptscript/skills/demo/scripts/run.sh', 'echo a\u200Bb\n');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await validateCommand({ format: 'json', strict: true });
+
+    const report = JSON.parse(log.mock.calls.flat().join('\n'));
+    expect(report.warnings).toEqual([expect.objectContaining({ ruleId: 'PS014' })]);
+    expect(process.exitCode).toBe(1);
+  });
+});
+
 describe('a resolver warning of the logger of diff and release build', () => {
   afterEach(() => vi.restoreAllMocks());
 

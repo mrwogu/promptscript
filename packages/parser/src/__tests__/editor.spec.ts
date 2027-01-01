@@ -259,7 +259,7 @@ describe('parseForEditor', () => {
 
     expect(marked('@use ./\n')).toEqual([['.', 'Expected a path after "@use" but found ".".']]);
     expect(marked(source)).toEqual([
-      ['a', 'Expected ":" but found "a".'],
+      ['na', 'Expected ":" and a value after "na".'],
       ['.', 'Expected a path after "@use" but found ".".'],
       ['$', 'Unexpected character "$".'],
     ]);

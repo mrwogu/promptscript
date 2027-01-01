@@ -147,6 +147,12 @@ export function evaluatePromptPolicies(policies: readonly PolicyDefinition[], su
 export function findLockfileDependency(importSource: string, lockfile: Lockfile): ResolvedImportDependency | undefined;
 
 // @public
+export interface ForcedRules {
+    excludes?: ValidationExclude[];
+    names: readonly string[];
+}
+
+// @public
 export const formatDiagnostic: typeof formatValidationMessage;
 
 // @public
@@ -328,6 +334,8 @@ export interface ValidateOptions extends ValidatorConfig {
 export interface ValidationMessage {
     location?: SourceLocation;
     message: string;
+    // @internal
+    placeholders?: readonly string[];
     ruleId: string;
     ruleName: string;
     severity: Severity;
@@ -377,6 +385,7 @@ export interface ValidatorConfig {
     disableRules?: string[];
     excludes?: ValidationExclude[];
     externalRoots?: string[];
+    forcedRules?: ForcedRules;
     governance?: GovernanceConfig;
     ignoreHashes?: boolean;
     importRoots?: ImportRoot[];

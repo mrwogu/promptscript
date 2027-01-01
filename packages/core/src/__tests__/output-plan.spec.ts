@@ -7,6 +7,9 @@ import {
   normalizeOutputCollisionKey,
   normalizeOutputPath,
   OutputPlanPathError,
+  truncateOverlongPlan,
+  truncateToUtf8Bytes,
+  utf8ByteLength,
   type OutputArtifact,
   type OutputPlanCandidate,
   type SharedFileRank,
@@ -499,6 +502,147 @@ describe('main files with one path', () => {
     expect(describeOverlongOutputs({ files: plan.files, readLimits: [limit] })).toEqual([]);
   });
 
+  it('reports a truncated file with its uncut byte count even when the cut content fits', () => {
+    const cut = named('codex', 4, 'a'.repeat(7));
+    cut.output.maxBytes = 7;
+    cut.output.truncatedFromBytes = 20;
+
+    expect(describeOverlongOutputs(createOutputPlan([cut]))).toEqual([
+      {
+        message:
+          "'codex' reads only the first 7 bytes of 'AGENTS.md'. " +
+          "The file of 'codex' was cut from 20 bytes.",
+        suggestion:
+          'Make the instructions shorter. Another `output` path does not change the limit.',
+      },
+    ]);
+
+    const full = named('kode', 2, 'a'.repeat(20));
+    expect(describeOverlongOutputs(createOutputPlan([cut, full]))).toEqual([
+      {
+        message:
+          "'codex' reads only the first 7 bytes of 'AGENTS.md'. " +
+          "The file of 'kode' is used, and it has 20 bytes.",
+        suggestion:
+          'Make the instructions shorter. Another `output` path does not change the limit.',
+      },
+    ]);
+  });
+
+  it('truncates by UTF-8 bytes without splitting multi-byte code points or surrogates', () => {
+    expect(truncateToUtf8Bytes('abcdef', 4)).toBe('abcd');
+    expect(truncateToUtf8Bytes('ż'.repeat(5), 5)).toBe('żż');
+    expect(utf8ByteLength(truncateToUtf8Bytes('ż'.repeat(5), 5))).toBe(4);
+    const emojiCut = truncateToUtf8Bytes('🚀'.repeat(5), 10);
+    expect(emojiCut).toBe('🚀🚀');
+    expect(utf8ByteLength(emojiCut)).toBe(8);
+    expect(new TextDecoder().decode(new TextEncoder().encode(emojiCut))).toBe(emojiCut);
+  });
+
+  it('demotes a truncateToMaxBytes candidate only when it exceeds maxBytes', () => {
+    const overlong = named('codex', 2, 'a'.repeat(20));
+    overlong.output.maxBytes = 10;
+    overlong.output.truncateToMaxBytes = true;
+    const part = named('hermes', 3, 'short');
+    expect(createOutputPlan([overlong, part]).owners.get('AGENTS.md')).toBe('hermes');
+
+    const fitting = named('codex', 2, 'a'.repeat(10));
+    fitting.output.maxBytes = 10;
+    fitting.output.truncateToMaxBytes = true;
+    expect(createOutputPlan([fitting, part]).owners.get('AGENTS.md')).toBe('codex');
+
+    const kodeLong = named('kode', 2, 'a'.repeat(20));
+    expect(createOutputPlan([overlong, kodeLong]).owners.get('AGENTS.md')).toBe('kode');
+    expect(createOutputPlan([kodeLong, overlong]).owners.get('AGENTS.md')).toBe('kode');
+
+    const kodeFit = named('kode', 2, 'a'.repeat(10));
+    const mergedShort = createOutputPlan([fitting, kodeFit]).outputs.get('AGENTS.md');
+    expect(mergedShort?.owner).toBe('codex');
+    expect(mergedShort?.truncateToMaxBytes).toBeUndefined();
+  });
+
+  it.each([
+    ['2', 'ż', 3],
+    ['3', '€', 5],
+    ['4', '🚀', 7],
+  ])('does not cut a character of %s bytes in the middle', (_, character, maxBytes) => {
+    const cut = truncateToUtf8Bytes(character.repeat(3), maxBytes);
+
+    expect(cut).toBe(character);
+  });
+
+  it('cuts an overlong file and reports its whole size', () => {
+    const codex = named('codex', 2, 'żółć');
+    codex.output.maxBytes = 5;
+    codex.output.truncateToMaxBytes = true;
+
+    const plan = truncateOverlongPlan(createOutputPlan([codex]));
+
+    expect(plan.files).toEqual([
+      expect.objectContaining({ content: 'żó', truncatedFromBytes: 8, owner: 'codex' }),
+    ]);
+    expect(plan.outputs.get('AGENTS.md')).toBe(plan.files[0]);
+    expect(describeOverlongOutputs(plan)).toEqual([
+      expect.objectContaining({
+        message:
+          "'codex' reads only the first 5 bytes of 'AGENTS.md'. " +
+          "The file of 'codex' was cut from 8 bytes.",
+      }),
+    ]);
+  });
+
+  it('keeps the other files of a plan with a cut file', () => {
+    const codex = named('codex', 2, 'too long');
+    codex.output.maxBytes = 3;
+    codex.output.truncateToMaxBytes = true;
+    codex.output.additionalFiles = [{ path: 'extra.md', content: 'an extra file' }];
+    const injected: OutputPlanCandidate = {
+      owner: 'hooks',
+      role: 'injected',
+      output: { path: 'hooks.json', content: '{}' },
+    };
+    const whole = createOutputPlan([codex, injected]);
+
+    const plan = truncateOverlongPlan(whole);
+
+    expect(plan.outputs.get('AGENTS.md')?.content).toBe('too');
+    expect(plan.outputs.size).toBe(3);
+    expect(plan.resources).toEqual(whole.resources);
+    expect(plan.resources).toHaveLength(1);
+    expect(plan.injected).toEqual(whole.injected);
+    expect(plan.injected).toHaveLength(1);
+  });
+
+  it.each<[string, Partial<OutputArtifact>]>([
+    ['is as long as the limit', { maxBytes: 4, truncateToMaxBytes: true }],
+    ['only has a limit', { maxBytes: 3 }],
+    ['has no limit', { truncateToMaxBytes: true }],
+  ])('does not cut a file which %s', (_, fields) => {
+    const file = named('codex', 2, 'text');
+    Object.assign(file.output, fields);
+    const plan = createOutputPlan([file]);
+
+    expect(truncateOverlongPlan(plan)).toBe(plan);
+  });
+
+  it('uses the whole one of two equal files when only the other would be cut', () => {
+    const codex = named('codex', 2, 'too long');
+    codex.output.maxBytes = 3;
+    codex.output.truncateToMaxBytes = true;
+    const kode = named('kode', 2, 'too long');
+
+    const plans = [createOutputPlan([codex, kode]), createOutputPlan([kode, codex])];
+
+    expect(plans.map(({ collisions }) => collisions[0]?.resolution)).toEqual([
+      'replace-existing',
+      'preserve-existing',
+    ]);
+    for (const plan of plans) {
+      expect(plan.owners.get('AGENTS.md')).toBe('kode');
+      expect(truncateOverlongPlan(plan)).toBe(plan);
+    }
+  });
+
   it('keeps the cleanup folders of the file which is not written', () => {
     const [file] = createOutputPlan([main('whole', 1), main('usual')]).files;
 
@@ -533,6 +677,10 @@ describe('main files with one path', () => {
     // A later target replaces the main file too, so the text is not in the plan any more
     const later = { owner: 'later', output: { path: 'extra.md', content: 'later' } };
     expect(lossless(target, main('usual'), later)).toEqual([undefined, undefined]);
+    // An equal file of another target keeps the text, whichever of the two comes first
+    const equal = { owner: 'equal', output: { path: 'extra.md', content: 'extra' } };
+    expect(lossless(equal, target, main('usual'))).toEqual([undefined, true]);
+    expect(lossless(target, equal, main('usual'))).toEqual([undefined, true]);
   });
 
   it('reports only the main file when it has the path of the file which repeats it', () => {

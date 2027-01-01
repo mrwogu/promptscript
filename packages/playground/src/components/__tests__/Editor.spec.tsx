@@ -12,6 +12,7 @@ interface EditorProps {
   onChange: (value: string | undefined) => void;
   beforeMount: (monaco: unknown) => void;
   onMount: (editor: unknown) => void;
+  options: { wordBasedSuggestions?: string };
 }
 
 const fake = vi.hoisted(() => ({
@@ -25,6 +26,7 @@ const fake = vi.hoisted(() => ({
   focus: vi.fn(),
   pushUndoStop: vi.fn(),
   ready: true,
+  disposeProvider: vi.fn(),
 }));
 
 vi.mock('../../utils/prs-language', async (original) => ({
@@ -40,7 +42,7 @@ vi.mock('@monaco-editor/react', () => ({
       props.beforeMount({
         Uri: URI,
         editor: { getModels: () => fake.models },
-        languages: { registerCompletionItemProvider: vi.fn() },
+        languages: { registerCompletionItemProvider: () => ({ dispose: fake.disposeProvider }) },
       });
       if (fake.ready)
         props.onMount({
@@ -70,6 +72,7 @@ describe('Editor', () => {
     fake.shown = undefined;
     fake.ready = true;
     fake.pushUndoStop.mockClear();
+    fake.disposeProvider.mockClear();
     usePlaygroundStore.getState().setFiles(FILES);
   });
 
@@ -89,6 +92,18 @@ describe('Editor', () => {
       [modelPath('promptscript.yaml')]: 'yaml',
       [modelPath('LICENSE')]: 'plaintext',
     });
+  });
+
+  it('suggests no words of the file in a .prs file', () => {
+    render(<Editor />);
+    const words = (path: string): string | undefined => {
+      act(() => usePlaygroundStore.getState().setActiveFile(path));
+      return fake.props!.options.wordBasedSuggestions;
+    };
+
+    expect(words('project.prs')).toBe('off');
+    expect(words('scripts/check.mjs')).toBe('matchingDocuments');
+    expect(words('project.prs')).toBe('off');
   });
 
   it('gives a file of any name a model path which the URI parser of Monaco takes', () => {
@@ -169,5 +184,14 @@ describe('Editor', () => {
     expect(stale.dispose).toHaveBeenCalled();
     expect(current.dispose).not.toHaveBeenCalled();
     expect(shown.dispose).not.toHaveBeenCalled();
+  });
+
+  it('takes its completion provider away with it', () => {
+    const { unmount } = render(<Editor />);
+    expect(fake.disposeProvider).not.toHaveBeenCalled();
+
+    unmount();
+
+    expect(fake.disposeProvider).toHaveBeenCalledTimes(1);
   });
 });
