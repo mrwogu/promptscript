@@ -219,6 +219,21 @@ describe.skipIf(process.platform === 'win32')('the looks of an editor at the dis
   );
 
   it.each([
+    ['in the repository above the project', 'project', 'project/way', 'project/way'],
+    ['below such a link', 'project', 'project/way', 'project/way/deep'],
+    ['of a copy', 'cache', 'cache/way', 'cache/way/deep'],
+    ['which is not needed', 'project', 'project/way', 'outside/deep'],
+    ['beside the project', 'project', 'way', 'way'],
+  ])('should not follow a link to a registry folder: %s', async (_name, folder, link, registry) => {
+    write(join(root, folder), { '.git/HEAD': 'x', 'sub/project.prs': META });
+    symlinkSync(join(root, 'outside'), join(root, link));
+    const projectRoot = join(root, 'project/sub');
+    const registryPath = join(root, registry);
+
+    expect(await looksOf({ registryPath, projectRoot, localPath: projectRoot })).toEqual([]);
+  });
+
+  it.each([
     ['a skill', '@skills { s: {} }', '@skills/s', ''],
     ['a SKILL.md', '@skills { s: {} }', '@skills/s/SKILL.md', 'SKILL.md'],
     ['a file', '@use @core/a', '@core/a.prs', 'a.prs'],

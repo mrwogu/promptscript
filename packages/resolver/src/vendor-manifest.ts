@@ -16,7 +16,7 @@ import {
 import { lockRepositoryUrl } from './lock-credentials.js';
 import { isRepositoryTarget, mayLookAt } from './repository-files.js';
 import { MAX_SMALL_FILE_BYTES, readBoundedRegularFile } from './regular-file.js';
-import { hashOnce, readBytesToHash } from './editor-limits.js';
+import { countBoundedBytes, makeOnce, readBytesToHash } from './editor-limits.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
@@ -860,26 +860,31 @@ export async function verifyVendoredGitRepository(
   });
 }
 
-export async function loadVendorManifest(vendorDir: string): Promise<VendorManifest | null> {
+/** The manifest of a vendor folder, or `null` without one. One call of an editor reads it once. */
+export function loadVendorManifest(vendorDir: string): Promise<VendorManifest | null> {
+  return makeOnce(`manifest ${vendorDir}`, () => readVendorManifest(vendorDir));
+}
+
+function parseVendorManifest(raw: string, path: string): VendorManifest {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(`Invalid vendor manifest: ${path}`, { cause: error });
+  }
+  if (!isValidVendorManifest(parsed)) throw new Error(`Invalid vendor manifest: ${path}`);
+  return parsed;
+}
+
+async function readVendorManifest(vendorDir: string): Promise<VendorManifest | null> {
   try {
     const content = await readBoundedRegularFile(
       join(vendorDir, VENDOR_MANIFEST_FILE),
       MAX_VENDOR_MANIFEST_BYTES,
-      'Vendor manifest'
+      'Vendor manifest',
+      countBoundedBytes
     );
-    const raw = content.toString('utf-8');
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch (error) {
-      throw new Error(`Invalid vendor manifest: ${join(vendorDir, VENDOR_MANIFEST_FILE)}`, {
-        cause: error,
-      });
-    }
-    if (!isValidVendorManifest(parsed)) {
-      throw new Error(`Invalid vendor manifest: ${join(vendorDir, VENDOR_MANIFEST_FILE)}`);
-    }
-    return parsed;
+    return parseVendorManifest(content.toString('utf-8'), join(vendorDir, VENDOR_MANIFEST_FILE));
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
       const parentDir = dirname(vendorDir);
@@ -926,13 +931,14 @@ async function rejectLinkOnTheWay(vendorDir: string, path: string, repoUrl: stri
  *
  * @param options.withoutGit - Do not compare the files with the commit, which needs Git. All
  *   other checks stay, also the one of the hash in the manifest.
+ * @param options.onRead - Called before the files of the repository are read. Their check can fail
  */
 export async function resolveVendoredRepository(
   vendorDir: string,
   repoUrl: string,
   expectedVersion: string,
   expectedCommit: string | null,
-  { withoutGit = false }: { withoutGit?: boolean } = {}
+  { withoutGit = false, onRead }: { withoutGit?: boolean; onRead?: () => void } = {}
 ): Promise<string | null> {
   const manifest = await loadVendorManifest(vendorDir);
   if (!manifest) {
@@ -981,7 +987,8 @@ export async function resolveVendoredRepository(
   }
   if (withoutGit) await rejectLinkedMetadata(join(fullPath, VENDOR_GIT_DIR));
   else await verifyVendoredGitRepository(fullPath, entry.commit);
-  const integrity = await hashOnce(fullPath, () => hashVendorRepository(fullPath));
+  onRead?.();
+  const integrity = await makeOnce(`hash ${fullPath}`, () => hashVendorRepository(fullPath));
   if (integrity !== entry.integrity) {
     throw new Error(
       `Vendored dependency contents do not match the manifest: ${redactRepoUrl(repoUrl)}`
