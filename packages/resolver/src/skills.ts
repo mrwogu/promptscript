@@ -128,6 +128,7 @@ import {
 import {
   appendedContent,
   hasReplacedContent,
+  IMPLICIT_SKILL_REFERENCE,
   removedNames,
   toolsWithFile,
   toolsWithoutPhases,
@@ -2373,6 +2374,11 @@ export interface NativeSkillOptions {
    */
   isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
   /**
+   * Whether nobody changed the files of such a copy since they were generated. It goes with its
+   * source then, so it is read only for a skill which a file declares.
+   */
+  isUneditedCopy?: (skillMdPath: string, content: string) => boolean;
+  /**
    * Called with each SKILL.md that is read as the source of a skill. `takesAppendedText` tells
    * that an `@extend` appended a text which goes after the body of the file.
    */
@@ -2492,11 +2498,12 @@ async function hasSkillFileOf(path: string, pass: NativeSkillPass): Promise<bool
 /** Whether a discovered SKILL.md is a copy of another source. */
 async function isCopy(
   filePath: string,
-  { isCopyOfSource, registryProjectRoot }: NativeSkillOptions
+  test: NativeSkillOptions['isCopyOfSource' | 'isUneditedCopy'],
+  { registryProjectRoot }: NativeSkillOptions
 ): Promise<boolean> {
-  if (!isCopyOfSource || isClosedToEditor(filePath, registryProjectRoot)) return false;
+  if (!test || isClosedToEditor(filePath, registryProjectRoot)) return false;
   const content = await readSourceText(filePath, readRegularText).catch(() => undefined);
-  return content !== undefined && isCopyOfSource(filePath, content);
+  return content !== undefined && test(filePath, content);
 }
 
 /** Whether a skill has no content, and no file which it was imported from. */
@@ -2530,6 +2537,7 @@ async function skillSubdirectories(dir: string): Promise<string[]> {
  * Each subdirectory containing a SKILL.md is considered a skill.
  * The skill name is the immediate parent directory of SKILL.md.
  * Shallower skills take precedence over deeper ones with the same name.
+ * An unedited copy does not, because the deeper one can be its source.
  *
  * @param basePath - Absolute path to the skills directory (e.g. .promptscript/skills/)
  * @returns Map of skill name → absolute directory path
@@ -2550,14 +2558,7 @@ async function discoverSkillDirs(
     for (const name of await skillSubdirectories(dir)) {
       checkEditorTime();
       const subDir = resolve(dir, name);
-      const skillMd = resolve(subDir, 'SKILL.md');
-      const isSkill =
-        (await hasSkillFile(skillMd, options)) && !(await isGeneratedOutput(skillMd, options));
-      // Shallower skills win — only set if not already discovered
-      if (isSkill && !result.has(name)) {
-        countFoundSkill(skillMd);
-        result.set(name, subDir);
-      }
+      await addSkillDir(result, name, subDir, options);
 
       // Queue subdirectories for later processing (but not too deep)
       if (depth < 3) {
@@ -2567,6 +2568,26 @@ async function discoverSkillDirs(
   }
 
   return result;
+}
+
+/** Take a directory for the name of its skill, when it holds one and the name is free. */
+async function addSkillDir(
+  found: Map<string, string>,
+  name: string,
+  directory: string,
+  options: NativeSkillOptions
+): Promise<void> {
+  const skillMd = resolve(directory, 'SKILL.md');
+  const isSkill =
+    (await hasSkillFile(skillMd, options)) && !(await isGeneratedOutput(skillMd, options));
+  // Shallower skills win — only set if not already discovered, except as an unedited copy
+  const first = found.get(name);
+  const isFree =
+    !first || (await isCopy(resolve(first, 'SKILL.md'), options.isUneditedCopy, options));
+  if (isSkill && isFree) {
+    if (!first) countFoundSkill(skillMd);
+    found.set(name, directory);
+  }
 }
 
 const CONTRACT_KEYS = ['inputs', 'outputs'] as const;
@@ -4270,27 +4291,16 @@ function isInSkillsDirectory(sourceFile: string): boolean {
   return sourceDir.includes('@skills') || basename(sourceDir) === 'skills';
 }
 
-/**
- * The names of the skills {@link resolveNativeSkills} adds to a file which does not
- * declare them.
- */
-export async function findUndeclaredSkillNames(
+/** The skills an extension can target, including copies that can supply a missing body. */
+export async function findSkillExtensionTargets(
   sourceFile: string,
   localPath: string,
   options: NativeSkillOptions
-): Promise<Set<string>> {
-  if (options.discoverUndeclared === false || isInSkillsDirectory(sourceFile)) return new Set();
+): Promise<SkillExtensionTargets | undefined> {
+  if (isInSkillsDirectory(sourceFile)) return undefined;
 
-  const universal = options.universalDir
-    ? await resolveUniversalDiscoveryDir(localPath, options, 'skills')
-    : null;
-  const directories = [resolve(localPath, 'skills'), ...(universal ? [universal] : [])];
-  const names: string[] = [];
-  for (const directory of directories) {
-    const found = await discoverSkillDirs(directory, options);
-    names.push(...found.keys());
-  }
-  return new Set(names);
+  const { found, copies } = await findSkillFolders(localPath, options);
+  return { found, copies, canWriteFoundBodies: options.discoverUndeclared !== false };
 }
 
 /** The content of a `@skills` block as one which holds skills, with all that it has. */
@@ -4333,13 +4343,21 @@ function skillLoadError(error: unknown, skillName: string, skillMdPath: string):
 
 /** The SKILL.md files which a project has for its skills. */
 interface SkillFolders {
-  /** The first folder of each skill, in the order in which they are found */
+  /**
+   * The first folder of each skill, in the order in which they are found, without the copies
+   * which go with their source
+   */
   readonly found: Map<string, string>;
   /** The folder of each skill with a source */
   readonly sources: Map<string, string>;
   /** The generated copy of each skill which has no other SKILL.md in the project */
   readonly copies: Map<string, string>;
   readonly universalDir: string | null;
+}
+
+export interface SkillExtensionTargets extends Pick<SkillFolders, 'found' | 'copies'> {
+  /** A fragment only introduces a disk skill when it leaves the body to SKILL.md. */
+  readonly canWriteFoundBodies: boolean;
 }
 
 /** What {@link resolveNativeSkills} knows about the file while it reads the skills. */
@@ -4389,14 +4407,26 @@ async function findSkillFolders(
       if (found.has(skillName)) continue;
       found.set(skillName, skillDir);
       const skillMd = resolve(skillDir, 'SKILL.md');
-      if (dir === universalDir && (await isCopy(skillMd, options))) {
+      if (dir === universalDir && (await isCopy(skillMd, options.isCopyOfSource, options))) {
         copies.set(skillName, skillMd);
       } else {
         sources.set(skillName, skillDir);
       }
     }
   }
+  await leaveOutUneditedCopies(found, copies, options);
   return { found, sources, copies, universalDir };
+}
+
+/** Take the copies which go with their source out of the found folders. */
+async function leaveOutUneditedCopies(
+  found: Map<string, string>,
+  copies: ReadonlyMap<string, string>,
+  options: NativeSkillOptions
+): Promise<void> {
+  for (const [skillName, skillMd] of copies) {
+    if (await isCopy(skillMd, options.isUneditedCopy, options)) found.delete(skillName);
+  }
 }
 
 /** Add each skill of the folders which the file does not declare. Tells whether there is one. */
@@ -4497,12 +4527,42 @@ function waitsForProjectFile(
   return skill['sealed'] === undefined || (!isLibraryStep && nativeSkillFile(skill) === null);
 }
 
+/** The fallback SKILL.md when there is no project file to read at this step. */
+async function fallbackSkillFile(
+  skillName: string,
+  skill: Record<string, Value>,
+  registryCandidate: string,
+  pass: NativeSkillPass
+): Promise<string | undefined> {
+  // A skill already read from a SKILL.md (for example by an inherited
+  // project) is read again from that file, so this project's arguments
+  // and shared files apply. The registry does not outrank it.
+  const native = nativeSkillFile(skill);
+  // Nor does it outrank another file which the project imports.
+  const imported = recordedFile(skill);
+  if (!native && imported && imported.path !== registryCandidate) return undefined;
+  const other = native ?? registryCandidate;
+  // The copy is the last source left, unless the file writes the skill itself.
+  const copy = isUnwritten(skill) ? pass.folders.copies.get(skillName) : undefined;
+  return copy && !(await hasSkillFileOf(other, pass)) ? copy : other;
+}
+
 /** The SKILL.md to read for a skill, which may not exist. */
 async function placeOfSkillFile(
   skillName: string,
   skill: Record<string, Value>,
   pass: NativeSkillPass
 ): Promise<SkillFilePlace | undefined> {
+  // Resolve only the disk skills which survive the import filters and metadata merges.
+  if (
+    pass.options.isReadAgain === true &&
+    skill[IMPLICIT_SKILL_REFERENCE] === true &&
+    skillName !== pass.picked &&
+    skill['sealed'] === undefined &&
+    isUnwritten(skill)
+  ) {
+    return undefined;
+  }
   const registryCandidate = resolve(pass.registryPath, '@skills', skillName, 'SKILL.md');
   const place = (path: string, isProjectFile: boolean): SkillFilePlace => {
     const isRegistry = path === registryCandidate;
@@ -4522,17 +4582,9 @@ async function placeOfSkillFile(
     if (!isReadLater) return place(projectFile, true);
     if (waitsForProjectFile(skill, pass)) return undefined;
   }
-  // A skill already read from a SKILL.md (for example by an inherited
-  // project) is read again from that file, so this project's arguments
-  // and shared files apply. The registry does not outrank it.
-  const native = nativeSkillFile(skill);
-  // Nor does it outrank another file which the project imports.
-  const imported = recordedFile(skill);
-  if (!native && imported && imported.path !== registryCandidate) return undefined;
-  const other = native ?? registryCandidate;
-  // The copy is the last source left, unless the file writes the skill itself.
-  const copy = isUnwritten(skill) ? pass.folders.copies.get(skillName) : undefined;
-  return place(copy && !(await hasSkillFileOf(other, pass)) ? copy : other, false);
+
+  const fallback = await fallbackSkillFile(skillName, skill, registryCandidate, pass);
+  return fallback === undefined ? undefined : place(fallback, false);
 }
 
 /** A SKILL.md which was read for a skill. */
