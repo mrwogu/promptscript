@@ -80,6 +80,25 @@ function entriesOf({ entries }: ProvenanceTrace, root = ''): unknown {
   return JSON.parse(text.replaceAll(root && `${root}/`, ''));
 }
 
+/** Resolves the files in both ways and compares the history. */
+async function expectSameHistory(files: Record<string, string>): Promise<void> {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'promptscript-history-')));
+  directories.push(root);
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
+
+  const cli = await new Resolver({
+    registryPath: join(root, 'registry'),
+    projectRoot: root,
+    localPath: root,
+  }).resolve(join(root, 'project.prs'));
+  const playground = await new BrowserResolver({ fs: new VirtualFileSystem(files) }).resolve(
+    'project.prs'
+  );
+
+  expect([...cli.errors, ...playground.errors].map(({ message }) => message)).toEqual([]);
+  expect(entriesOf(playground.provenance)).toEqual(entriesOf(cli.provenance, root));
+}
+
 describe('the history in the CLI and in the playground', () => {
   it.each(CASES)('is the same, syntax %s: %s, then %s', async (syntax, first, second) => {
     const meta = `@meta { id: "p" syntax: "${syntax}" }\n`;
@@ -92,20 +111,17 @@ describe('the history in the CLI and in the playground', () => {
         '\n'
       ),
     };
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'promptscript-history-')));
-    directories.push(root);
-    for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
 
-    const cli = await new Resolver({
-      registryPath: join(root, 'registry'),
-      projectRoot: root,
-      localPath: root,
-    }).resolve(join(root, 'project.prs'));
-    const playground = await new BrowserResolver({ fs: new VirtualFileSystem(files) }).resolve(
-      'project.prs'
-    );
+    await expectSameHistory(files);
+  });
 
-    expect([...cli.errors, ...playground.errors].map(({ message }) => message)).toEqual([]);
-    expect(entriesOf(playground.provenance)).toEqual(entriesOf(cli.provenance, root));
+  it('is the same for agents of an import with an alias', async () => {
+    const agents = '@agents { reviewer: { description: "same" content: "c" } }';
+    const meta = '@meta { id: "p" syntax: "1.6.0" }';
+
+    await expectSameHistory({
+      'base.prs': `${meta}\n${agents}\n`,
+      'project.prs': `${meta}\n${agents}\n@use ./base as team\n`,
+    });
   });
 });

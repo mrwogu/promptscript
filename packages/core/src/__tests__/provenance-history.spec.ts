@@ -107,6 +107,26 @@ describe('ProvenanceHistory', () => {
     expect(aliases(contributions, 't[0]')).toEqual(['one', 'two']);
   });
 
+  it('puts the alias of an import before the names of its agents', () => {
+    const history = new ProvenanceHistory([]);
+    const agents = (name: string, line: number): BlockEntry => fieldOf(name, { model: 'm' }, line);
+    const own = block([agents('a', 2)], 'agents');
+    const imported = block([textOf('t', 8), agents('a', 9)], 'agents');
+    const after = block([textOf('t', 8), agents('a', 2), agents('team.a', 9)], 'agents');
+    history.addImport({ provenance: traceOf([imported]) }, { ...USE, alias: 'team' });
+    history.mergeImport([imported], { before: [own], after: [after] }, () => true);
+
+    const { provenance } = history.collect(program([after]), 'p.prs');
+
+    for (const [path, expected] of [
+      ['agents.a.model', ['declaration selected 2']],
+      ['agents.team.a.model', ['use selected 4', 'declaration selected 9']],
+      ['agents.text[0]', ['use selected 4', 'declaration selected 8']],
+    ] as const) {
+      expect(steps(provenance, path)).toEqual(expected);
+    }
+  });
+
   it('leaves out a skill which the import does not have', () => {
     const history = new ProvenanceHistory([]);
     const skills = (names: string[]): Block =>

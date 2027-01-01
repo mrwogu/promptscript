@@ -33,6 +33,7 @@ import {
 } from './provenance-nodes.js';
 import type { MutableProvenanceEntry } from './provenance-nodes.js';
 import { collectProvenance, prefixProvenance } from './provenance.js';
+import { qualifyAgentName } from './agent-names.js';
 
 /**
  * The blocks before and after a statement.
@@ -135,6 +136,29 @@ function isDeclared(event: ProvenanceEvent): boolean {
   return event.operation === 'declaration' && event.action === 'selected';
 }
 
+/**
+ * The path which a value of an imported file has in the file with the `@use`. An alias is put
+ * before the names of the agents. Other blocks keep their names.
+ */
+function pathUnderAlias(path: string, alias: string | undefined): string {
+  // The texts, the inline imports and the header of the block are no agents
+  const agent = alias && /^agents\.(?!(?:text|@use)\[|\$header$)(.*)$/.exec(path)?.[1];
+  return agent ? `agents.${qualifyAgentName(alias, agent)}` : path;
+}
+
+/** The imported blocks with the names which their agents have under the alias. */
+function blocksUnderAlias(blocks: readonly Block[], alias: string | undefined): readonly Block[] {
+  if (!alias) return blocks;
+  return blocks.map((block) => {
+    if (block.name !== 'agents') return block;
+    const body = bodyOf(block);
+    const entries = body.entries.map((entry) =>
+      entry.type === 'FieldEntry' ? { ...entry, name: qualifyAgentName(alias, entry.name) } : entry
+    );
+    return { ...block, canonicalBody: { ...body, entries } };
+  });
+}
+
 /** The path and the ones above it, the longest one first. */
 function pathsUpFrom(path: string): string[] {
   const ends = [...path.matchAll(/[.[]/g)].map(({ index }) => path.slice(0, index));
@@ -213,7 +237,9 @@ export class ProvenanceHistory {
   private correctedBefore?: ReadonlyMap<string, CorrectedPlace>;
   /** Index of the first entry of the last import */
   private firstImported = 0;
-  /** Where the values of the last import are written, by their path in the imported file */
+  /** The alias of the last import */
+  private alias?: string;
+  /** Where the values of the last import are written, by their path in this file */
   private importedSources: ReadonlyMap<string, SourceLocation> = new Map();
   private compared?: { readonly blocks: ChangedBlocks; readonly changes: ProvenanceChanges };
 
@@ -231,11 +257,16 @@ export class ProvenanceHistory {
     const places = new Map(contributions.entries.map(({ path, source }) => [path, source]));
     this.recordedEntries.push(...prefixProvenance(contributions, link).entries);
     this.firstImported = this.entries.length;
+    this.alias = link.alias;
     this.importedSources = new Map(
-      imported.provenance.entries.map(({ path, source }) => [path, source])
+      imported.provenance.entries.map(({ path, source }) => [
+        pathUnderAlias(path, link.alias),
+        source,
+      ])
     );
     for (const entry of prefixProvenance(imported.provenance, link).entries) {
-      this.entries.push({ entry, place: places.get(entry.path)! });
+      const path = pathUnderAlias(entry.path, link.alias);
+      this.entries.push({ entry: { ...entry, path }, place: places.get(entry.path)! });
     }
   }
 
@@ -250,8 +281,9 @@ export class ProvenanceHistory {
     { before, after }: ChangedBlocks,
     replaces: (block: string) => boolean
   ): void {
-    const kept = new Set(imported.map(({ name }) => name));
-    const skills = imported.filter(({ name }) => name === 'skills');
+    const named = blocksUnderAlias(imported, this.alias);
+    const kept = new Set(named.map(({ name }) => name));
+    const skills = named.filter(({ name }) => name === 'skills');
     for (const block of skills) {
       for (const path of placesOf('skills', bodyOf(block)).keys()) kept.add(path);
     }
@@ -262,7 +294,7 @@ export class ProvenanceHistory {
       return kept.has(root!);
     };
     const changes = this.compare({ before, after });
-    const importedChanges = compareProvenance(imported, after);
+    const importedChanges = compareProvenance(named, after);
     const arrived = this.followEntries(
       this.entries.slice(this.firstImported).filter(isKept),
       importedChanges
@@ -274,7 +306,7 @@ export class ProvenanceHistory {
     this.correctedBefore = this.corrected;
     this.corrected = this.mergeCorrections(arrived, changes, importedChanges, {
       before: new PlacedValues(before),
-      imported: new PlacedValues(imported),
+      imported: new PlacedValues(named),
       after: new PlacedValues(after),
     });
     const names = new Set(
