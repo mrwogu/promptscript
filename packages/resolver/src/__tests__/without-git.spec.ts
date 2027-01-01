@@ -906,19 +906,19 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       }
     );
 
-    it('should count the files of a vendored copy once, also those which are not imported', async () => {
+    it('should count all files of a vendored copy, apart from the files which are resolved', async () => {
       write(checkout, { 'asset.bin': 'x'.repeat(8000) });
       await vendorCopy();
       const source = `${META}\n@use @acme/a@v1.0.0\n@use @acme/skills/one@v1.0.0\n`;
       write(project, { 'project.prs': source });
 
-      lowerLimits({ fileBytes: 4000, totalBytes: 12_000 });
+      lowerLimits({ fileBytes: 4000, totalBytes: 8000, hashedBytes: 12_000 });
       const { errors } = await resolve({ vendorDir });
-      lowerLimits({ totalBytes: 8000 });
+      lowerLimits({ hashedBytes: 8000 });
       const { errors: errorsOfLess } = await resolve({ vendorDir });
 
       expect(errors).toBe('');
-      expect(errorsOfLess).toContain('bytes to read');
+      expect(errorsOfLess).toContain('bytes in vendored copies');
     });
 
     it.each(['1.6.0', '1.4.0'])(
