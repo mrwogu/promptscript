@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { isGeneratedByPromptScript } from '@promptscript/core';
+import { hasMarkerHeader } from '@promptscript/core';
 
 export interface MarkerResult {
   isGenerated: boolean;
@@ -21,7 +21,7 @@ export async function detectMarker(filePath: string): Promise<MarkerResult> {
     return { isGenerated: false, source: null, target: null };
   }
 
-  if (!isGeneratedByPromptScript(content)) {
+  if (!hasMarkerHeader(content)) {
     return { isGenerated: false, source: null, target: null };
   }
 
