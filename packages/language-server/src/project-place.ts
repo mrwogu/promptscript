@@ -1,7 +1,10 @@
 import { portableRealpathSync } from '@promptscript/core';
 import { isReachedInRepository } from '@promptscript/resolver';
 import { lstatSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, join } from 'node:path';
+import { isInside, isVendored, realOf } from './repository-copy.js';
+
+export { isInside };
 
 /** The names which `prs` looks for, in its order. */
 const CONFIG_FILES = [
@@ -18,12 +21,6 @@ export interface ProjectPlace {
   readonly configFile: string;
   /** The folder of the workspace around it. Nothing out of it is read */
   readonly workspace: string;
-}
-
-/** Whether a file or folder is this folder or below it. Both paths have to be absolute. */
-export function isInside(folder: string, path: string): boolean {
-  const rest = relative(folder, path);
-  return rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest);
 }
 
 /**
@@ -79,7 +76,8 @@ export function projectPlaceOf(
   // A folder on the way can be a link too
   if (realPathIn(workspace, dirname(file)) === undefined) return undefined;
   for (let folder = dirname(file); isInside(workspace, folder); folder = dirname(folder)) {
-    const configFile = configIn(workspace, folder);
+    // The config of a vendored copy belongs to another project
+    const configFile = isVendored(realOf(folder)) ? undefined : configIn(workspace, folder);
     // `prs` takes this config, so one further up is not the right one
     if (configFile === 'refused') return undefined;
     if (configFile) {

@@ -100,6 +100,7 @@ describe('the project of the open files', () => {
             jobs.push(job);
             return answer(job);
           }),
+        cacheDir: join(root, 'cache'),
         machine: () => ({
           cacheDir: join(root, 'cache'),
           replacesConfig: false,
@@ -326,6 +327,75 @@ describe('the project of the open files', () => {
     await change(2, `${text}# more\n`);
 
     expect(JSON.stringify(await hover())).not.toContain('base.prs');
+  });
+
+  describe('in a file of a copy', () => {
+    const VENDORED = '.promptscript/vendor/github.com/acme/a';
+
+    /** The note in the hover and in the link of the import in the second line. */
+    async function notes(): Promise<string[]> {
+      const at = { textDocument: { uri }, position: { line: 1, character: 7 } };
+      const hover = await client.sendRequest(HoverRequest.type, at);
+      const [link] = (await client.sendRequest(DocumentLinkRequest.type, at)) ?? [];
+      expect(link?.target).toBeDefined();
+      return [JSON.stringify(hover), link?.tooltip ?? ''].map((text) => text.slice(0, 200));
+    }
+    const isNoted = [
+      expect.stringContaining('Not verified'),
+      expect.stringContaining('Not verified'),
+    ];
+
+    it.each([
+      ['the cache, without a project', 'cache/checkouts/a', 'other', {}],
+      ['the cache, which is the workspace', 'cache/checkouts/a', 'cache/checkouts/a', {}],
+      ['a vendored copy', VENDORED, '.', {}],
+      [
+        'a vendored copy with a config',
+        VENDORED,
+        '.',
+        { [`${VENDORED}/promptscript.yaml`]: 'input: { entry: x.prs }' },
+      ],
+    ])('says that the next import is not verified: %s', async (_, copy, workspace, more) => {
+      write({
+        'other/x.txt': '',
+        [`${copy}/x.prs`]: META,
+        [`${copy}/next.prs`]: META,
+        ...more,
+      });
+      folders = [workspace];
+      uri = pathToFileURL(join(root, copy, 'x.prs')).href;
+
+      await open(`${META}@use ./next\n`);
+
+      expect(await notes()).toEqual(isNoted);
+    });
+
+    it('says it also after the project was resolved', async () => {
+      const text = `${META}@use ./next\n@use ./missing\n`;
+      write({
+        'cache/a/promptscript.yaml': 'input: { entry: x.prs }',
+        'cache/a/x.prs': text,
+        'cache/a/next.prs': META,
+      });
+      folders = ['cache/a'];
+      uri = pathToFileURL(join(root, 'cache/a/x.prs')).href;
+
+      await open(text);
+      await until(() => expect(codes()).toEqual(['PS2001']));
+
+      expect(await notes()).toEqual(isNoted);
+    });
+
+    it('says it without trust, and nothing about a file of the project', async () => {
+      write({ [`${VENDORED}/x.prs`]: META, 'next.prs': META });
+
+      await open(`${META}@use ./${VENDORED}/x\n`, { trusted: false });
+      const copy = await notes();
+      await change(2, `${META}@use ./next\n`);
+
+      expect(copy).toEqual(isNoted);
+      expect(await notes()).toEqual(['null', '']);
+    });
   });
 
   it('waits for a file of the project after the worker ended, and tells it each time', async () => {

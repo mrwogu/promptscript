@@ -15,6 +15,11 @@ export interface MachineConfig {
   readonly addsRegistries: boolean;
 }
 
+/** The cache folder of `prs`. It looks at no file. */
+export function cacheFolder(home = homedir()): string {
+  return join(home, '.promptscript', 'cache');
+}
+
 function systemConfigPath(
   platform: NodeJS.Platform,
   programData = String.raw`C:\ProgramData`
@@ -32,7 +37,7 @@ export function readMachineConfig(
 ): MachineConfig {
   const folder = join(home, '.promptscript');
   return {
-    cacheDir: join(folder, 'cache'),
+    cacheDir: cacheFolder(home),
     replacesConfig: Boolean(environment['PROMPTSCRIPT_CONFIG']),
     addsRegistries:
       Boolean(environment['PROMPTSCRIPT_REGISTRY_GIT_URL']) ||

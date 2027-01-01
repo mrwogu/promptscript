@@ -11,6 +11,7 @@ Projects are resolved in a worker thread, so the server keeps answering:
 
 - `project-provider.ts` runs in the server. It sends the open texts and keeps the newest result, only
   in a workspace which the user trusts.
+- `repository-copy.ts` says which files are in a copy of a repository, so nobody verified them.
 - `machine-config.ts` finds the cache folder of `prs` for the worker, which has no environment.
 - `file-changes.ts` says which changed files matter, `stopped-projects.ts` when a stopped project may
   run again.

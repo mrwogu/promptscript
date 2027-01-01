@@ -7,6 +7,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import { readNavigation } from './navigation.js';
 import { realPathIn, type ProjectPlace } from './project-place.js';
 import type { ProjectSettings } from './project-settings.js';
+import { isInCopy } from './repository-copy.js';
 import { splitLines, toRange } from './range.js';
 import { whoSet, type WhoSet } from './who-set.js';
 
@@ -63,6 +64,7 @@ function isOfProject(origin: FileOrigin | undefined): boolean {
 export interface ProjectKnowledge {
   readonly place: ProjectPlace;
   readonly settings: ProjectSettings;
+  readonly cacheDir: string;
   /** False when a config which is not read here can lead an import to another registry */
   readonly isNameKnown: (name: string) => boolean;
   /** Whether all files of the project are surely the ones which `prs` takes */
@@ -149,7 +151,8 @@ export function openFileResult(
       const { raw, loc } = path;
       const target = result.imports?.targetOf({ raw, loc: { ...loc, file } });
       if (target !== undefined) {
-        const isVerified = isOfProject(result.origins?.of(target));
+        const isVerified =
+          isOfProject(result.origins?.of(target)) && !isInCopy(target, knowledge.cacheDir);
         imports.set(raw, { raw, targets: filesOf(target), isVerified });
       } else if (missing.has(loc.line) && isSurelyMissing(raw, knowledge)) {
         found.push({

@@ -164,9 +164,10 @@ export function startServer(connection: Connection, options?: ProjectOptions): v
   connection.onHover(({ textDocument, position }) => {
     const document = documents.get(textDocument.uri);
     if (!document) return undefined;
-    const hover = hoverAt(document, position) ?? navigation.hoverAt(document, position);
+    const hover = hoverAt(document, position);
     const found = projects.whoSetAt(document, document.offsetAt(position));
-    return found ? withWhoSet(document, hover, found) : hover;
+    if (found) return withWhoSet(document, hover, found);
+    return hover ?? navigation.hoverAt(document, position);
   });
 
   connection.onDocumentFormatting(({ textDocument }) => {

@@ -129,6 +129,7 @@ export async function resolveProject(
     outdated,
     place,
     settings,
+    cacheDir: machine.cacheDir,
     // An alias of the project wins over the ones of a base config and of the user
     isNameKnown: (name) =>
       !machine.replacesConfig &&

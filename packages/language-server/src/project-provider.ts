@@ -21,6 +21,7 @@ import {
 import { splitLines } from './range.js';
 import type { WhoSet } from './who-set.js';
 import type { ProjectJob, ProjectResult } from './resolve-project.js';
+import { isInCopy, isVendored } from './repository-copy.js';
 import { StoppedProjects } from './stopped-projects.js';
 import { WorkerHost, type Outcome, type StopReason, type WorkerLike } from './worker-host.js';
 
@@ -42,6 +43,8 @@ const REASONS: Readonly<Record<StopReason, string>> = {
 export interface ProjectOptions {
   /** Starts the worker */
   readonly start: () => WorkerLike;
+  /** The cache folder of `prs` */
+  readonly cacheDir: string;
   /** Asked for each run, since a config can be added */
   readonly machine: () => MachineConfig;
   readonly debounceMs?: number;
@@ -63,6 +66,8 @@ export interface ProjectAnswers {
   linkOf(document: TextDocument, raw: string): ImportLink | undefined;
   /** Only when no file changed since the result, since each change can move the places. */
   whoSetAt(document: TextDocument, offset: number): WhoSet | undefined;
+  /** Whether a file is in a copy of a repository. It needs no trust and no result. */
+  isInCopy(path: string): boolean;
   close(): void;
 }
 
@@ -98,6 +103,7 @@ export const NO_PROJECT: ProjectAnswers = {
   findingsOf: () => [],
   linkOf: () => undefined,
   whoSetAt: () => undefined,
+  isInCopy: isVendored,
   close: () => undefined,
 };
 
@@ -154,7 +160,7 @@ function messageOf(
 export function provideProjects(
   connection: Connection,
   documents: TextDocuments<TextDocument>,
-  { start, machine, debounceMs = DEBOUNCE_MS, pauseMs }: ProjectOptions,
+  { start, cacheDir, machine, debounceMs = DEBOUNCE_MS, pauseMs }: ProjectOptions,
   publish: (uri: string) => void
 ): ProjectAnswers {
   const host = new WorkerHost<ProjectJob, ProjectResult>(start, LIMIT_MS);
@@ -319,6 +325,7 @@ export function provideProjects(
       if (last?.file.document !== document || last.file.changes !== changes) return undefined;
       return last.result.whoSet.find(({ start, end }) => start <= offset && offset < end);
     },
+    isInCopy: (path) => isInCopy(path, cacheDir),
     close() {
       clearTimeout(timer);
       clearTimeout(pause);

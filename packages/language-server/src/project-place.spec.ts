@@ -88,6 +88,14 @@ describe('the project of a file', () => {
     }
   );
 
+  it('should not take the config of a vendored copy', () => {
+    const copy = 'work/.promptscript/vendor/github.com/acme/a';
+    write('work/promptscript.yaml', `${copy}/promptscript.yaml`, `${copy}/x.prs`);
+
+    expect(rootOf(`${copy}/x.prs`)).toBe(workspace);
+    expect(rootOf(`${copy}/x.prs`, [join(base, copy)])).toBeUndefined();
+  });
+
   it('should not count a folder as a config', () => {
     write('work/promptscript.yaml/x', 'work/x.prs');
 

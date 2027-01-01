@@ -269,6 +269,7 @@ describe('resolving a project', () => {
       const { imports } = openFileResult(file, '@use @acme/a\n', [entry], {
         place,
         settings,
+        cacheDir: join(base, 'cache'),
         isNameKnown: () => true,
         isSure: true,
         outdated: new Set(),

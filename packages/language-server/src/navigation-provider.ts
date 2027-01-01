@@ -43,7 +43,7 @@ export function provideNavigation(
 ): {
   initialize(params: InitializeParams): void;
   /** The hover of an import which leads to a copy of a repository. */
-  hoverAt(document: TextDocument, position: Position): Hover | null;
+  hoverAt(document: TextDocument, position: Position): Promise<Hover | null>;
 } {
   const known = new Map<string, { document: TextDocument; version: number; read: Navigation }>();
   /** The last text without errors of each document. */
@@ -80,7 +80,8 @@ export function provideNavigation(
     const target = file && localImportTarget(path, file, folders);
     const known = projects.linkOf(document, path.raw);
     if (!target) return known;
-    return { uris: [pathToFileURL(target).href], isVerified: known?.isVerified ?? true };
+    const isVerified = known?.isVerified !== false && !projects.isInCopy(target);
+    return { uris: [pathToFileURL(target).href], isVerified };
   };
 
   const rangeIn = (document: TextDocument, { start, end }: OffsetRange) => ({
@@ -144,9 +145,13 @@ export function provideNavigation(
     initialize({ capabilities }) {
       hasFolders = capabilities.workspace?.workspaceFolders === true;
     },
-    hoverAt(document, position) {
+    async hoverAt(document, position) {
+      const { version } = document;
       const place = placeAt(navigationOf(document).imports, document.offsetAt(position));
-      const link = place && projects.linkOf(document, place.path.raw);
+      if (!place) return null;
+      const folders = await foldersNow();
+      if (!isCurrent(document, version)) return null;
+      const link = linkOf(place, document, folders);
       if (!link || link.isVerified) return null;
       return {
         contents: { kind: MarkupKind.Markdown, value: NOT_VERIFIED },
