@@ -6,6 +6,14 @@ export const at = (line: number, file = 'p.prs'): SourceLocation => ({ file, lin
 /** A list item with the line at which it is written. */
 export type Item = [value: Value, line: number];
 
+/** Makes a value and all in it read-only, so a write to it is an error. */
+export function frozen<T>(value: T): T {
+  if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  Object.values(value).forEach(frozen);
+  return value;
+}
+
 export const listOf = (items: Item[]): BlockEntry[] =>
   items.map(([value, line]) => ({
     type: 'ListEntry',

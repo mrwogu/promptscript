@@ -33,7 +33,6 @@ import {
 } from './provenance-nodes.js';
 import type { MutableProvenanceEntry } from './provenance-nodes.js';
 import { collectProvenance, prefixProvenance } from './provenance.js';
-import { deepClone } from './utils/index.js';
 
 /**
  * The blocks before and after a statement.
@@ -421,11 +420,7 @@ export class ProvenanceHistory {
     );
     entries.sort(pathSort);
     return {
-      provenance: {
-        version: 1,
-        entry,
-        entries: entries.map((item) => deepClone(item)),
-      },
+      provenance: { version: 1, entry, entries },
       contributions: collectProvenance(input, {
         entry,
         inherited: this.recordedEntries,

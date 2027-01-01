@@ -16,7 +16,7 @@ import type {
   ProvenanceTrace,
   Value,
 } from '../types/index.js';
-import { at, block, fieldOf, listOf, textOf, type Item } from './provenance-blocks.js';
+import { at, block, fieldOf, frozen, listOf, textOf, type Item } from './provenance-blocks.js';
 
 const program = (blocks: Block[]): Program => ({
   type: 'Program',
@@ -56,9 +56,9 @@ const statement = (type: ProgramOperation['type'], line: number): ProgramOperati
 const blockStatement = ({ name, canonicalBody: body, loc }: Block): ProgramOperation =>
   ({ type: 'BlockOperation', block: { name, body, loc } }) as unknown as ProgramOperation;
 
-/** The trace of a file with these blocks. */
+/** The trace of a file with these blocks. The histories share its steps, so nothing may write to it. */
 const traceOf = (blocks: Block[]): ProvenanceTrace =>
-  collectProvenance(program(blocks), { entry: 'imported.prs' });
+  frozen(collectProvenance(program(blocks), { entry: 'imported.prs' }));
 
 const USE = { operation: 'use' as const, source: at(4) };
 
