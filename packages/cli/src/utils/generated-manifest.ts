@@ -5,7 +5,7 @@ import type { FormatterOutput } from '@promptscript/compiler';
 import {
   collectSkillResourcePaths,
   compareCodeUnits,
-  isGeneratedByPromptScript,
+  hasMarkerHeader,
   isMarkedTomlPath,
   isPlainRulesPath,
   type PromptScriptConfig,
@@ -548,6 +548,14 @@ export interface CleanupRecords {
   recordedHashes: Record<string, string>;
 }
 
+/** The files which no cleanup of a managed directory may remove, with those of the records. */
+export function withKeptFiles<T extends { recordedElsewhere?: readonly string[] }>(
+  records: T,
+  files: readonly string[]
+): T {
+  return { ...records, recordedElsewhere: [...(records.recordedElsewhere ?? []), ...files] };
+}
+
 /**
  * Split the records for the cleanup of managed directories. A project which does not keep
  * the manifest can have an old one, whose hashes say nothing about its own files.
@@ -1070,13 +1078,13 @@ async function isFileOnDisk(path: string): Promise<boolean> {
 /** Whether a file exists and carries no generation marker. */
 async function isUnmarked(path: string): Promise<boolean> {
   const content = await readFile(path, 'utf-8').catch(() => undefined);
-  return content !== undefined && !isGeneratedByPromptScript(content);
+  return content !== undefined && !hasMarkerHeader(content);
 }
 
 /** Whether a file exists and carries a generation marker. */
 async function isMarked(path: string): Promise<boolean> {
   const content = await readFile(path, 'utf-8').catch(() => undefined);
-  return content !== undefined && isGeneratedByPromptScript(content);
+  return content !== undefined && hasMarkerHeader(content);
 }
 
 /** Manifest keys of the skill files that were read as sources. */

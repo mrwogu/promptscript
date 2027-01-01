@@ -5,6 +5,8 @@ import {
   getModelTargetScheme,
   isKnownTarget,
   mapModelToTarget,
+  plainName,
+  quoteShown,
   type Block,
   type CanonicalAgentField,
   type KnownTarget,
@@ -278,9 +280,9 @@ function modelReferenceWarning(
 ): FormatterWarning | undefined {
   const model = textField(value);
   if (model === undefined) return undefined;
-  // JSON quoting keeps a multi-line value on one line of the warning.
+  const shown = plainName(model.trim());
   const described = describeOmission(
-    `${owner}: ${field} ${JSON.stringify(model.trim())}`,
+    `${owner}: ${field}${quoteShown(shown)}`,
     target,
     mapModelToTarget(model, target, catalog)
   );

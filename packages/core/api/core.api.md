@@ -70,6 +70,9 @@ export interface AgentProvenance {
 // @internal
 export function allPlaces(loc: SourceLocation): readonly SourceLocation[];
 
+// @internal
+export function anyCharacterPart(): GlobPart;
+
 // @public
 export function anyTransport(address: string): string;
 
@@ -709,6 +712,7 @@ export function createLogger(options: {
     verbose?: (message: string) => void;
     debug?: (message: string) => void;
     warn?: (message: string) => void;
+    warnAt?: (message: string, location: SourceLocation) => void;
 }): Logger;
 
 // @public
@@ -1746,6 +1750,21 @@ export class GitRefNotFoundError extends ResolveError {
     readonly url: string;
 }
 
+// @internal
+export type GlobPart = {
+    kind: 'char';
+    fits: (character: string) => boolean;
+}
+/** `*` and `**` */
+| {
+    kind: 'star' | 'globstar';
+}
+/** `**` with the slash behind it, or nothing. `min` is how many characters are before the slash */
+| {
+    kind: 'folders';
+    min: 0 | 1;
+};
+
 // @public
 export interface GovernanceCodeownersConfig {
     output?: '.github/CODEOWNERS' | 'CODEOWNERS' | 'docs/CODEOWNERS' | '.gitlab/CODEOWNERS';
@@ -1791,8 +1810,14 @@ export interface GuardRequiresOptions {
     maxDepth: number;
 }
 
+// @internal
+export function hasCompiledMarkerHeader(content: string): boolean;
+
 // @public
 export function hashPromptBundle(bundle: object): string;
+
+// @internal
+export function hasMarkerHeader(content: string): boolean;
 
 // @internal
 export function hasPendingComposition(blocks: readonly Block[]): boolean;
@@ -1852,7 +1877,7 @@ export const HOOK_CAPABILITIES: {
         readonly documentationUrl: "https://cursor.com/docs/hooks";
         readonly terminal: {
             readonly guarantee: "best-effort";
-            readonly toolNames: readonly ["run_terminal_cmd"];
+            readonly toolNames: readonly ["Shell", "run_terminal_cmd"];
             readonly notes: "Terminal tool names can vary by Cursor execution mode.";
         };
     };
@@ -2478,7 +2503,7 @@ export const HOOK_RUNTIME_CAPABILITIES: {
         readonly documentationUrl: "https://cursor.com/docs/hooks";
         readonly terminal: {
             readonly guarantee: "best-effort";
-            readonly toolNames: readonly ["run_terminal_cmd"];
+            readonly toolNames: readonly ["Shell", "run_terminal_cmd"];
             readonly notes: "Terminal tool names can vary by Cursor execution mode.";
         };
     };
@@ -3446,6 +3471,9 @@ export function listSkillReferences<T extends {
 // @public
 export function listUnsupportedAgentFields(target: KnownTarget, fields: readonly string[]): CanonicalAgentField[];
 
+// @internal
+export function literalPart(expected: string): GlobPart;
+
 // @public
 export interface LocatedMessage {
     // (undocumented)
@@ -3495,6 +3523,7 @@ export interface Logger {
     debug(message: string): void;
     verbose(message: string): void;
     warn(message: string): void;
+    warnAt?(message: string, location: SourceLocation): void;
 }
 
 // @public
@@ -3508,6 +3537,12 @@ export function mapModelToTarget(reference: string, target: string, catalog?: Mo
 
 // @public
 export const MARKDOWN_CONVENTION: OutputConvention;
+
+// @internal
+export const MARKER_SOURCE: string;
+
+// @internal
+export const MARKER_STAMP: string;
 
 // @internal
 export interface MarkerHeader {
@@ -4163,8 +4198,14 @@ export interface PlacedSkillPhase extends SkillPhaseContent {
 // @internal
 export function plainFields(input: ObjectContent): Record<string, Value>;
 
+// @public
+export function plainName(text: string): string | undefined;
+
 // @internal
 export function plainValue(value: Value): Value;
+
+// @public
+export function plainWord(text: string): string | undefined;
 
 // @public
 export const POLICY_SCOPE: unique symbol;
@@ -4763,11 +4804,17 @@ export function qualifyAgentProperties(content: ObjectContent | MixedContent, na
 };
 
 // @public
+export function quoteShown(text: string | undefined): string;
+
+// @public
 export class RateLimitError extends ResolveError {
     constructor(url: string, retryAfterMinutes?: number, location?: SourceLocation);
     // (undocumented)
     readonly retryAfterMinutes?: number;
 }
+
+// @internal
+export function reachedPositions(parts: readonly GlobPart[], name: string): boolean[];
 
 // @public
 export function readMetaGovernance(fields: Record<string, Value>): GovernanceMeta;
@@ -5971,6 +6018,9 @@ export type Value = PrimitiveValue | Value[] | {
 } | TextContent | TypeExpression | TemplateExpression;
 
 // @public
+export function valueKind(value: unknown): string;
+
+// @public
 export type ValueNode = ScalarValueNode | TextValueNode | TemplateValueNode | TypeExpressionValueNode | ArrayValueNode | ObjectValueNode;
 
 // @internal
@@ -6034,6 +6084,9 @@ export function warnAboutReplacedShortcuts(before: Block, after: Block, loc: Sou
 
 // @internal
 export function widthOf(text: string, start?: number): number;
+
+// @internal
+export function wildcardParts(pattern: string, hasFolders?: boolean): GlobPart[];
 
 // @internal
 export function withDroppedTargetLists(before: Block, after: Block): Block;

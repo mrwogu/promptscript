@@ -1,6 +1,8 @@
 import {
   getModelCatalog,
   isInModelSet,
+  plainName,
+  quoteShown,
   resolveModelSet,
   validateModelCatalog,
   type Block,
@@ -121,7 +123,8 @@ function checkReference(
   catalog: ModelCatalog,
   supported: SupportedModels | undefined
 ): void {
-  const label = `${reference.owner}: ${reference.field} "${reference.value}"`;
+  const model = plainName(reference.value);
+  const label = `${reference.owner}: ${reference.field}${quoteShown(model)}`;
   const resolution = catalog.resolve(reference.value);
   if (!resolution) {
     if (supported) {

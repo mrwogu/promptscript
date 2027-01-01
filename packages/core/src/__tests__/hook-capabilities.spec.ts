@@ -90,6 +90,11 @@ describe('hook capabilities', () => {
       toolNames: ['Bash'],
       notes: expect.stringContaining('unified exec calls'),
     });
+    expect(HOOK_CAPABILITIES.cursor.terminal).toEqual({
+      guarantee: 'best-effort',
+      toolNames: ['Shell', 'run_terminal_cmd'],
+      notes: expect.stringContaining('vary by Cursor execution mode'),
+    });
     expect(HOOK_CAPABILITIES.windsurf.terminal).toEqual({
       guarantee: 'guaranteed',
       toolNames: ['pre_run_command', 'post_run_command'],
