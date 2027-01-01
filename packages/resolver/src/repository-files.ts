@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isGitCacheFile } from './git-cache-manager.js';
 import { redactRepoUrl } from './git-url-utils.js';
+import { isEditorWork } from './editor-limits.js';
 import { CACHE_METADATA_FILE } from './registry-cache.js';
 
 /** A link which leads to a file that may not be read. */
@@ -18,6 +19,20 @@ export class LinkRefusedError extends ResolveError {
     message = `Path traversal detected: ${path} links outside the repository.`
   ) {
     super(message);
+  }
+}
+
+/**
+ * Whether there is a file or folder, which can be a link.
+ *
+ * @param follows - Whether a link counts only when its target is there. An editor does not look.
+ */
+export function hasEntry(path: string, follows = !isEditorWork()): boolean {
+  if (follows) return existsSync(path);
+  try {
+    return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+  } catch {
+    return false;
   }
 }
 
@@ -49,7 +64,7 @@ export function hasGitSegment(path: string): boolean {
  * name in another folder, or in a vendored copy, is one of the repository.
  */
 export function cacheFilesIn(directory: string): string[] {
-  if (!existsSync(resolve(directory, '.git'))) return [];
+  if (!hasEntry(resolve(directory, '.git'))) return [];
   return readdirSync(directory)
     .filter((name) => name === CACHE_METADATA_FILE || isGitCacheFile(name))
     .map((name) => resolve(directory, name));
@@ -90,13 +105,13 @@ export function mayReadPath(path: string, registry: string, projectRoot?: string
  * the project, or else the project. A repository in the home folder does not count for a
  * project below it, since it would open all files of the user.
  */
-function projectBoundary(project: string): string {
-  return ownRepositoryOf(project) ?? project;
+function projectBoundary(project: string, follows?: boolean): string {
+  return ownRepositoryOf(project, follows) ?? project;
 }
 
 /** The Git repository which holds a folder, unless it is the one of the home folder. */
-function ownRepositoryOf(folder: string): string | undefined {
-  const repository = checkoutOf(folder, undefined);
+function ownRepositoryOf(folder: string, follows?: boolean): string | undefined {
+  const repository = checkoutOf(folder, undefined, follows);
   return repository === realOf(homedir()) ? undefined : repository;
 }
 
@@ -109,8 +124,13 @@ function ownRepositoryOf(folder: string): string | undefined {
  * @throws LinkRefusedError for a link to another place
  */
 export async function readableTarget(path: string, roots: readonly string[]): Promise<string> {
-  const target = await realpath(path);
   const folder = dirname(path);
+  const refused = new LinkRefusedError(
+    path,
+    `Link not allowed: ${path} leads outside its repository. Replace the link with a file.`
+  );
+  if (!mayLookAt(path, folder, ...roots)) throw refused;
+  const target = await realpath(path);
   const place = realOf(folder);
   const repository = ownRepositoryOf(place);
   // Without a repository, the project or registry folder which holds the skill is the border
@@ -118,10 +138,7 @@ export async function readableTarget(path: string, roots: readonly string[]): Pr
     ? [repository]
     : roots.map(realOf).filter((root) => isWithin(root, place));
   if ([place, ...holders].some((root) => isRepositoryTarget(target, root))) return target;
-  throw new LinkRefusedError(
-    path,
-    `Link not allowed: ${path} leads outside its repository. Replace the link with a file.`
-  );
+  throw refused;
 }
 
 /** The first link on the way from a folder to a path below it, or else the path. */
@@ -146,6 +163,21 @@ function isOfRegistry(path: string, registry: string, projectRoot: string): bool
   return isWithin(boundary, realOf(registry)) || relative(resolve(registry), path).startsWith('@');
 }
 
+/** Where a path of the project leads when that is not allowed. */
+function refusedPlace(
+  path: string,
+  { written, project, boundary }: Record<'written' | 'project' | 'boundary', string>
+): 'outside' | 'in the Git data of' | undefined {
+  // The checks below follow a link, and it can lead to another computer
+  if (!mayLookAt(path, written)) return 'outside';
+  // The reader reports a missing file, also the one of a link without a target
+  if (!existsSync(path)) return undefined;
+  const target = realOf(path);
+  if (target === join(project, relative(written, path))) return undefined;
+  if (target === boundary || isRepositoryTarget(target, boundary)) return undefined;
+  return isWithin(boundary, target) ? 'in the Git data of' : 'outside';
+}
+
 /**
  * Why a file of the project may not be read, or undefined when it may. Files which the
  * rules of a registry folder cover, and files outside the project, are not checked.
@@ -161,17 +193,15 @@ export function projectRefusal(
   if (written === undefined) return undefined;
   if (registry !== undefined && isOfRegistry(path, registry, projectRoot)) return undefined;
 
-  // The reader reports a missing file, also the one of a link without a target
-  if (!existsSync(path)) return undefined;
-  const target = realOf(path);
-  if (target === join(project, relative(written, path))) return undefined;
   const boundary = projectBoundary(project);
-  if (target === boundary || isRepositoryTarget(target, boundary)) return undefined;
+  const where = refusedPlace(path, { written, project, boundary });
+  if (where === undefined) return undefined;
   const place = boundary === project ? 'the project' : 'the Git repository of the project';
-  const where = isWithin(boundary, target) ? 'in the Git data of' : 'outside';
+  // An editor shows the message without a command of the user, so it does not name the folder
+  const target = isEditorWork() ? '' : `in ${dirname(realOf(path))}, `;
   return (
-    `Link not allowed: ${linkOf(written, resolve(path))} leads to a file in ${dirname(target)}, ` +
-    `${where} ${place}. Copy the file into the project, or put it in a registry folder ` +
+    `Link not allowed: ${linkOf(written, resolve(path))} leads to a file ` +
+    `${target}${where} ${place}. Copy the file into the project, or put it in a registry folder ` +
     '(registry.path).'
   );
 }
@@ -234,14 +264,34 @@ function wayTo(
  * @internal Used by the language server, which opens no file of a project.
  */
 export function isReachedInRepository(path: string, projectRoot: string): boolean {
+  return endOfWay(path, projectRoot) === 'reached';
+}
+
+type WayEnd = 'reached' | 'missing' | 'outside';
+
+/** Where the way to a file ends, see `isReachedInRepository`. A missing file can be inside. */
+function endOfWay(path: string, projectRoot: string): WayEnd {
   const real = realOf(projectRoot);
-  const boundary = projectBoundary(real);
-  const folders = [
+  const boundary = projectBoundary(real, false);
+  return endOfWayIn(boundary, path, [
     { written: resolve(projectRoot), real },
     { written: boundary, real: boundary },
-  ];
+  ]);
+}
+
+/**
+ * Where the way to a path ends, when it may not leave a folder.
+ *
+ * @param boundary - The real path of the folder
+ * @param folders - Folders from which the way can start, with their written and their real path
+ */
+function endOfWayIn(
+  boundary: string,
+  path: string,
+  folders: readonly { written: string; real: string }[]
+): WayEnd {
   const way = wayTo(resolve(path), folders);
-  if (!way) return false;
+  if (!way) return 'outside';
 
   let links = 0;
   for (let name = way.names.pop(); name !== undefined; name = way.names.pop()) {
@@ -250,20 +300,25 @@ export function isReachedInRepository(path: string, projectRoot: string): boolea
       way.folder = next;
       continue;
     }
-    if (!isWithin(boundary, next) || hasGitSegment(name)) return false;
+    if (!isWithin(boundary, next) || hasGitSegment(name)) return 'outside';
     const stat = lstatSync(next, { throwIfNoEntry: false });
-    if (!stat) return false;
+    if (!stat) return endAtMissing(way.names);
     if (!stat.isSymbolicLink()) {
       way.folder = next;
       continue;
     }
     const step = links++ < MAX_LINKS && wayOfLink(next, folders);
-    if (!step) return false;
+    if (!step) return 'outside';
     way.folder = step.folder;
     way.names.push(...step.names);
   }
   // The last name can be a `..`
-  return isWithin(boundary, way.folder);
+  return isWithin(boundary, way.folder) ? 'reached' : 'outside';
+}
+
+/** A `..` after a missing name can lead anywhere once the name appears. */
+function endAtMissing(names: readonly string[]): 'missing' | 'outside' {
+  return names.includes('..') ? 'outside' : 'missing';
 }
 
 /** The way which the text of a link names. */
@@ -306,11 +361,59 @@ export function assertWriteStaysInProject(path: string, projectRoot: string): vo
   );
 }
 
+/** `isReachedInRepository`, also for a file or folder of the project which does not exist. */
+export function isPlaceInProject(path: string, projectRoot: string): boolean {
+  return endOfWay(path, projectRoot) !== 'outside';
+}
+
+/**
+ * Whether a path may be looked at: for an editor only one which does not lead out of the
+ * repository of one of the folders. Ask this before each `stat`, `realpath` or read, since those follow a
+ * link and it can lead to another computer. `prs` may look at every path.
+ */
+export function mayLookAt(path: string, ...folders: readonly string[]): boolean {
+  return !isEditorWork() || folders.some((folder) => isPlaceInProject(path, folder));
+}
+
+/**
+ * Whether an editor may read a registry folder: one in the Git repository of the project or in
+ * the project, or one in a folder where PromptScript keeps its copies. A link on the way is read
+ * and not followed, and a path which is written as another place is not looked at.
+ *
+ * @param copies - The folders of the copies
+ */
+export function isEditorRegistry(
+  registry: string,
+  projectRoot: string,
+  copies: readonly string[]
+): boolean {
+  const isIn = (boundary: string, ...written: readonly string[]): boolean => {
+    const folders = [boundary, ...written].map((folder) => ({ written: folder, real: boundary }));
+    return endOfWayIn(boundary, resolve(registry), folders) !== 'outside';
+  };
+  if (isPlaceInProject(registry, projectRoot)) return true;
+  // The folder of the repository, as the path of the project has it
+  const project = realOf(projectRoot);
+  const boundary = projectBoundary(project, false);
+  const repository = resolve(projectRoot, relative(project, boundary));
+  if (realOf(repository) === boundary && isIn(boundary, repository)) return true;
+  return copies.some((folder) => isIn(realOf(folder), resolve(folder)));
+}
+
+/**
+ * Whether a path leads out of the registry and of the project, for an editor. Such a link is not
+ * followed, also not to look whether it has a target, since it can lead to another computer.
+ */
+export function isClosedToEditor(path: string, registry: string, projectRoot?: string): boolean {
+  const folders = [registry, projectRoot].filter((folder) => folder !== undefined);
+  return !mayLookAt(path, ...folders);
+}
+
 /**
  * The path with its links followed and in the letters of the disk, or as given when there is
  * nothing to follow.
  */
-function realOf(path: string): string {
+export function realOf(path: string): string {
   try {
     return portableRealpathSync(path);
   } catch {
@@ -332,12 +435,16 @@ function onDiskOf(path: string): string {
  * the folder really is. For a folder inside the project, the repository of the
  * project itself does not count.
  */
-function checkoutOf(folder: string, projectRoot: string | undefined): string | undefined {
+function checkoutOf(
+  folder: string,
+  projectRoot: string | undefined,
+  follows?: boolean
+): string | undefined {
   const start = realOf(folder);
   const project = projectRoot === undefined ? undefined : realOf(projectRoot);
   const stop = project !== undefined && isWithin(project, start) ? project : undefined;
   for (let current = start; current !== stop; current = dirname(current)) {
-    if ([...GIT_FOLDERS].some((name) => existsSync(join(current, name)))) return current;
+    if ([...GIT_FOLDERS].some((name) => hasEntry(join(current, name), follows))) return current;
     if (current === dirname(current)) break;
   }
   return undefined;
@@ -421,6 +528,7 @@ function isMissingPath(path: string): boolean {
  */
 export function isRegistryRead(path: string, registry: string, projectRoot?: string): boolean {
   if (hasGitSegment(relative(registry, path))) return false;
+  if (isClosedToEditor(path, registry, projectRoot)) return false;
   if (isMissingPath(path)) return true;
   try {
     const target = portableRealpathSync(path);
