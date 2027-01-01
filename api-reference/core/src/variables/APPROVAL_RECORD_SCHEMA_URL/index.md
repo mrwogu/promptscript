@@ -8,6 +8,6 @@
 
 > `const` **APPROVAL\_RECORD\_SCHEMA\_URL**: `"https://getpromptscript.dev/schema/approval-record/v1.json"` = `'https://getpromptscript.dev/schema/approval-record/v1.json'`
 
-Defined in: [core/src/types/approval.ts:5](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/approval.ts#L5)
+Defined in: [core/src/types/approval.ts:5](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/approval.ts#L5)
 
 Schema URL of an approval record, version 1.

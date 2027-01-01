@@ -6,15 +6,15 @@
 
 # Interface: ServerConfig
 
-Defined in: [server/src/types.ts:14](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/server/src/types.ts#L14)
+Defined in: [server/src/types.ts:14](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/server/src/types.ts#L14)
 
 ## Properties
 
 ### mode
 
-> **mode**: `"readwrite"` \| `"readonly"`
+> **mode**: `"readonly"` \| `"readwrite"`
 
-Defined in: [server/src/types.ts:15](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/server/src/types.ts#L15)
+Defined in: [server/src/types.ts:15](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/server/src/types.ts#L15)
 
 ***
 
@@ -22,4 +22,4 @@ Defined in: [server/src/types.ts:15](https://github.com/mrwogu/promptscript/blob
 
 > **workspace**: `string`
 
-Defined in: [server/src/types.ts:16](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/server/src/types.ts#L16)
+Defined in: [server/src/types.ts:16](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/server/src/types.ts#L16)

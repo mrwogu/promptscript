@@ -8,7 +8,7 @@
 
 > **getFeaturesForVersion**(`version`): readonly [`SyntaxFeature`](https://getpromptscript.dev/api-reference/core/src/type-aliases/SyntaxFeature/index.md)[] \| `undefined`
 
-Defined in: [core/src/syntax-versions.ts:247](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/syntax-versions.ts#L247)
+Defined in: [core/src/syntax-versions.ts:255](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/syntax-versions.ts#L255)
 
 Get the list of non-block syntax features for a known syntax version.
 

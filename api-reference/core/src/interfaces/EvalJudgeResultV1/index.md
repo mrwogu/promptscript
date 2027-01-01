@@ -6,7 +6,7 @@
 
 # Interface: EvalJudgeResultV1
 
-Defined in: [core/src/types/eval.ts:494](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L494)
+Defined in: [core/src/types/eval.ts:494](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L494)
 
 Judge runs behind one llm-judge assertion result.
 
@@ -16,7 +16,7 @@ Judge runs behind one llm-judge assertion result.
 
 > `optional` **costUsd?**: `number`
 
-Defined in: [core/src/types/eval.ts:507](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L507)
+Defined in: [core/src/types/eval.ts:507](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L507)
 
 Cost of the judge runs in USD.
 
@@ -30,7 +30,7 @@ Cost of the judge runs in USD.
 
 > **runs**: `number`
 
-Defined in: [core/src/types/eval.ts:502](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L502)
+Defined in: [core/src/types/eval.ts:502](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L502)
 
 Runs made.
 
@@ -48,6 +48,6 @@ integer
 
 > **verdicts**: [`EvalVerdict`](https://getpromptscript.dev/api-reference/core/src/type-aliases/EvalVerdict/index.md)[]
 
-Defined in: [core/src/types/eval.ts:496](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L496)
+Defined in: [core/src/types/eval.ts:496](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L496)
 
 Verdict of each run, in run order

@@ -22,6 +22,7 @@ to produce a fully resolved AST.
 - [GitRefNotFoundError](https://getpromptscript.dev/api-reference/resolver/src/classes/GitRefNotFoundError/index.md)
 - [GitRegistry](https://getpromptscript.dev/api-reference/resolver/src/classes/GitRegistry/index.md)
 - [HttpRegistry](https://getpromptscript.dev/api-reference/resolver/src/classes/HttpRegistry/index.md)
+- [ImportTargets](https://getpromptscript.dev/api-reference/resolver/src/classes/ImportTargets/index.md)
 - [RegistryCache](https://getpromptscript.dev/api-reference/resolver/src/classes/RegistryCache/index.md)
 - [Resolver](https://getpromptscript.dev/api-reference/resolver/src/classes/Resolver/index.md)
 - [VendorRegistry](https://getpromptscript.dev/api-reference/resolver/src/classes/VendorRegistry/index.md)
@@ -55,6 +56,7 @@ to produce a fully resolved AST.
 - [SkillValidationResult](https://getpromptscript.dev/api-reference/resolver/src/interfaces/SkillValidationResult/index.md)
 - [VendorManifest](https://getpromptscript.dev/api-reference/resolver/src/interfaces/VendorManifest/index.md)
 - [VendorManifestEntry](https://getpromptscript.dev/api-reference/resolver/src/interfaces/VendorManifestEntry/index.md)
+- [WrittenImport](https://getpromptscript.dev/api-reference/resolver/src/interfaces/WrittenImport/index.md)
 
 ## Type Aliases
 
@@ -78,6 +80,7 @@ to produce a fully resolved AST.
 - [buildAuthenticatedUrl](https://getpromptscript.dev/api-reference/resolver/src/functions/buildAuthenticatedUrl/index.md)
 - [buildReferenceKey](https://getpromptscript.dev/api-reference/resolver/src/functions/buildReferenceKey/index.md)
 - [createCompositeRegistry](https://getpromptscript.dev/api-reference/resolver/src/functions/createCompositeRegistry/index.md)
+- [createEditorResolver](https://getpromptscript.dev/api-reference/resolver/src/functions/createEditorResolver/index.md)
 - [createFileSystemRegistry](https://getpromptscript.dev/api-reference/resolver/src/functions/createFileSystemRegistry/index.md)
 - [createGitCacheManager](https://getpromptscript.dev/api-reference/resolver/src/functions/createGitCacheManager/index.md)
 - [createGitRegistry](https://getpromptscript.dev/api-reference/resolver/src/functions/createGitRegistry/index.md)
@@ -91,6 +94,7 @@ to produce a fully resolved AST.
 - [formatSkillValidationIssues](https://getpromptscript.dev/api-reference/resolver/src/functions/formatSkillValidationIssues/index.md)
 - [getCacheKey](https://getpromptscript.dev/api-reference/resolver/src/functions/getCacheKey/index.md)
 - [getGitCommand](https://getpromptscript.dev/api-reference/resolver/src/functions/getGitCommand/index.md)
+- [getVendoredRepositoryPath](https://getpromptscript.dev/api-reference/resolver/src/functions/getVendoredRepositoryPath/index.md)
 - [getVendorRepositoryRelativePath](https://getpromptscript.dev/api-reference/resolver/src/functions/getVendorRepositoryRelativePath/index.md)
 - [getWebUrl](https://getpromptscript.dev/api-reference/resolver/src/functions/getWebUrl/index.md)
 - [hashContent](https://getpromptscript.dev/api-reference/resolver/src/functions/hashContent/index.md)

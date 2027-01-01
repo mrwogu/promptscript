@@ -8,7 +8,7 @@
 
 > **validate**(`ast`, `options?`): [`ValidationResult`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationResult/index.md)
 
-Defined in: [validator/src/index.ts:175](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/index.ts#L175)
+Defined in: [validator/src/index.ts:177](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/index.ts#L177)
 
 ## Parameters
 

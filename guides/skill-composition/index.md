@@ -271,6 +271,7 @@ written.
 | `inputs`       | First phase | Phase 1 inputs become parent inputs (entry point) |
 | `outputs`      | Last phase  | Last phase outputs become parent outputs (exit)   |
 | `trigger`      | Parent wins | Only parent defines trigger                       |
+| `onlyFor`      | Same list   | A phase with another list than its parent fails   |
 
 A path in `references` of a phase is relative to the file of the phase. The file is copied to the same
 path in the folder of the parent skill, also when the phase is a `SKILL.md`. Two phases can both list

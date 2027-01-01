@@ -8,7 +8,7 @@
 
 > **validateCommand**(`options`): `Promise`\<`void`\>
 
-Defined in: [cli/src/commands/validate.ts:360](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/commands/validate.ts#L360)
+Defined in: [cli/src/commands/validate.ts:360](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/commands/validate.ts#L360)
 
 Validate PromptScript files without generating output.
 

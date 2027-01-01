@@ -282,6 +282,8 @@ For an initialized project:
 - Every effective top-level or build-profile entry gains one idempotent `@use` for the migrated
   project.
 - AI-assisted mode writes `.promptscript/migration-prompt.md` and installs the PromptScript skill.
+- Static import stops before it writes when it would change another existing file. `--force` or
+  `--backup` replaces it.
 - Existing instruction files remain unchanged.
 - No hooks are installed.
 
@@ -301,10 +303,17 @@ The reference stays in these cases:
 
 Files that only reference each other are an error. `prs init` uses the same rules.
 
+A `.ruler/` or `.rulesync/` folder is read as a whole project: rules, skills, subagents, MCP servers
+and the targets of its config, for rulesync also commands, hooks and permissions. What has no equal
+is named in a warning. See [Migrate from Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/index.md) and
+[Migrate from rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/index.md). With `--files` or `--llm` only the rule files
+are used.
+
 `@identity` holds the longest identity. Paragraphs that only another identity has go to
 `@context`, so no text is lost.
 
-No detected candidates means success with zero writes. An empty interactive selection cancels
+Neither a detected candidate nor anything to take from a Ruler or rulesync project means success
+with zero writes. An empty interactive selection cancels
 successfully with zero writes. Unknown `--files`, unreadable inputs, or conflicting outputs fail
 before any project file is changed. Human-readable output uses stderr. Explicit `--llm` writes the
 generated prompt to stdout for shell pipelines.
@@ -382,8 +391,8 @@ prs compile [options]
 | `--no-migrate-factory-hooks` | Warn instead of migrating legacy Factory settings hooks |
 | `--registry <path>`          | Override the configured registry path                   |
 | `-c, --config <path>`        | Path to config file                                     |
-| `--force`                    | Force overwrite existing files without prompts          |
-| `--strict`                   | Treat output path conflicts as errors                   |
+| `--force`                    | Overwrite conflicts and remove ambiguous skill copies   |
+| `--strict`                   | Fail on output path conflicts and `onlyFor` warnings    |
 | `--ignore-hashes`            | Skip reference integrity hash verification              |
 | `--cwd <dir>`                | Set the project working directory                       |
 | `--verbose`                  | Show detailed compilation progress                      |
@@ -404,7 +413,10 @@ compile only when it matches `watch.include` and no pattern of `watch.exclude`. 
 not the vendored files in `.promptscript/vendor/`. When you set your own `watch.include`, add these
 files to it. To watch vendored files, set your own `watch.exclude` too.
 
-The `output.overwrite` setting provides the configuration equivalent of `--force`. A configured `output.header` is added to generated Markdown after PromptScript metadata (and after YAML frontmatter when present) so generated-file detection and frontmatter remain valid.
+The `output.overwrite` setting applies the overwrite behavior of `--force` to conflicting files,
+except for a copy of a skill whose original is gone: compile keeps it and warns.
+A configured `output.header` is added to generated Markdown after PromptScript metadata (and after
+YAML frontmatter when present) so generated-file detection and frontmatter remain valid.
 
 In non-interactive mode without `--force`, `prs compile` preflights every
 planned output for ownership and overwrite conflicts. One conflicting
@@ -413,6 +425,13 @@ partially updated. Interactive mode processes outputs in order and prompts on
 conflicts, so accepted earlier writes can remain when a later path is skipped.
 Use `--dry-run` to inspect the full plan. Use `--force` or
 `output.overwrite: true` only after reviewing every conflicting path.
+
+When an unmarked copy may be the only remaining files of a skill, `prs compile` asks
+before removing its folder in a terminal. Non-interactive runs keep it and warn.
+Pass `--force` explicitly to remove these copies. `--dry-run`, `--check` and `prs diff`
+report which copies need confirmation without prompting. If removing a copy would leave a
+[linked skill](https://getpromptscript.dev/guides/local-skills/index.md#skills-installed-by-another-tool) without its target,
+compile stops before changing any files.
 
 Settings and hook files such as `.claude/settings.json` are merged with what they hold.
 A byte order mark in such a file is ignored, and the merged file is written without it.
@@ -438,21 +457,27 @@ two targets that resolve to the same path are reconciled once instead of racing 
   targets share, and last a file with less content (`hermes`, and `cursor` with
   `version: agents-md`). Between two of the same kind the last one in `targets` wins.
 - Codex reads only the first 32 KiB of its file. With `version: multifile` and `full` the `codex` target
-  cuts a longer one there, with `simple` it does not. Next to another target the whole file of that one
+  cuts a longer one there, with `simple` it does not. The CLI and browser compiler cut after path
+  tokens, markers, `output.header`, and Prettier; programmatic callers of `Compiler.compile()` receive
+  the uncut text and can call `truncateOverlongPlan()` from `@promptscript/core` afterward. Next to another target the whole file of that one
   is used, and `PS4002` says that Codex does not read all of it. It can come with `codex` alone too.
   Make the text shorter. Another `output` of `codex` only ends the collision, Codex does not read the
   rest there either.
 - A main file replaces an additional file, such as the short `AGENTS.md` of `github` with
-  `version: full`. `PS4001` names both. Copilot loses nothing there, its text is also in
-  `.github/copilot-instructions.md`. An additional file or the auto-injected PromptScript skill
-  preserves the file that is already planned, so a hand-written skill always wins over the bundled one.
+  `version: full`. There is no `PS4001` for this one, only a line with `--debug`, because Copilot
+  loses nothing: its text is also in `.github/copilot-instructions.md`. An additional file or the
+  auto-injected PromptScript skill preserves the file that is already planned, so a hand-written
+  skill always wins over the bundled one.
 - Paths are compared case-insensitively and Unicode-normalized (NFC) on every platform, so
   `.agents/skills/Review/SKILL.md` and `.agents/skills/review/SKILL.md` collide on Linux too, and
   the plan stays identical across macOS, Windows, and Linux.
 
 `--strict` fails the run before anything is written when the main files of two targets have one path
 and different content. Targets with an identical file pass, and so does an additional file which a main
-file replaces, for example `github` with `opencode`.
+file replaces, for example `github` with `opencode`. It also fails, before anything is written, on every
+warning about an [`onlyFor`](https://getpromptscript.dev/reference/language/index.md#entries-for-some-targets) list which counts. With a syntax before
+`1.8.0` the list has no effect, and PS018 stays a warning. With `--all-builds` this counts for each build:
+the one which fails writes nothing, but builds before it can have written their files.
 
 When compiling the Factory target and `.factory/hooks.json` is absent,
 `prs compile` migrates unambiguous hooks from `.factory/settings.json` before
@@ -643,7 +668,9 @@ prs validate --format json
 `prs validate` also shows the warnings of the resolver, such as an `@extend` whose target does not
 exist. They are those of `prs compile`. Each one is shown once, after the warnings of the
 rules. They have no rule, and `--strict` does not fail because of them. `prs validate --fix` shows
-those of the files it reads.
+those of the files it reads. What a security rule only prints for a
+[file of a skill](https://getpromptscript.dev/guides/security/index.md#files-of-a-skill) has the heading `Security notes on skill files`
+and starts with the id of the rule. It does not fail `--strict` either.
 
 `prs validate` and `prs check` read the same files as `prs compile`, with the skills, commands and
 agents of the [universal directory](https://getpromptscript.dev/reference/config/index.md#universaldir). A `SKILL.md` there that
@@ -661,7 +688,8 @@ entry files, of the project and of its `builds`, are raised for what the directo
 With `--format json`, stdout holds one document that matches
 [`validate-report/v1.json`](https://getpromptscript.dev/reference/json-output/index.md). It has `success`, `errors`, `warnings` and a `summary`
 with the counts. With `--strict`, a warning sets `success` to `false`, and it stays in `warnings`.
-Warnings of the resolver are strings in `resolverWarnings`. The field is absent when there are none,
+Warnings of the resolver, and the security notes on skill files, are strings in `resolverWarnings`. The
+string of a note starts with the id of its rule, such as `PS010: `. The field is absent when there are none,
 and they are not in `warningCount`.
 An error has a `code` when it is a PromptScript error (`PS` and three or four digits). The code is
 absent when the run stops before the compile with another error, such as a missing entry file.
@@ -674,7 +702,9 @@ code, such as `PS1000`. `cause` is absent on errors that do not wrap another Pro
 An error and a warning have a `suggestion` when the rule knows how to fix it.
 A location has `file`, `line`, `column` and, on some warnings,
 `offset`. A parse error without a position reports `-1` for `line` and `column`. Paths are as the
-compiler reports them, usually absolute. With several files, `errors` and `warnings` hold the
+compiler reports them, usually absolute. An import which cannot be read has the location of the import.
+In a file of a registry, its `file` is the name of the registry and the path in it, such as
+`@acme/base.prs`. With several files, `errors` and `warnings` hold the
 results of all of them in file order.
 `--fix` cannot be combined with `--format json`: the command prints an error to stderr and exits 1.
 
@@ -736,7 +766,10 @@ reported the same way, and so is a directory that cannot be read during a walk (
 rest of the walk continues), a named path that is not a regular file, and a read-only
 file, which is never rewritten. Files are written atomically (temporary file, then rename,
 keeping the original mode), and the printed output is parsed again before writing;
-if it does not parse the file is left untouched and reported as failed. Other files
+if it does not parse the file is left untouched and reported as failed. A file
+is also left untouched when the printed text does not hold everything you wrote,
+for example a `@meta` field which stands twice or a number too long to be kept as it
+is. The message names the field, the number or the comment and its line and column. Other files
 are still processed. The last line summarizes how many files were formatted (or would
 change with `--check`), how many were unchanged and how many failed.
 
@@ -842,8 +875,9 @@ prs explain standards.code.frameworks[0]
 prs explain identity.text[0] --format json
 ```
 
-Text and JSON output use paths relative to the project root by default. Use
-`--absolute-paths` only when consumers require host filesystem paths.
+Text and JSON output use paths relative to the project root by default. A registry file has its
+registry name, such as `@org/base`, and another file outside of the project is
+`external:<file name>`. Use `--absolute-paths` only when consumers require host filesystem paths.
 
 JSON output has this shape:
 
@@ -894,8 +928,29 @@ Each entry reports `kind` as `block`, `field`, `value`, `list`, `text`, or `inli
 | `target`    | Resolved target of the operation, such as the extended block or the imported file           |
 | `reference` | Reference as written in the source, such as `./context` or `@company/platform`              |
 | `alias`     | Namespace alias from `@use <reference> as <alias>`                                          |
+| `removed`   | With the action `removed`: the `path` and the `source` of the value which was taken away    |
 | `chain`     | Import links to reach the source, outermost first. One path when a file has several         |
 | `trace`     | Nested provenance of a composed value, such as a skill body pulled in by a composition step |
+
+The history of a list item stays with the item when a statement moves it to another index. An item
+is found by its place and its value, then by its value alone, so two equal texts keep their own
+histories. An item with a changed text is a new item. A map stays the same item when one of its
+fields is still at its old place, or when it is at the same index and has a field of the same name.
+
+A value which is gone has no entry. The value which had it gets a `removed` step, for example when
+`field!`, `@override`, a `!` reference of a skill or a block of the same name takes a list item, a
+field or a text away. The text output shows it as `took away <path> <- <source>`. An equal text
+which a list has only once after a merge is not removed.
+
+Two files can set a field to the same value. Then `source` is the place whose value is used, so a
+change there changes the result. It is the same place as for two different values. A list, a map and
+the text of a block are joined from both files, so they have no such place. The fields of a map do.
+
+When a `SKILL.md` file gives another value to a field of a skill, the step has the action `replaced`
+and names the place in this file.
+
+With the operation order of syntax `1.6.0` the steps are in the order of the statements in the file.
+Up to `1.5.x` they are in the order of the phases: imports, own blocks, then `@extend`.
 
 `prs explain` exits with status 0 when the path resolves and diagnostics are
 warnings only. It exits nonzero for a missing path, configuration failure,
@@ -1182,13 +1237,13 @@ prs import <file> [options]
 
 **Options:**
 
-| Option                  | Description                                     | Default         |
-| ----------------------- | ----------------------------------------------- | --------------- |
-| `-f, --format <format>` | Source format (claude, github, cursor, generic) | Auto-detected   |
-| `-o, --output <dir>`    | Output directory                                | `.promptscript` |
-| `--dry-run`             | Preview output without writing files            |                 |
-| `--validate`            | Run roundtrip validation after import           |                 |
-| `--force`               | Overwrite an existing `imported.prs` output     |                 |
+| Option                  | Description                                               | Default         |
+| ----------------------- | --------------------------------------------------------- | --------------- |
+| `-f, --format <format>` | Source format (claude, github, cursor, rulesync, generic) | Auto-detected   |
+| `-o, --output <dir>`    | Output directory                                          | `.promptscript` |
+| `--dry-run`             | Preview output without writing files                      |                 |
+| `--validate`            | Run roundtrip validation after import                     |                 |
+| `--force`               | Overwrite an existing `imported.prs` output               |                 |
 
 **Examples:**
 
@@ -2404,6 +2459,12 @@ Sync fails if any locked commit cannot be downloaded. After syncing, compilation
 
 A `file://` registry without a host is stored under `file/<name>-<hash>`. Its lockfile key is an
 absolute path, so the vendored copy is only used where that same URL is configured.
+
+A repository which is not `host/owner/repo`, such as `gitlab.com/group/team/base`, is stored under
+`_nested/<name>-<hash>`. So it can't lie inside the copy of another repository. Version 2.0.2 and older
+stored it under `gitlab.com/group/team/base`. Such a copy still works, and the next `prs vendor sync`
+moves it. An older version can't read the `_nested` folder, so after that sync the whole team needs
+the new version.
 
 Commit the directory with `git add --force .promptscript/vendor`, see [Committing the Vendor Directory](https://getpromptscript.dev/guides/registry/index.md#committing-the-vendor-directory). Sync also writes a `.gitattributes` there, so that Git does not change line endings.
 

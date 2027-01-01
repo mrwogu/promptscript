@@ -17,6 +17,7 @@ required fields, and other constraints.
 
 ## Interfaces
 
+- [ForcedRules](https://getpromptscript.dev/api-reference/validator/src/interfaces/ForcedRules/index.md)
 - [FormatValidationOptions](https://getpromptscript.dev/api-reference/validator/src/interfaces/FormatValidationOptions/index.md)
 - [ImportRoot](https://getpromptscript.dev/api-reference/validator/src/interfaces/ImportRoot/index.md)
 - [ParsedPolicies](https://getpromptscript.dev/api-reference/validator/src/interfaces/ParsedPolicies/index.md)
@@ -27,6 +28,7 @@ required fields, and other constraints.
 - [ValidationResult](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationResult/index.md)
 - [ValidationRule](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationRule/index.md)
 - [ValidatorConfig](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidatorConfig/index.md)
+- [ValidatorTarget](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidatorTarget/index.md)
 
 ## Type Aliases
 

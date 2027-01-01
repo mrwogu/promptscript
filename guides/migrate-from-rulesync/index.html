@@ -1,0 +1,440 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-b7uwbel7><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Migrate from rulesync | PromptScript</title><link rel="canonical" href="https://getpromptscript.dev/guides/migrate-from-rulesync/"/><link rel="sitemap" href="/sitemap-index.xml"/><link rel="shortcut icon" href="/assets/images/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.5.3"/><meta name="generator" content="Starlight v0.43.4"/><meta property="og:title" content="Migrate from rulesync"/><meta property="og:type" content="article"/><meta property="og:url" content="https://getpromptscript.dev/guides/migrate-from-rulesync/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Turn a .rulesync folder with its rules, commands, subagents, skills, MCP servers, hooks and permissions into a PromptScript project with prs migrate."/><meta property="og:site_name" content="PromptScript"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Turn a .rulesync folder with its rules, commands, subagents, skills, MCP servers, hooks and permissions into a PromptScript project with prs migrate."/><meta property="og:image" content="https://getpromptscript.dev/assets/images/og-image.png"/><meta property="og:image:width" content="1200"/><meta property="og:image:height" content="630"/><meta name="twitter:image" content="https://getpromptscript.dev/assets/images/og-image.png"/><link rel="alternate" type="text/markdown" href="https://getpromptscript.dev/guides/migrate-from-rulesync/index.md"/><script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"Migrate from rulesync","description":"Turn a .rulesync folder with its rules, commands, subagents, skills, MCP servers, hooks and permissions into a PromptScript project with prs migrate.","url":"https://getpromptscript.dev/guides/migrate-from-rulesync/","dateModified":"2027-01-01T15:05:54.000Z","inLanguage":"en","isPartOf":{"@id":"https://getpromptscript.dev/#website"},"publisher":{"@type":"Organization","name":"PromptScript","url":"https://getpromptscript.dev/","logo":"https://getpromptscript.dev/assets/images/logo.svg","sameAs":["https://github.com/mrwogu/promptscript","https://www.npmjs.com/org/promptscript"]}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"PromptScript","item":"https://getpromptscript.dev/"},{"@type":"ListItem","position":2,"name":"Get Started","item":"https://getpromptscript.dev/getting-started/"},{"@type":"ListItem","position":3,"name":"Migrate from rulesync","item":"https://getpromptscript.dev/guides/migrate-from-rulesync/"}]}]}</script><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/_astro/middleware.FHWCe2pB.css"><script type="module" src="/_astro/page.DQIJBgoT.js"></script></head><body data-astro-cid-b7uwbel7><a class="sl-skip-link" href="#_top" data-astro-cid-qaua4oqt>Skip to content</a><div class="page sl-flex" data-astro-cid-hmbuwzp6><header class="header" data-astro-cid-hmbuwzp6><div class="ps-header"><div class="ps-header__main"><div class="header" data-astro-cid-wipqqyjv><div class="title-wrapper sl-flex" data-astro-cid-wipqqyjv><a href="/" class="site-title sl-flex" data-astro-cid-hwd5fzhv><img alt src="/_astro/logo.uBmWggjC.svg" width="256" height="256" data-astro-cid-hwd5fzhv><span translate="no" data-astro-cid-hwd5fzhv>PromptScript</span></a></div><div class="sl-flex print:hidden" data-astro-cid-wipqqyjv><site-search data-translations="{&quot;placeholder&quot;:&quot;Search&quot;}" data-astro-cid-6qgpns27="true"><button data-open-modal disabled aria-label="Search" aria-keyshortcuts="Control+K" data-astro-cid-6qgpns27><svg data-astro-cid-6qgpns27="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-6qgpns27>Search</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-6qgpns27><kbd data-astro-cid-6qgpns27>Ctrl</kbd><kbd data-astro-cid-6qgpns27>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search" data-astro-cid-6qgpns27><div class="dialog-frame sl-flex" data-astro-cid-6qgpns27><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-6qgpns27>Cancel</button><div class="search-container" data-astro-cid-6qgpns27><div id="starlight__search" data-astro-cid-6qgpns27></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/_astro/Search.astro_astro_type_script_index_0_lang.Da_LjX6e.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-wipqqyjv><div class="sl-flex social-icons" data-astro-cid-wipqqyjv><a class="ps-stars" href="https://github.com/mrwogu/promptscript" data-astro-cid-o2gh7vpa><span aria-hidden="true" data-astro-cid-o2gh7vpa>★</span> 327<span class="sr-only" data-astro-cid-o2gh7vpa>GitHub stars</span></a><a href="https://github.com/mrwogu/promptscript" rel="me" class="sl-flex" data-astro-cid-wl2iyuoq><span class="sr-only" data-astro-cid-wl2iyuoq>GitHub</span><svg data-astro-cid-wl2iyuoq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a><a href="https://www.npmjs.com/org/promptscript" rel="me" class="sl-flex" data-astro-cid-wl2iyuoq><span class="sr-only" data-astro-cid-wl2iyuoq>npm</span><svg data-astro-cid-wl2iyuoq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="M1.76 0h20.48a1.76 1.76 0 0 1 1.76 1.76v20.48a1.76 1.76 0 0 1-1.76 1.76H1.76A1.76 1.76 0 0 1 0 22.24V1.76A1.76 1.76 0 0 1 1.76 0zM5.11 19.16h6.93V8.8h3.47v10.36h3.47V5.34H5.13v13.82z"></path></svg></a></div><starlight-theme-select data-astro-cid-awfow65s="true"><label style="--sl-select-width: 6.25em" data-astro-cid-djzpynnj><span class="sr-only" data-astro-cid-djzpynnj>Select theme</span><span class="icon label-icon" data-astro-cid-djzpynnj><svg class="sl-theme-icon-dark" data-astro-cid-awfow65s="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-awfow65s="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-awfow65s="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-djzpynnj><option value="dark" data-astro-cid-djzpynnj>Dark</option><option value="light" data-astro-cid-djzpynnj>Light</option><option value="auto" selected data-astro-cid-djzpynnj>Auto</option></select><svg class="icon caret" data-astro-cid-djzpynnj="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e)),r=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function i(t){document.querySelectorAll(`starlight-theme-select select`).forEach(e=>{e.value=t}),document.documentElement.dataset.theme=t===`auto`?r():t,function(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}(t)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&i(`auto`)});var a=class extends HTMLElement{constructor(){super(),i(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&i(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,a);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></div><nav class="ps-tabs-nav" aria-label="Documentation sections"><ul><li><a href="/getting-started/" aria-current="page">Get Started</a></li><li><a href="/features/">Guides</a></li><li><a href="/reference/formatters/">Targets</a></li><li><a href="/reference/">Reference</a></li><li><a href="/examples/">Examples</a></li><li><a href="/guides/formatter-architecture/">Contributing</a></li><li><a href="/playground/">Playground</a></li><li><a href="https://github.com/mrwogu/promptscript/releases" rel="noopener" target="_blank">Changelog</a></li></ul></nav></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-hmbuwzp6><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-bxxoazu3><svg class="open-menu" data-astro-cid-bxxoazu3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-bxxoazu3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-bxxoazu3>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-hmbuwzp6="true"><div class="sidebar-content sl-flex" data-astro-cid-hmbuwzp6><sl-sidebar-state-persist data-hash="1bj0wam" data-astro-cid-cjbz5crq="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-2dqzkooj><li data-astro-cid-2dqzkooj><details open data-astro-cid-2dqzkooj><summary data-astro-cid-2dqzkooj><span class="group-label" data-astro-cid-2dqzkooj><span class="large" data-astro-cid-2dqzkooj>Start</span></span><svg class="caret" data-astro-cid-2dqzkooj="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-kxwxetcw><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-2dqzkooj><li data-astro-cid-2dqzkooj><a href="/getting-started/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>Getting Started</span></a></li><li data-astro-cid-2dqzkooj><a href="/guides/first-capabilities/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>Skill, Agent and MCP Server</span></a></li><li data-astro-cid-2dqzkooj><a href="/guides/vs-manual/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>Why PromptScript</span></a></li><li data-astro-cid-2dqzkooj><a href="/guides/whats-new-2-1/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>What Is New in 2.1</span></a></li><li data-astro-cid-2dqzkooj><a href="/guides/whats-new-2-0/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>What Is New in 2.0</span></a></li><li data-astro-cid-2dqzkooj><a href="/tutorial/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>Tutorial: Team Layers</span></a></li><li data-astro-cid-2dqzkooj><a href="/examples/real-life-checkout-service/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>Tutorial: Checkout Service</span></a></li><li data-astro-cid-2dqzkooj><a href="/guides/vscode/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>VS Code Extension</span></a></li><li data-astro-cid-2dqzkooj><a href="/glossary/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>Glossary</span></a></li><li data-astro-cid-2dqzkooj><a href="/guides/faq/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>FAQ</span></a></li></ul></details></li><li data-astro-cid-2dqzkooj><details open data-astro-cid-2dqzkooj><summary data-astro-cid-2dqzkooj><span class="group-label" data-astro-cid-2dqzkooj><span class="large" data-astro-cid-2dqzkooj>Migrate</span></span><svg class="caret" data-astro-cid-2dqzkooj="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-kxwxetcw><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-2dqzkooj><li data-astro-cid-2dqzkooj><a href="/guides/import/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>Import Existing Instructions</span></a></li><li data-astro-cid-2dqzkooj><a href="/guides/migrate-from-ruler/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>Migrate from Ruler</span></a></li><li data-astro-cid-2dqzkooj><a href="/guides/migrate-from-rulesync/" aria-current="page" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>Migrate from rulesync</span></a></li><li data-astro-cid-2dqzkooj><a href="/guides/migration/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>Migration Guide</span></a></li><li data-astro-cid-2dqzkooj><a href="/guides/ai-migration-best-practices/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>AI-Assisted Migration</span></a></li><li data-astro-cid-2dqzkooj><a href="/guides/upgrade-1-15-to-1-16/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>Upgrade 1.15 to 1.16</span></a></li><li data-astro-cid-2dqzkooj><a href="/guides/upgrade-1-29-to-2-0/" data-astro-cid-2dqzkooj><span data-astro-cid-2dqzkooj>Upgrade 1.29 or 1.30 to 2.0</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-eu5q4ntz><div class="social-icons" data-astro-cid-eu5q4ntz><a class="ps-stars" href="https://github.com/mrwogu/promptscript" data-astro-cid-o2gh7vpa><span aria-hidden="true" data-astro-cid-o2gh7vpa>★</span> 327<span class="sr-only" data-astro-cid-o2gh7vpa>GitHub stars</span></a><a href="https://github.com/mrwogu/promptscript" rel="me" class="sl-flex" data-astro-cid-wl2iyuoq><span class="sr-only" data-astro-cid-wl2iyuoq>GitHub</span><svg data-astro-cid-wl2iyuoq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a><a href="https://www.npmjs.com/org/promptscript" rel="me" class="sl-flex" data-astro-cid-wl2iyuoq><span class="sr-only" data-astro-cid-wl2iyuoq>npm</span><svg data-astro-cid-wl2iyuoq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="M1.76 0h20.48a1.76 1.76 0 0 1 1.76 1.76v20.48a1.76 1.76 0 0 1-1.76 1.76H1.76A1.76 1.76 0 0 1 0 22.24V1.76A1.76 1.76 0 0 1 1.76 0zM5.11 19.16h6.93V8.8h3.47v10.36h3.47V5.34H5.13v13.82z"></path></svg></a></div><starlight-theme-select data-astro-cid-awfow65s="true"><label style="--sl-select-width: 6.25em" data-astro-cid-djzpynnj><span class="sr-only" data-astro-cid-djzpynnj>Select theme</span><span class="icon label-icon" data-astro-cid-djzpynnj><svg class="sl-theme-icon-dark" data-astro-cid-awfow65s="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-awfow65s="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-awfow65s="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-djzpynnj><option value="dark" data-astro-cid-djzpynnj>Dark</option><option value="light" data-astro-cid-djzpynnj>Light</option><option value="auto" selected data-astro-cid-djzpynnj>Auto</option></select><svg class="icon caret" data-astro-cid-djzpynnj="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-kxwxetcw><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-hmbuwzp6><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-vcyw2t5c><aside class="right-sidebar-container print:hidden" data-astro-cid-vcyw2t5c><div class="right-sidebar" data-astro-cid-vcyw2t5c><div class="lg:sl-hidden" data-astro-cid-f5pdwe5w><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-d2p46k2o="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-d2p46k2o><details id="starlight__mobile-toc" data-astro-cid-d2p46k2o><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-d2p46k2o><span class="toggle sl-flex" data-astro-cid-d2p46k2o>On this page<svg class="caret" data-astro-cid-d2p46k2o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-kxwxetcw><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-d2p46k2o></span></summary><div class="dropdown" data-astro-cid-d2p46k2o><ul class="isMobile" style="--depth: 0;" data-astro-cid-cvhl2m2h><li style="--depth: 0;" data-astro-cid-cvhl2m2h><a href="#_top" style="--depth: 0;" data-astro-cid-cvhl2m2h><span style="--depth: 0;" data-astro-cid-cvhl2m2h>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-cvhl2m2h><a href="#what-is-taken" style="--depth: 0;" data-astro-cid-cvhl2m2h><span style="--depth: 0;" data-astro-cid-cvhl2m2h>What Is Taken</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-cvhl2m2h><li style="--depth: 1;" data-astro-cid-cvhl2m2h><a href="#only-what-is-turned-on" style="--depth: 1;" data-astro-cid-cvhl2m2h><span style="--depth: 1;" data-astro-cid-cvhl2m2h>Only What Is Turned On</span></a></li><li style="--depth: 1;" data-astro-cid-cvhl2m2h><a href="#files-for-some-targets-only" style="--depth: 1;" data-astro-cid-cvhl2m2h><span style="--depth: 1;" data-astro-cid-cvhl2m2h>Files for Some Targets Only</span></a></li><li style="--depth: 1;" data-astro-cid-cvhl2m2h><a href="#fields-of-subagents-and-skills" style="--depth: 1;" data-astro-cid-cvhl2m2h><span style="--depth: 1;" data-astro-cid-cvhl2m2h>Fields of Subagents and Skills</span></a></li><li style="--depth: 1;" data-astro-cid-cvhl2m2h><a href="#in-a-project-with-a-config" style="--depth: 1;" data-astro-cid-cvhl2m2h><span style="--depth: 1;" data-astro-cid-cvhl2m2h>In a Project with a Config</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-cvhl2m2h><a href="#what-changes" style="--depth: 0;" data-astro-cid-cvhl2m2h><span style="--depth: 0;" data-astro-cid-cvhl2m2h>What Changes</span></a></li><li style="--depth: 0;" data-astro-cid-cvhl2m2h><a href="#cline" style="--depth: 0;" data-astro-cid-cvhl2m2h><span style="--depth: 0;" data-astro-cid-cvhl2m2h>Cline</span></a></li><li style="--depth: 0;" data-astro-cid-cvhl2m2h><a href="#a-second-run" style="--depth: 0;" data-astro-cid-cvhl2m2h><span style="--depth: 0;" data-astro-cid-cvhl2m2h>A Second Run</span></a></li><li style="--depth: 0;" data-astro-cid-cvhl2m2h><a href="#skills-which-are-already-in-agentsskills" style="--depth: 0;" data-astro-cid-cvhl2m2h><span style="--depth: 0;" data-astro-cid-cvhl2m2h>Skills Which Are Already in .agents/skills</span></a></li><li style="--depth: 0;" data-astro-cid-cvhl2m2h><a href="#files-which-rulesync-wrote" style="--depth: 0;" data-astro-cid-cvhl2m2h><span style="--depth: 0;" data-astro-cid-cvhl2m2h>Files Which rulesync Wrote</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.Dzdv2VBQ.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-f5pdwe5w><div class="sl-container" data-astro-cid-f5pdwe5w><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-cvhl2m2h><li style="--depth: 0;" data-astro-cid-cvhl2m2h><a href="#_top" style="--depth: 0;" data-astro-cid-cvhl2m2h><span style="--depth: 0;" data-astro-cid-cvhl2m2h>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-cvhl2m2h><a href="#what-is-taken" style="--depth: 0;" data-astro-cid-cvhl2m2h><span style="--depth: 0;" data-astro-cid-cvhl2m2h>What Is Taken</span></a><ul style="--depth: 1;" data-astro-cid-cvhl2m2h><li style="--depth: 1;" data-astro-cid-cvhl2m2h><a href="#only-what-is-turned-on" style="--depth: 1;" data-astro-cid-cvhl2m2h><span style="--depth: 1;" data-astro-cid-cvhl2m2h>Only What Is Turned On</span></a></li><li style="--depth: 1;" data-astro-cid-cvhl2m2h><a href="#files-for-some-targets-only" style="--depth: 1;" data-astro-cid-cvhl2m2h><span style="--depth: 1;" data-astro-cid-cvhl2m2h>Files for Some Targets Only</span></a></li><li style="--depth: 1;" data-astro-cid-cvhl2m2h><a href="#fields-of-subagents-and-skills" style="--depth: 1;" data-astro-cid-cvhl2m2h><span style="--depth: 1;" data-astro-cid-cvhl2m2h>Fields of Subagents and Skills</span></a></li><li style="--depth: 1;" data-astro-cid-cvhl2m2h><a href="#in-a-project-with-a-config" style="--depth: 1;" data-astro-cid-cvhl2m2h><span style="--depth: 1;" data-astro-cid-cvhl2m2h>In a Project with a Config</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-cvhl2m2h><a href="#what-changes" style="--depth: 0;" data-astro-cid-cvhl2m2h><span style="--depth: 0;" data-astro-cid-cvhl2m2h>What Changes</span></a></li><li style="--depth: 0;" data-astro-cid-cvhl2m2h><a href="#cline" style="--depth: 0;" data-astro-cid-cvhl2m2h><span style="--depth: 0;" data-astro-cid-cvhl2m2h>Cline</span></a></li><li style="--depth: 0;" data-astro-cid-cvhl2m2h><a href="#a-second-run" style="--depth: 0;" data-astro-cid-cvhl2m2h><span style="--depth: 0;" data-astro-cid-cvhl2m2h>A Second Run</span></a></li><li style="--depth: 0;" data-astro-cid-cvhl2m2h><a href="#skills-which-are-already-in-agentsskills" style="--depth: 0;" data-astro-cid-cvhl2m2h><span style="--depth: 0;" data-astro-cid-cvhl2m2h>Skills Which Are Already in .agents/skills</span></a></li><li style="--depth: 0;" data-astro-cid-cvhl2m2h><a href="#files-which-rulesync-wrote" style="--depth: 0;" data-astro-cid-cvhl2m2h><span style="--depth: 0;" data-astro-cid-cvhl2m2h>Files Which rulesync Wrote</span></a></li></ul></nav></starlight-toc><script type="module" src="/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-vcyw2t5c><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-b7uwbel7><div class="content-panel" data-astro-cid-4gjmu3zb><div class="sl-container" data-astro-cid-4gjmu3zb><h1 id="_top" data-astro-cid-im3mw5qa>Migrate from rulesync</h1><div class="ps-page-actions" data-astro-cid-u72m6wot><button type="button" data-copy-page="https://getpromptscript.dev/guides/migrate-from-rulesync/index.md" data-astro-cid-u72m6wot>Copy page</button><a href="https://getpromptscript.dev/guides/migrate-from-rulesync/index.md" data-astro-cid-u72m6wot>View as Markdown</a></div><script type="module">document.querySelectorAll(`[data-copy-page]`).forEach(e=>{let t=e.textContent;e.addEventListener(`click`,async()=>{try{let t=new URL(e.dataset.copyPage??``).pathname,n=await fetch(t);if(!n.ok)throw Error(`HTTP ${n.status}`);await navigator.clipboard.writeText(await n.text()),e.textContent=`Copied`}catch{e.textContent=`Copy failed`}setTimeout(()=>e.textContent=t,2e3)})});</script></div></div><div class="content-panel" data-astro-cid-4gjmu3zb><div class="sl-container" data-astro-cid-4gjmu3zb><div class="sl-markdown-content"><p><code>prs migrate</code> reads a <a href="https://github.com/dyoshikawa/rulesync">rulesync</a> project from its
+<code>.rulesync/</code> folder and <code>rulesync.jsonc</code>. It never changes or deletes a file of rulesync.</p>
+<div class="expressive-code"><link rel="stylesheet" href="/_astro/ec.vr4wq.css"><script type="module" src="/_astro/ec.0vx5m.js"></script><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#9198A1;--1:#59636E"># See what would be written</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">prs</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">migrate</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--static</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--dry-run</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">prs</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">migrate</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--static</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#9198A1;--1:#59636E"># First import your own text from the files which rulesync wrote, see below</span></div></div><div class="ec-line"><div class="code"><span style="--0:#9198A1;--1:#59636E"># Look at the warnings too, and move the hook scripts out of .rulesync/</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">prs</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">validate</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--strict</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#9198A1;--1:#59636E"># Then replace the files of rulesync</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">prs</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">compile</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--force</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="prs migrate --static --dry-runprs migrate --staticprs validate --strictprs compile --force"><div></div></button></div></figure></div>
+<p>Look for <a href="#files-which-rulesync-wrote">own text in the files which rulesync wrote</a> before you use
+<code>--force</code>, because it replaces them. Commit your work too, so that <code>git diff</code> shows what is different.
+Git has no copy of a file which it ignores or does not track, and the block of rulesync in <code>.gitignore</code>
+can hide these files. Copy them to a folder outside of the project first.</p>
+<h2 id="what-is-taken">What Is Taken</h2>
+<table>
+<thead>
+<tr>
+<th>rulesync</th>
+<th>PromptScript</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rules with <code>root: true</code>, or for every file</td>
+<td>Text of the project, the root rules first</td>
+</tr>
+<tr>
+<td>Rules with other <code>globs</code></td>
+<td>An entry in <a href="/reference/language/#guards"><code>@guards</code></a></td>
+</tr>
+<tr>
+<td><code>agentsmd.subprojectPath</code> of a rule</td>
+<td>A <code>@guards</code> entry for that folder, when the rule has no <code>globs</code></td>
+</tr>
+<tr>
+<td><code>.rulesync/commands/**/*.md</code></td>
+<td><code>.promptscript/commands/&#x3C;name>.md</code>, <code>git/commit</code> is <code>git-commit</code></td>
+</tr>
+<tr>
+<td><code>.rulesync/subagents/**/*.md</code></td>
+<td><code>.promptscript/agents/&#x3C;name>.md</code></td>
+</tr>
+<tr>
+<td><code>.rulesync/skills/</code>, also <code>.curated</code></td>
+<td><code>.promptscript/skills/&#x3C;name>/</code> with its files</td>
+</tr>
+<tr>
+<td><code>mcpServers</code> in <code>.rulesync/mcp.jsonc</code></td>
+<td><a href="/reference/language/#mcpservers"><code>@mcpServers</code></a></td>
+</tr>
+<tr>
+<td><code>hooks</code> in <code>.rulesync/hooks.jsonc</code></td>
+<td><a href="/reference/language/#hooks"><code>@hooks</code></a> and a script for each</td>
+</tr>
+<tr>
+<td><code>permission</code> in <code>.rulesync/permissions.jsonc</code></td>
+<td><code>settings.permissions</code> of the <code>claude</code> target</td>
+</tr>
+<tr>
+<td><code>targets</code> in <code>rulesync.jsonc</code></td>
+<td><code>targets</code> in <code>promptscript.yaml</code></td>
+</tr>
+</tbody>
+</table>
+<p>The older <code>.json</code> files are read when there is no <code>.jsonc</code> file. When the project also has a
+<code>.ruler/</code> folder, only that one is read.</p>
+<h3 id="only-what-is-turned-on">Only What Is Turned On</h3>
+<p><code>features</code> in <code>rulesync.jsonc</code>, or the features of each tool in <code>targets</code>, decide what is taken.
+Without them rulesync writes only the rules, and so does the migration. If you turn features on with
+the <code>--features</code> option of rulesync, write them into <code>rulesync.jsonc</code> before you migrate.</p>
+<p>A feature which is off for some of the targets of your project stays off for them. A target for which
+rulesync writes nothing, because <code>rulesync.jsonc</code> does not name it, has every feature off. The targets of your
+project are those of <code>promptscript.yaml</code> when there is one, else those of <code>--targets</code> or <code>rulesync.jsonc</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>For the tools which do not have it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>rules</code></td>
+<td>Each rule becomes an entry in <code>@guards</code> with <code>onlyFor</code>, see below. A target which <code>rulesync.jsonc</code> does not name gets the rules, and a warning names it</td>
+</tr>
+<tr>
+<td><code>skills</code>, <code>subagents</code>, <code>commands</code></td>
+<td><code>only-for</code> in the header of each file</td>
+</tr>
+<tr>
+<td><code>mcp</code></td>
+<td><code>onlyFor</code> in each server. When a section of a tool which is no target of the project turns a server off, or no target would get it, the server has <code>enabled: false</code>. Remove the line to use it</td>
+</tr>
+<tr>
+<td><code>hooks</code></td>
+<td><code>enabled: false</code> for the target in each hook. The same when <code>hooksDisabled</code> or <code>disableAllHooks</code> turns off all hooks of a tool, or when the tool has its own hooks for the event</td>
+</tr>
+<tr>
+<td><code>permissions</code></td>
+<td>Only <code>claudecode</code> counts, because only Claude Code gets them</td>
+</tr>
+</tbody>
+</table>
+<h3 id="files-for-some-targets-only">Files for Some Targets Only</h3>
+<p>What rulesync does not give to a target of your project is not given to it by the migration. This counts
+for features, for <code>targets</code> in the header of a file, for <code>enabled: false</code> or <code>disabled: true</code> in the
+section of a tool, and for <code>include</code> and <code>includeRoot</code> of the rules. The file stays for the other
+targets, with a list of them in <a href="/reference/language/#entries-for-some-targets"><code>onlyFor</code></a>:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="promptscript"><code><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#CA212D">@meta</span><span style="--0:#F0F6FC;--1:#1F2328"> {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#F0F6FC;--1:#1F2328">  </span></span><span style="--0:#F0F6FC;--1:#1F2328">id: </span><span style="--0:#A5D6FF;--1:#0A3069">"my-project"</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#F0F6FC;--1:#1F2328">  </span></span><span style="--0:#F0F6FC;--1:#1F2328">syntax: </span><span style="--0:#A5D6FF;--1:#0A3069">"1.8.0"</span></div></div><div class="ec-line"><div class="code"><span style="--0:#F0F6FC;--1:#1F2328">}</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#7EE787;--1:#0550AE">@guards</span><span style="--0:#F0F6FC;--1:#1F2328"> {</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#A5D6FF;--1:#0A3069">"overview"</span><span style="--0:#F0F6FC;--1:#1F2328">: {</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#F0F6FC;--1:#1F2328">    </span></span><span style="--0:#F0F6FC;--1:#1F2328">applyTo: [</span><span style="--0:#A5D6FF;--1:#0A3069">"**/*"</span><span style="--0:#F0F6FC;--1:#1F2328">]</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#F0F6FC;--1:#1F2328">    </span></span><span style="--0:#F0F6FC;--1:#1F2328">onlyFor: [</span><span style="--0:#A5D6FF;--1:#0A3069">"claude"</span><span style="--0:#F0F6FC;--1:#1F2328">]</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#F0F6FC;--1:#1F2328">    </span></span><span style="--0:#F0F6FC;--1:#1F2328">description: </span><span style="--0:#A5D6FF;--1:#0A3069">"Overview"</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#F0F6FC;--1:#1F2328">    </span></span><span style="--0:#F0F6FC;--1:#1F2328">content: </span><span style="--0:#A5D6FF;--1:#0A3069">"Use strict mode."</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#F0F6FC;--1:#1F2328">  </span></span><span style="--0:#F0F6FC;--1:#1F2328">}</span></div></div><div class="ec-line"><div class="code"><span style="--0:#F0F6FC;--1:#1F2328">}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="@meta {  id: &#x22;my-project&#x22;  syntax: &#x22;1.8.0&#x22;}@guards {  &#x22;overview&#x22;: {    applyTo: [&#x22;**/*&#x22;]    onlyFor: [&#x22;claude&#x22;]    description: &#x22;Overview&#x22;    content: &#x22;Use strict mode.&#x22;  }}"><div></div></button></div></figure></div>
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEgSATwC0NZgCsYjLPLES4i9hkKz5ARgoAOCgAZdrAL5ix3AOYBXDNSlxheuSDMAG4w1EEQMADu8rKi4hKCGGjkigAqzLLI8gBU2QD02fIAuv4SbFCKAGLM1JnyjFAY7lIwxaWCLXCM1BBoWBBspiAA8iFhEdEg7SzsnFhDAKpwMIJwWD3agiTMLRT2Ek6OIA5FDHPUivhEpOQwVLQgDGNwA6z4ZsdAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground">
+</a>
+<!-- playground-link-end -->
+<p>In a skill, subagent or command the list is <code>only-for: [claude]</code> in the header. A file which all
+targets have gets no list. A target which you add later is in none of the lists, so add it where you want it.</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>What to know</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rule</td>
+<td>Other text goes to every target, so a rule for the whole project becomes an entry for <code>**/*</code>. Claude Code then loads it when it reads a file, not at the start. A manual rule such as <code>trigger: manual</code> and one with a <code>channel</code> are off for that tool too</td>
+</tr>
+<tr>
+<td>Skill</td>
+<td>Codex reads <code>disable-model-invocation</code> from another file, which PromptScript does not write, so Codex is not in the list of such a skill</td>
+</tr>
+<tr>
+<td>Subagent</td>
+<td>A target where PromptScript cannot write a limit of the subagent is not in the list</td>
+</tr>
+<tr>
+<td>Command</td>
+<td>A command has no place for <code>disable-model-invocation: true</code>, so a target with it is not in the list</td>
+</tr>
+</tbody>
+</table>
+<p>Some files cannot have a list which is right. They are left out, and a warning names them:</p>
+<ul>
+<li>A rule when none of its targets writes <code>@guards</code>, for example only Codex or OpenCode. When only some
+of them do not write it, the rule is taken and a warning names these targets.</li>
+<li>A file which would get into a folder which another tool reads too. Cursor has its skills in
+<code>.agents/skills</code>, where Codex, Amp and OpenClaw read them. When one
+of these must not have a skill and none of them has it, Cursor does not get it either. The same for
+Grok Build and the files of Claude Code.</li>
+</ul>
+<p>To have such a rule in every target, write its text into a block without globs in your entry file, for
+example <code>@context</code>. It is then a rule for the whole project, also for the other files. <code>prs import &#x3C;file></code>
+does this only for a rule without globs. One with globs becomes a <code>@guards</code> entry, and Codex and
+OpenCode do not write it.</p>
+<p>The lists need syntax <code>1.8.0</code> in the entry file, and the migration sets it. When it cannot raise the
+version of your own entry file, it writes nothing and says why.</p>
+<p>A tool is also not in the list when its section makes the file narrower: with globs of its own, with
+a limit such as <code>disallowed-tools</code>, or with <code>disable-model-invocation: true</code>. PromptScript does not
+write the section, so this tool would get more than before. A skill, command or subagent with such a
+field at the top of its header is left out for all tools, and a warning names the field. Only the
+<code>paths</code> of a skill stay, because PromptScript copies them.</p>
+<h3 id="fields-of-subagents-and-skills">Fields of Subagents and Skills</h3>
+<p>Only the shared fields of a file are taken. A subagent also keeps <code>model</code>, <code>tools</code> and
+<code>disallowedTools</code> of each tool under <code>targets.&#x3C;name></code>. Of a list of models only the first one is taken.
+A field in a form which PromptScript cannot read, such as a table in <code>compatibility</code>, is left out. A
+warning names each field which has no place. Look for these, and add them again by hand:</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>What is lost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rule</td>
+<td>All fields in the section of a tool, such as <code>claudecode.paths</code> or <code>cursor.alwaysApply</code></td>
+</tr>
+<tr>
+<td>Command</td>
+<td><code>allowed-tools</code>, and all fields in a section, such as <code>claudecode.model</code>, <code>claudecode.argument-hint</code>, <code>claudecode.allowed-tools</code></td>
+</tr>
+<tr>
+<td>Skill</td>
+<td>The same as for a command</td>
+</tr>
+<tr>
+<td>Subagent</td>
+<td>Other fields in a section, such as <code>permissionMode</code>, <code>skills</code>, <code>maxTurns</code> or <code>reasoningEffort</code></td>
+</tr>
+<tr>
+<td><code>.curated/*</code></td>
+<td>All sections. rulesync does not use them there</td>
+</tr>
+</tbody>
+</table>
+<p>A skill keeps a shared <code>disable-model-invocation: true</code> and <code>user-invocable: false</code>.</p>
+<p>A rule, command, subagent or skill with a header which is not understood is left out as a whole, and a
+warning names it, because a limit can be in it. This is a header which is no valid YAML, has no end or
+is over 64 KB, and also one with an unknown value for a limit, for example <code>targets: claudecode</code> in place
+of a list or <code>enabled: "false"</code> in place of a switch. The warnings never have the text of the file. The
+<code>description</code> of a rule for the whole project has no place and is named too.</p>
+<h3 id="in-a-project-with-a-config">In a Project with a Config</h3>
+<p>Rules, servers and hooks always go to <code>.promptscript/migrated/</code>, and the entry file
+<code>.promptscript/project.prs</code> gets an <code>@use</code> for them. In a project which already has a
+<code>promptscript.yaml</code> the config stays as it is, and a warning names the targets which only rulesync had. A
+server or hook with a name which your project already has is left out, and the entry file is raised to
+the syntax version which the new blocks need. The permissions are not written then. A warning has the lines for <code>promptscript.yaml</code>, and until you add
+them nothing enforces the <code>deny</code> rules.</p>
+<p>When your project has a block in a shape which takes no other text, for example <code>@context</code> with fields
+only, the text for it goes to another block, and a warning names both. An imported rule for some files
+with the name of an own <code>@guards</code> entry gets a new name. After the migration the command reads the
+project again, and a warning names each line of the rules which is not in it. With <code>--dry-run</code> there is
+no such check, and also not when the project does not resolve.</p>
+<p><code>--files</code> imports only the rule files you name, also with the targets which they have in rulesync.
+<code>--llm</code> covers the rule files only, and not those which only some targets have. A warning names them.
+With both flags the targets of the project are those of <code>rulesync.jsonc</code> only when it has neither a config
+nor a file of a known tool.</p>
+<h2 id="what-changes">What Changes</h2>
+<p>When a settings file of rulesync, such as <code>rulesync.jsonc</code> or <code>mcp.json</code>, cannot be read, the command
+stops and writes nothing. The same when it is a symbolic link. With <code>--files</code> and <code>--llm</code> it reads only <code>rulesync.jsonc</code>. Everything
+that is left out is printed as a warning. These are the common ones:</p>
+<ul>
+<li><strong>Comments in a header.</strong> The headers of commands, subagents and skills are written new, so YAML
+comments in them are not kept. The header of a rule is not copied at all.</li>
+<li><strong>Personal rules.</strong> Rules with <code>localRoot: true</code> are left out, because Git ignores them and
+<code>.promptscript/</code> belongs in Git. The warning names the files. Keep their text in a file which Git
+ignores, such as <code>CLAUDE.local.md</code>.</li>
+<li><strong>Permissions.</strong> Only Claude Code gets them. The other targets have no allow, ask or deny rules
+after the migration, so set them in the tool itself. When <code>claudecode.permission</code> and the shared
+rules differ, the stricter one is taken: <code>deny</code> before <code>ask</code> before <code>allow</code>. When a <code>deny</code> or <code>ask</code>
+rule cannot be written, the <code>allow</code> rules which Claude Code checks together with it are left out too:
+those for <code>edit</code>, <code>write</code> and <code>notebookedit</code>, those for <code>read</code>, <code>glob</code> and <code>grep</code>, or those for all MCP
+tools. The warning says which ones and why. A rule with a variable
+such as <code>${HOME}</code> is left out, because <code>promptscript.yaml</code> would put the value of the variable there. A warning names what Claude Code may do without
+asking, so look over it in a project which is not yours.</li>
+<li><strong>Hooks.</strong> <code>@hooks</code> takes no shell syntax, so each command becomes a script in
+<code>.promptscript/scripts/</code>. These events are taken: <code>sessionStart</code>, <code>preToolUse</code>, <code>postToolUse</code>,
+<code>beforeSubmitPrompt</code>, <code>subagentStart</code>, <code>notification</code> and <code>stop</code>. Hooks with a prompt are not, and
+also not the events of one tool with other input, such as <code>beforeShellExecution</code>.</li>
+<li><strong>Arguments of hooks.</strong> <code>args</code> stand after the command in the script, each one in quotes. A hook is
+left out when its command is more than one word or an argument has a <code>$</code>.</li>
+<li><strong>Hooks with a field which changes what they do.</strong> With <code>if</code>, <code>when</code>, <code>commandRegex</code>, <code>sessionTypes</code>,
+<code>once</code>, <code>env</code>, <code>shell</code>, <code>source</code>, <code>failClosed</code> or <code>blockOnError</code> a hook is left out, because it would
+run at another time or in another way. Other fields, such as <code>name</code>, are only named.</li>
+<li><strong>Hooks which can block, for OpenCode.</strong> With rulesync a <code>preToolUse</code> hook can
+stop a tool call in OpenCode. The plugin which PromptScript writes does not wait for a hook, so
+these are left out there and a warning names them. Use the <code>permission</code> setting of OpenCode for
+what must be blocked.</li>
+<li><strong>Names which differ only in case.</strong> Of two skills, such as <code>Review</code> and <code>review</code>, one is taken and a
+warning names the other. On many disks they are the same folder.</li>
+<li><strong>Large files.</strong> The command stops at a Markdown or settings file of rulesync over 1 MB and names
+it. Another file of a skill over 100 MB is left out.</li>
+<li><strong>Curated files.</strong> Your own rule, command, subagent or skill replaces one with the same name in
+<code>.curated/</code>, as in rulesync, and a warning names it.</li>
+<li><strong>Matchers of hooks.</strong> A list such as <code>Write, Edit</code> becomes <code>Write|Edit</code>, and <code>Bash, mcp__docs__.*</code>
+becomes <code>^(?:Bash|mcp__docs__.*)$</code>. A hook with another list, which no name could match, is left out. OpenCode and Factory have
+other names of tools, so they get their own matcher under <code>targets</code>. A warning has the names which
+OpenCode does not know.</li>
+<li><strong>Timeouts of hooks.</strong> <code>@hooks</code> takes 100 ms to 10 minutes, and another value is changed to the
+nearest one. A hook without a timeout keeps the default of the tool: 10 minutes for Claude Code (30
+seconds for <code>beforeSubmitPrompt</code>) and for OpenCode. Cursor does not document its default. There
+the hook gets 10 seconds, and a warning names it.</li>
+<li><strong>Limits of a subagent.</strong> A subagent with a tool limit is left out for targets which cannot write it,
+for example Cursor and Codex. PromptScript cannot write some of them, for example <code>tools</code> and
+<code>permission</code> of OpenCode, <code>sandbox_mode</code> of Codex or <code>readonly</code> of Cursor. The subagent would be able
+to do more there than before, so that target is not in its <code>only-for</code>.</li>
+<li><strong>Cursor.</strong> It gets <code>version: full</code> when there are skills, subagents, servers or hooks, because the
+other versions do not write them.</li>
+<li><strong>MCP servers with an unknown value.</strong> A server is left out when <code>targets</code>, <code>enabled</code>, <code>disabled</code>,
+<code>enabledTools</code> or <code>disabledTools</code> has a value which is not understood. <code>env</code> of a server with a <code>url</code> and
+<code>headers</code> of one with a command have no place and are named.</li>
+<li><strong>MCP servers for a target without them.</strong> PromptScript writes no MCP file for some targets, for
+example OpenCode. A warning names them.</li>
+<li><strong>Sections for one tool</strong>, such as <code>codexcli</code> in the MCP, hooks and permissions files. Only what
+such a section turns off, and the permissions of <code>claudecode</code>, count. A tool with other settings for a
+shared MCP server does not get this server. Other parts of these files are named.</li>
+<li><strong>Secrets of MCP servers.</strong> A literal secret which is a whole value of <code>env</code> or <code>headers</code>, also after
+<code>Bearer</code>, is replaced by a new variable with the names of the server and the key, for example
+<code>${DOCS_API_KEY}</code>. The warning says which variable to set. A server which has, or can have, a literal
+secret in its command, its arguments or its <code>url</code> is left out as a whole, and the warning names its
+file. Read the secret from a variable there and run the command again, or write the server into
+<code>@mcpServers</code> yourself.</li>
+<li><strong>Hooks and permissions which can have a literal secret or a webhook address.</strong> They are not taken. For
+a hook the warning has the file and line. Read the value from a variable first, or write the hook into
+<code>@hooks</code> yourself. <code>$(command)</code> is no literal secret. A short <code>-p</code> counts only for programs which
+take a password there, such as <code>mysql</code> or <code>docker login</code>. In the command of an MCP server it also counts
+for a program which the command does not know.</li>
+<li><strong>How a secret is found.</strong> For a name such as <code>--token</code>, <code>password=</code> or <code>licenseKey</code> every literal value
+counts, also <code>true</code> or a number. Without such a name the command looks for the usual forms of keys and
+for long random words. A new variable never has a name which a file of your project already reads. No
+such check is complete, so look over the new files before you commit them, above all <code>@mcpServers</code>,
+the scripts and <code>promptscript.yaml</code>.</li>
+<li><strong>Files of a skill.</strong> <code>.git</code> folders are not copied, and no files which usually hold a secret: <code>.env</code>,
+<code>.envrc</code>, <code>.npmrc</code>, <code>.netrc</code>, <code>.pypirc</code>, <code>.git-credentials</code>, <code>credentials.json</code> and key files such as
+<code>id_rsa</code> or <code>*.pem</code>. A secret in another file is copied with it. Binary files and files over 1 MB are
+copied, but <code>prs compile</code> does not write them, and the warning names them.</li>
+<li><strong>Symbolic links.</strong> They are not followed, also not <code>.rulesync</code>, <code>.gitignore</code> or the <code>.skillignore</code> of a skill.</li>
+<li><strong>Other files in <code>.rulesync/</code>.</strong> Checks, models, workflows, ignore files and files with another ending
+are not read. One warning at the end names all of them.</li>
+<li><strong><code>agentsmd</code> and <code>agentsskills</code>.</strong> They are for every tool which reads <code>AGENTS.md</code> or <code>.agents/skills</code>, so
+they are no targets. A warning says when none of your targets writes the same, then add one which
+does, for example <code>codex</code>.</li>
+<li><strong><code>sources</code> and <code>outputRoots</code>.</strong> They were not taken. Skills which rulesync has installed from <code>sources</code> are copied as they are now.</li>
+<li><strong>Rules without a heading.</strong> The longest one can move before the others.</li>
+</ul>
+<h2 id="cline">Cline</h2>
+<p>rulesync writes the rules for Cline into the folder <code>.clinerules/</code>, and PromptScript writes one file with
+the name <code>.clinerules</code>. So <code>prs compile</code> stops as long as the folder is there, and the migration warns.
+Before you compile, set another output, and delete the files of rulesync in the folder:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7EE787;--1:#0550AE">targets</span><span style="--0:#F0F6FC;--1:#1F2328">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#F0F6FC;--1:#1F2328">  </span></span><span style="--0:#F0F6FC;--1:#1F2328">- </span><span style="--0:#7EE787;--1:#0550AE">cline</span><span style="--0:#F0F6FC;--1:#1F2328">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7EE787;--1:#0550AE">output</span><span style="--0:#F0F6FC;--1:#1F2328">: </span><span style="--0:#A5D6FF;--1:#0A3069">.clinerules/promptscript.md</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="targets:  - cline:      output: .clinerules/promptscript.md"><div></div></button></div></figure></div>
+<h2 id="a-second-run">A Second Run</h2>
+<p>The command writes a file which does not exist yet, and leaves one alone which already has the same text.
+For every other file which it would change, it stops before it writes anything and names all of them. Use
+<code>--force</code> to replace them, or <code>--backup</code> to keep a copy. Only an <code>@use</code> line and a newer syntax version
+are added to your entry file without a question. The command deletes no file, and a file which it
+replaces keeps its own <code>@use</code> lines. A warning names an <code>@use</code> inside a block which is not in the new text.</p>
+<p>A last warning names the files in <code>.promptscript/migrated/</code> which this run did not write, for example
+because their rule is gone. They stay as they are. Delete them and their <code>@use</code> line when you do not
+need them. With <code>--files</code> there is no such warning.</p>
+<p>When a rule file is gone, or with <code>--files</code>, a kept <code>@use</code> line can move to the end of its file, so the
+next run can ask for <code>--force</code> once although no text has changed.</p>
+<h2 id="skills-which-are-already-in-agentsskills">Skills Which Are Already in .agents/skills</h2>
+<p>PromptScript also reads the skills in <code>.agents/skills</code>, for example those which <code>npx skills</code> has
+installed. This has nothing to do with rulesync:</p>
+<ul>
+<li><code>prs compile</code> stops with <code>PS2000</code> when the frontmatter of such a skill is not valid YAML. A list in
+<code>metadata</code> only gives a warning.</li>
+<li>When <code>.claude/skills/&#x3C;name></code> is a link to <code>.agents/skills/&#x3C;name></code>, the link stays, see
+<a href="/guides/local-skills/#skills-installed-by-another-tool">Skills Installed by Another Tool</a>. Another link in
+an output path stops the compile with <code>PS1003</code>.</li>
+</ul>
+<p>When the other tool should go on managing these skills, add <code>universalDir: false</code> to
+<code>promptscript.yaml</code>. PromptScript then does not read them. It still writes to this folder for targets
+such as Codex, so a skill of yours with the same name can replace the installed one with
+<code>prs compile --force</code>. Rename one of the two before you compile, or leave the skill out of the target
+with <a href="/reference/config/#targets"><code>includeSkills</code></a>, a list of the skills which it gets.</p>
+<h2 id="files-which-rulesync-wrote">Files Which rulesync Wrote</h2>
+<p>rulesync puts no mark into its instruction files, so the path decides. In a project with rules in
+<code>.rulesync/rules/</code>, a file which rulesync writes for your <code>targets</code>, such as <code>CLAUDE.md</code>, <code>AGENTS.md</code> or
+those in <code>.cursor/rules/</code>, is not imported, and a warning names each one. The command does not check if
+there is other text in it.</p>
+<p>When you have added own text to such a file, run <code>prs import</code> for it after the migration. Import it
+before you compile, because <code>prs compile --force</code> replaces the file:</p>
+<div class="expressive-code"><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">prs</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">import</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">CLAUDE.md</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="prs import CLAUDE.md"><div></div></button></div></figure></div>
+<p>Then add <code>@use ./imported</code> to <code>.promptscript/project.prs</code>. When <code>promptscript.yaml</code> has another entry
+file, in <code>input.entry</code> or in the <code>entry</code> of a build, add it there, with a path relative to that file. For
+an entry file in the project root it is <code>@use ./.promptscript/imported</code>. With more than one entry file add
+it to each one which needs the text.</p>
+<p>For a second file use another folder, and add a second line:</p>
+<div class="expressive-code"><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#953800">prs</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">import</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">AGENTS.md</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#79C0FF;--1:#0550AE">--output</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#A5D6FF;--1:#0A3069">.promptscript/agents-md</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="prs import AGENTS.md --output .promptscript/agents-md"><div></div></button></div></figure></div>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="promptscript"><code><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#CA212D">@use</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#FFA657;--1:#953800">./imported</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#CA212D">@use</span><span style="--0:#F0F6FC;--1:#1F2328"> </span><span style="--0:#FFA657;--1:#953800">./agents-md/imported</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="@use ./imported@use ./agents-md/imported"><div></div></button></div></figure></div>
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH343ODsKAHoIMmZqDm9fUvKKjU5TAFoScSqauukQfLp0bDxEEGq0WvqqWhAGFnY2nl4AZTc0cghpWXlbXiJScjtqD2UcGGoYCl4AOWYseww6wzAFc95xZkY3LREsCDYdDEnl4rHuYl4lwwUEejAA1q0KMUhCJeIErCEUuNevU8sE4AkRMlwiB0llciA4iQIIQIKwwlgTjAfIVfHARJ4nuJlOjgiwpGFkBEAApQDCMGA4ZhQKTUWQc8RciIAXTiHHZdPUgpFYolUplF3lGE51G8IFVBWKl3Z1AgjH+bB5cXaJNF4sl0tlkPgjLtDtYeXyAyGIEwuHwrXYcE63QmU2kM3oTDYHC4Yz4aw2UC2MjkbzsB2ix1OvHOl2udwemGezFee0+31+2ABrCBxpkYIeoihMMw8MRyP8aLiEFCJMjHS6PUmfTNcQJiWJaUyOTxvGptPpCiZLOK7PbXKdGP5MG1IDdes9hv3JrNFuC6v+rC1vCF591HoNcpvitNKt3vjWr69otkewQujq7r6l6QG2iBbCBgMyoMG01COPghZHImcwgAAbhccAtvgqQDEAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground">
+</a>
+<!-- playground-link-end -->
+<p>The rules of rulesync in this file are there twice then, so remove them from the imported <code>.prs</code> file.
+<code>prs migrate --files &#x3C;file></code> takes the file as it is too.</p>
+<p>Two things come before <code>prs compile --force</code>:</p>
+<ul>
+<li><strong>Hook scripts in <code>.rulesync/</code>.</strong> Move them with the files they use, and change their path in
+<code>.promptscript/scripts/</code>.</li>
+<li><strong>Installed skills</strong> in <code>.agents/skills/</code> with the name of one of yours. <code>--force</code> replaces their
+<code>SKILL.md</code>. A warning of <code>prs migrate</code> names them, so rename one of the two when you need both.</li>
+</ul>
+<p>Some files need a look after it:</p>
+<ul>
+<li><strong>Hooks run twice</strong> until you remove those of rulesync. <code>prs compile</code> keeps hooks which it did not
+write in files such as <code>.claude/settings.json</code> and <code>.codex/hooks.json</code>. Also delete the plugin files
+with the name <code>rulesync-hooks</code>.</li>
+<li><strong>Texts which point into <code>.rulesync/</code>.</strong> An agent or a skill can say “read <code>.rulesync/...</code>”, and this
+does not work any more without the folder. A warning names the new files with such a text. Look at
+them first, and delete the folder after that.</li>
+<li><strong>Old rule files</strong>, for example <code>.claude/rules/&#x3C;rule>.md</code> or <code>.opencode/memories/&#x3C;rule>.md</code>. The text
+of a rule for every file is now in the main file, such as <code>CLAUDE.md</code>, so it is there twice.
+<code>prs migrate</code> names these files at its end, and you delete them. It names only files with the same
+text as the rule. One with another text can be your own, so look at it before you delete it. When <code>instructions</code> in your
+<code>opencode.json</code> or <code>opencode.jsonc</code> has such a file, remove the line too.</li>
+<li><strong>Files which PromptScript does not write</strong>, for example <code>.codex/rules/rulesync.rules</code>. They stay
+until you delete them.</li>
+<li><strong><code>.gitignore</code>.</strong> The block between <code># Generated by Rulesync</code> and <code># End of Rulesync</code> also hides
+files which PromptScript writes. Remove it, unless you want them ignored.</li>
+</ul></div><script type="module" src="/_astro/MarkdownContent.astro_astro_type_script_index_0_lang.CnpVXAT2.js"></script><footer class="sl-flex" data-astro-cid-hysqh242><div class="meta sl-flex" data-astro-cid-hysqh242><a href="https://github.com/mrwogu/promptscript/edit/main/docs/guides/migrate-from-rulesync.md" class="sl-flex print:hidden" data-astro-cid-f5m2vkrz><svg data-astro-cid-f5m2vkrz="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-kxwxetcw><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a><p>Last updated: <time datetime="2027-01-01T15:05:54.000Z">Jan 1, 2027</time></p></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-3uicpl5f><a href="/guides/migrate-from-ruler/" rel="prev" data-astro-cid-3uicpl5f><svg data-astro-cid-3uicpl5f="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-kxwxetcw><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-3uicpl5f>Previous<br data-astro-cid-3uicpl5f><span class="link-title" data-astro-cid-3uicpl5f>Migrate from Ruler</span></span></a><a href="/guides/migration/" rel="next" data-astro-cid-3uicpl5f><svg data-astro-cid-3uicpl5f="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-kxwxetcw><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-3uicpl5f>Next<br data-astro-cid-3uicpl5f><span class="link-title" data-astro-cid-3uicpl5f>Migration Guide</span></span></a></div></footer><div class="ps-footer" data-astro-cid-jo6i4kqk><p class="ps-footer__love" data-astro-cid-jo6i4kqk>Loved by a growing community of developers and AI enthusiasts around the world.</p><p data-astro-cid-jo6i4kqk>Created by <a href="https://github.com/mrwogu" rel="author" data-astro-cid-jo6i4kqk>Wojciech Guziak</a> - Released under the <a href="https://github.com/mrwogu/promptscript/blob/main/LICENSE" data-astro-cid-jo6i4kqk>MIT License</a></p><p class="ps-footer__links" data-astro-cid-jo6i4kqk><a href="https://github.com/mrwogu/promptscript" data-astro-cid-jo6i4kqk>GitHub</a><a href="https://www.linkedin.com/in/wojciechguziak/" rel="author" data-astro-cid-jo6i4kqk>LinkedIn</a><a href="https://www.npmjs.com/org/promptscript" data-astro-cid-jo6i4kqk>npm</a><a href="https://github.com/mrwogu/promptscript/releases" data-astro-cid-jo6i4kqk>Changelog</a><a href="/playground/" data-astro-cid-jo6i4kqk>Playground</a></p></div></div></div></main></div></div></div></div></body></html>

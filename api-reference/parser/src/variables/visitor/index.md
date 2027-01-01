@@ -8,7 +8,7 @@
 
 > `const` **visitor**: `PromptScriptVisitor`
 
-Defined in: [parser/src/grammar/visitor.ts:1636](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/parser/src/grammar/visitor.ts#L1636)
+Defined in: [parser/src/grammar/visitor.ts:1640](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/grammar/visitor.ts#L1640)
 
 Legacy visitor instance kept for direct consumers of the parser API.
 

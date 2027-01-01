@@ -8,7 +8,7 @@
 
 > **formatSkillValidationIssues**(`issues`): `string`
 
-Defined in: [resolver/src/skill-validation.ts:322](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/skill-validation.ts#L322)
+Defined in: [resolver/src/skill-validation.ts:322](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/skill-validation.ts#L322)
 
 Format validation issues as a multi-line string suitable for CLI output.
 Each line is prefixed with the severity and code.

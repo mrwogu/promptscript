@@ -8,7 +8,7 @@
 
 > **findLockedDependency**(`dependencies`, `repoUrl`, `options?`): \[`string`, [`LockfileDependency`](https://getpromptscript.dev/api-reference/core/src/interfaces/LockfileDependency/index.md)\] \| `undefined`
 
-Defined in: [resolver/src/lock-credentials.ts:76](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/lock-credentials.ts#L76)
+Defined in: [resolver/src/lock-credentials.ts:76](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/lock-credentials.ts#L76)
 
 The lockfile entry of a repository. An entry that stores this URL wins over
 one that writes the same repository another way, so each way keeps its pin.

@@ -8,7 +8,7 @@
 
 > **getPatternsForLanguage**(`language`): `RegExp`[]
 
-Defined in: [validator/src/presets.ts:378](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/presets.ts#L378)
+Defined in: [validator/src/presets.ts:378](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/presets.ts#L378)
 
 Get patterns for a specific language.
 

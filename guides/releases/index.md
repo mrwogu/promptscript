@@ -136,9 +136,12 @@ A build always runs with these settings, so a release cannot ship what a normal 
 - The security rules PS005 `blocked-patterns`, PS010 `suspicious-urls`, PS011
   `authority-injection`, PS012 `obfuscated-content`, PS013 `path-traversal` and PS014
   `unicode-security` run as errors, whatever `validation.rules` and `validation.disableRules` say.
-  When the config switched one off, the error says so.
+  When the config switched one off, the error says so. In the files of a skill, what these rules
+  only print in `prs validate` is only printed here too.
 - `validation.excludes` do not apply to these rules in a release, and imported text is scanned
   like local text. An import excluded from a rule in `prs validate` is still checked when it ships.
+  Only for the [files of a skill](https://getpromptscript.dev/guides/security/index.md#files-of-a-skill) next to `SKILL.md`, which are not in
+  a bundle, the excludes still count for PS010, PS011, PS012 and PS014.
   `validation.allowedPatterns` does apply, like in every other command, so a pattern exempted
   there stays exempted.
 

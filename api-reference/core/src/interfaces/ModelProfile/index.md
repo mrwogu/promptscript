@@ -6,7 +6,7 @@
 
 # Interface: ModelProfile
 
-Defined in: [core/src/types/models.ts:98](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L98)
+Defined in: [core/src/types/models.ts:98](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L98)
 
 A model profile in the resolved catalog.
 
@@ -16,7 +16,7 @@ A model profile in the resolved catalog.
 
 > `readonly` **aliases**: readonly `string`[]
 
-Defined in: [core/src/types/models.ts:112](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L112)
+Defined in: [core/src/types/models.ts:112](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L112)
 
 Additional names that resolve to this profile
 
@@ -26,7 +26,7 @@ Additional names that resolve to this profile
 
 > `readonly` **apiId**: `string`
 
-Defined in: [core/src/types/models.ts:110](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L110)
+Defined in: [core/src/types/models.ts:110](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L110)
 
 Provider API model identifier, the pinned snapshot when one exists
 
@@ -36,7 +36,7 @@ Provider API model identifier, the pinned snapshot when one exists
 
 > `readonly` **displayName**: `string`
 
-Defined in: [core/src/types/models.ts:108](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L108)
+Defined in: [core/src/types/models.ts:108](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L108)
 
 Human-readable name (e.g. 'Claude Opus 5.5')
 
@@ -46,7 +46,7 @@ Human-readable name (e.g. 'Claude Opus 5.5')
 
 > `readonly` **family**: `string`
 
-Defined in: [core/src/types/models.ts:104](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L104)
+Defined in: [core/src/types/models.ts:104](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L104)
 
 Family grouping the versions of one model line (e.g. 'claude-opus')
 
@@ -56,7 +56,7 @@ Family grouping the versions of one model line (e.g. 'claude-opus')
 
 > `readonly` **id**: `string`
 
-Defined in: [core/src/types/models.ts:100](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L100)
+Defined in: [core/src/types/models.ts:100](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L100)
 
 Profile id, the provider's canonical model name (e.g. 'claude-opus-5-5')
 
@@ -66,7 +66,7 @@ Profile id, the provider's canonical model name (e.g. 'claude-opus-5-5')
 
 > `readonly` `optional` **pricing?**: [`ModelPricing`](https://getpromptscript.dev/api-reference/core/src/interfaces/ModelPricing/index.md)
 
-Defined in: [core/src/types/models.ts:129](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L129)
+Defined in: [core/src/types/models.ts:129](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L129)
 
 List price per million tokens, absent when unknown
 
@@ -76,7 +76,7 @@ List price per million tokens, absent when unknown
 
 > `readonly` **provider**: `string`
 
-Defined in: [core/src/types/models.ts:102](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L102)
+Defined in: [core/src/types/models.ts:102](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L102)
 
 Model provider (e.g. 'anthropic', 'openai', 'google', 'xai')
 
@@ -86,7 +86,7 @@ Model provider (e.g. 'anthropic', 'openai', 'google', 'xai')
 
 > `readonly` `optional` **rejectsSampling?**: `boolean`
 
-Defined in: [core/src/types/models.ts:127](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L127)
+Defined in: [core/src/types/models.ts:127](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L127)
 
 Whether the provider rejects the sampling parameters `temperature`, `topP`
 and `topK`. Validation warns about a prompt that sets one of them.
@@ -97,7 +97,7 @@ and `topK`. Validation warns about a prompt that sets one of them.
 
 > `readonly` `optional` **releaseDate?**: `string`
 
-Defined in: [core/src/types/models.ts:118](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L118)
+Defined in: [core/src/types/models.ts:118](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L118)
 
 Release date in YYYY-MM-DD format
 
@@ -107,7 +107,7 @@ Release date in YYYY-MM-DD format
 
 > `readonly` `optional` **retirementDate?**: `string`
 
-Defined in: [core/src/types/models.ts:120](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L120)
+Defined in: [core/src/types/models.ts:120](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L120)
 
 Date the provider stops (or stopped) serving the model, in YYYY-MM-DD format
 
@@ -117,7 +117,7 @@ Date the provider stops (or stopped) serving the model, in YYYY-MM-DD format
 
 > `readonly` **status**: [`ModelStatus`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ModelStatus/index.md)
 
-Defined in: [core/src/types/models.ts:114](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L114)
+Defined in: [core/src/types/models.ts:114](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L114)
 
 Lifecycle status
 
@@ -127,7 +127,7 @@ Lifecycle status
 
 > `readonly` `optional` **successor?**: `string`
 
-Defined in: [core/src/types/models.ts:116](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L116)
+Defined in: [core/src/types/models.ts:116](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L116)
 
 Profile id of the recommended replacement
 
@@ -137,7 +137,7 @@ Profile id of the recommended replacement
 
 > `readonly` **targets**: `Readonly`\<`Record`\<`string`, `string`\>\>
 
-Defined in: [core/src/types/models.ts:122](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L122)
+Defined in: [core/src/types/models.ts:122](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L122)
 
 Native model names per target, overriding the target naming scheme
 
@@ -147,6 +147,6 @@ Native model names per target, overriding the target naming scheme
 
 > `readonly` **version**: `string`
 
-Defined in: [core/src/types/models.ts:106](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/models.ts#L106)
+Defined in: [core/src/types/models.ts:106](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/models.ts#L106)
 
 Version inside the family (e.g. '5.5')

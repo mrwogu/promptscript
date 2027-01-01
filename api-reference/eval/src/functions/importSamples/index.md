@@ -8,7 +8,7 @@
 
 > **importSamples**(`options`): `Promise`\<[`ImportResult`](https://getpromptscript.dev/api-reference/eval/src/interfaces/ImportResult/index.md)\>
 
-Defined in: [eval/src/import/import.ts:413](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/eval/src/import/import.ts#L413)
+Defined in: [eval/src/import/import.ts:413](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/import/import.ts#L413)
 
 Turn a JSONL file of production samples into dataset rows. Every step runs before
 anything is written, and the function writes nothing itself.

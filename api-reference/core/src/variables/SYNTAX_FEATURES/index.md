@@ -8,7 +8,7 @@
 
 > `const` **SYNTAX\_FEATURES**: `object`
 
-Defined in: [core/src/syntax-versions.ts:7](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/syntax-versions.ts#L7)
+Defined in: [core/src/syntax-versions.ts:8](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/syntax-versions.ts#L8)
 
 Syntax features that are versioned independently from block availability.
 
@@ -25,6 +25,10 @@ Syntax features that are versioned independently from block availability.
 ### LONG\_TEXT\_FENCE
 
 > `readonly` **LONG\_TEXT\_FENCE**: `"long-text-fence"` = `'long-text-fence'`
+
+### ONLY\_FOR
+
+> `readonly` **ONLY\_FOR**: `"only-for"` = `'only-for'`
 
 ### ORDERED\_OPERATIONS
 

@@ -6,7 +6,7 @@
 
 # Interface: ValidateOptions
 
-Defined in: [cli/src/types.ts:105](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/types.ts#L105)
+Defined in: [cli/src/types.ts:107](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L107)
 
 Options for the validate command.
 
@@ -16,7 +16,7 @@ Options for the validate command.
 
 > `optional` **files?**: `string`[]
 
-Defined in: [cli/src/types.ts:107](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/types.ts#L107)
+Defined in: [cli/src/types.ts:109](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L109)
 
 Specific PromptScript files to validate
 
@@ -26,7 +26,7 @@ Specific PromptScript files to validate
 
 > `optional` **fix?**: `boolean`
 
-Defined in: [cli/src/types.ts:113](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/types.ts#L113)
+Defined in: [cli/src/types.ts:115](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L115)
 
 Auto-fix syntax version issues
 
@@ -36,7 +36,7 @@ Auto-fix syntax version issues
 
 > `optional` **format?**: `string`
 
-Defined in: [cli/src/types.ts:111](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/types.ts#L111)
+Defined in: [cli/src/types.ts:113](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L113)
 
 Output format: text or json, anything else is rejected
 
@@ -46,7 +46,7 @@ Output format: text or json, anything else is rejected
 
 > `optional` **ignoreHashes?**: `boolean`
 
-Defined in: [cli/src/types.ts:117](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/types.ts#L117)
+Defined in: [cli/src/types.ts:119](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L119)
 
 Skip reference integrity checks (disables PS031)
 
@@ -56,7 +56,7 @@ Skip reference integrity checks (disables PS031)
 
 > `optional` **skipPolicies?**: `boolean`
 
-Defined in: [cli/src/types.ts:115](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/types.ts#L115)
+Defined in: [cli/src/types.ts:117](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L117)
 
 Skip policy evaluation
 
@@ -66,6 +66,6 @@ Skip policy evaluation
 
 > `optional` **strict?**: `boolean`
 
-Defined in: [cli/src/types.ts:109](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/types.ts#L109)
+Defined in: [cli/src/types.ts:111](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L111)
 
 Treat warnings as errors

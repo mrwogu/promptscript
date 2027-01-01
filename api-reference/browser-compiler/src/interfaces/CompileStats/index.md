@@ -6,7 +6,7 @@
 
 # Interface: CompileStats
 
-Defined in: [browser-compiler/src/compiler.ts:123](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/browser-compiler/src/compiler.ts#L123)
+Defined in: [browser-compiler/src/compiler.ts:136](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L136)
 
 Statistics about the compilation process.
 
@@ -16,7 +16,7 @@ Statistics about the compilation process.
 
 > **formatTime**: `number`
 
-Defined in: [browser-compiler/src/compiler.ts:129](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/browser-compiler/src/compiler.ts#L129)
+Defined in: [browser-compiler/src/compiler.ts:142](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L142)
 
 Time spent formatting (ms)
 
@@ -26,7 +26,7 @@ Time spent formatting (ms)
 
 > **resolveTime**: `number`
 
-Defined in: [browser-compiler/src/compiler.ts:125](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/browser-compiler/src/compiler.ts#L125)
+Defined in: [browser-compiler/src/compiler.ts:138](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L138)
 
 Time spent resolving (ms)
 
@@ -36,7 +36,7 @@ Time spent resolving (ms)
 
 > **totalTime**: `number`
 
-Defined in: [browser-compiler/src/compiler.ts:131](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/browser-compiler/src/compiler.ts#L131)
+Defined in: [browser-compiler/src/compiler.ts:144](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L144)
 
 Total compilation time (ms)
 
@@ -46,6 +46,6 @@ Total compilation time (ms)
 
 > **validateTime**: `number`
 
-Defined in: [browser-compiler/src/compiler.ts:127](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/browser-compiler/src/compiler.ts#L127)
+Defined in: [browser-compiler/src/compiler.ts:140](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L140)
 
 Time spent validating (ms)

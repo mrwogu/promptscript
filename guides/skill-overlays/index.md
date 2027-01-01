@@ -39,9 +39,16 @@ An `@extend` in the entry file can also target a skill which no file declares, o
 `.promptscript/skills/` or in the [universal directory](https://getpromptscript.dev/reference/config/index.md#universaldir). Write
 it as `@extend skills.<name>` or `@extend skills { <name>: { ... } }`, with or without a `@skills`
 block. It applies as it does to a declared skill.
-A file which the entry file reaches with `@use` or `@inherit` does not see these skills. When there
-is no `skills` block at that point, from the file itself or from `@use` or `@inherit`, a name which
-is nowhere is ignored with a "not found" warning.
+A fragment which shares the entry file's skill directories can extend a named skill from disk
+when it leaves the body to `SKILL.md`. The entry file discovers any other skills on disk.
+When there is no `skills` block at that point, from the file itself or from `@use` or `@inherit`,
+a name which is nowhere is ignored with a "not found" warning.
+
+With `markers: none`, a metadata extension can name an unedited generated copy whose original is
+gone. Compile does not change that copy or its resources, and the other targets get the metadata.
+An extension that changes the copy's body requires an explicit declaration of that skill. This
+applies in either order, when the metadata comes from an imported fragment, and
+on subsequent compiles while the recovered copy is unedited.
 
 The `content` an `@extend` writes in a block replaces the body of `SKILL.md`, and so does the one an
 `@override` writes. A text at the content path, `@extend skills.<name>.content`, appends to the text
@@ -105,11 +112,11 @@ Result: `description` = `"Travel review"` (last replace wins), `references` incl
 
 When `@extend` targets a skill, each property follows a specific merge strategy:
 
-| Strategy          | Properties                                                                                                                    | Behavior                                                                                                      |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license` | Extension value wins outright. For a `!` item in `allowedTools` see [Reference Negation](#reference-negation) |
-| **Append**        | `references`, `examples`, `requires`                                                                                          | Extension entries added to base                                                                               |
-| **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                 | Extension keys added/overwritten                                                                              |
+| Strategy          | Properties                                                                                                                               | Behavior                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| **Replace**       | `content`, `description`, `trigger`, `userInvocable`, `allowedTools`, `disableModelInvocation`, `context`, `agent`, `license`, `onlyFor` | Extension value wins outright. For a `!` item in `allowedTools` see [Reference Negation](#reference-negation) |
+| **Append**        | `references`, `examples`, `requires`                                                                                                     | Extension entries added to base                                                                               |
+| **Shallow merge** | `params`, `inputs`, `outputs`                                                                                                            | Extension keys added/overwritten                                                                              |
 
 The text at the content path, `@extend skills.<name>.content`, appends to the content the skill has.
 For a skill with a `SKILL.md`, that is its body, or the text an earlier layer replaced it with. See [Skills Found on Disk](#skills-found-on-disk).

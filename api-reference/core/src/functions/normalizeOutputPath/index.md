@@ -8,7 +8,7 @@
 
 > **normalizeOutputPath**(`path`): `string`
 
-Defined in: [core/src/output-plan.ts:207](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L207)
+Defined in: [core/src/output-plan.ts:215](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L215)
 
 Normalize a project-relative output path.
 

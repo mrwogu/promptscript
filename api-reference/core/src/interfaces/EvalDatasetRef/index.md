@@ -6,7 +6,7 @@
 
 # Interface: EvalDatasetRef
 
-Defined in: [core/src/types/eval.ts:60](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L60)
+Defined in: [core/src/types/eval.ts:60](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L60)
 
 Dataset reference of a suite with review decisions.
 
@@ -16,7 +16,7 @@ Dataset reference of a suite with review decisions.
 
 > `optional` **allow?**: [`EvalDatasetAllow`](https://getpromptscript.dev/api-reference/core/src/interfaces/EvalDatasetAllow/index.md)[]
 
-Defined in: [core/src/types/eval.ts:67](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L67)
+Defined in: [core/src/types/eval.ts:67](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L67)
 
 Scan rules whose findings are expected in this dataset
 
@@ -26,7 +26,7 @@ Scan rules whose findings are expected in this dataset
 
 > `optional` **allowPii?**: [`EvalDatasetAllowPii`](https://getpromptscript.dev/api-reference/core/src/interfaces/EvalDatasetAllowPii/index.md)
 
-Defined in: [core/src/types/eval.ts:69](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L69)
+Defined in: [core/src/types/eval.ts:69](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L69)
 
 Personal data is expected in this dataset
 
@@ -36,7 +36,7 @@ Personal data is expected in this dataset
 
 > **path**: `string`
 
-Defined in: [core/src/types/eval.ts:65](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L65)
+Defined in: [core/src/types/eval.ts:65](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L65)
 
 Dataset file, relative to the suite file.
 

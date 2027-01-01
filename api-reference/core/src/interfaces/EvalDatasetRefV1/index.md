@@ -6,7 +6,7 @@
 
 # Interface: EvalDatasetRefV1
 
-Defined in: [core/src/types/eval.ts:722](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L722)
+Defined in: [core/src/types/eval.ts:722](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L722)
 
 Dataset as the run saw it.
 
@@ -16,7 +16,7 @@ Dataset as the run saw it.
 
 > **hash**: `string`
 
-Defined in: [core/src/types/eval.ts:735](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L735)
+Defined in: [core/src/types/eval.ts:735](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L735)
 
 SHA-256 of the dataset file bytes.
 
@@ -30,7 +30,7 @@ SHA-256 of the dataset file bytes.
 
 > **path**: `string`
 
-Defined in: [core/src/types/eval.ts:724](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L724)
+Defined in: [core/src/types/eval.ts:724](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L724)
 
 Dataset file, relative to the project root
 
@@ -40,7 +40,7 @@ Dataset file, relative to the project root
 
 > **rows**: `number`
 
-Defined in: [core/src/types/eval.ts:730](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L730)
+Defined in: [core/src/types/eval.ts:730](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L730)
 
 Rows read.
 

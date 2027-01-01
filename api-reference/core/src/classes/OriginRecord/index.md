@@ -6,7 +6,7 @@
 
 # Class: OriginRecord
 
-Defined in: [core/src/file-origin.ts:137](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/file-origin.ts#L137)
+Defined in: [core/src/file-origin.ts:137](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/file-origin.ts#L137)
 
 The record of where each file of one resolution comes from. Every file is one of these:
 
@@ -25,7 +25,7 @@ A record without a project is the virtual one: a relative path is local.
 
 > **new OriginRecord**(`options?`): `OriginRecord`
 
-Defined in: [core/src/file-origin.ts:140](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/file-origin.ts#L140)
+Defined in: [core/src/file-origin.ts:140](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/file-origin.ts#L140)
 
 #### Parameters
 
@@ -45,7 +45,7 @@ Defined in: [core/src/file-origin.ts:140](https://github.com/mrwogu/promptscript
 
 > **get** **registries**(): [`RegistriesConfig`](https://getpromptscript.dev/api-reference/core/src/type-aliases/RegistriesConfig/index.md)
 
-Defined in: [core/src/file-origin.ts:143](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/file-origin.ts#L143)
+Defined in: [core/src/file-origin.ts:143](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/file-origin.ts#L143)
 
 Aliases of the effective config.
 
@@ -59,7 +59,7 @@ Aliases of the effective config.
 
 > **addRepository**(`directory`, `urls`): `void`
 
-Defined in: [core/src/file-origin.ts:171](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/file-origin.ts#L171)
+Defined in: [core/src/file-origin.ts:171](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/file-origin.ts#L171)
 
 Record a repository which was fetched, or vendored, into a directory.
 
@@ -87,7 +87,7 @@ Every URL the content may come from, the one of the import first
 
 > **of**(`file`): [`FileOrigin`](https://getpromptscript.dev/api-reference/core/src/type-aliases/FileOrigin/index.md) \| `undefined`
 
-Defined in: [core/src/file-origin.ts:187](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/file-origin.ts#L187)
+Defined in: [core/src/file-origin.ts:187](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/file-origin.ts#L187)
 
 Where a file comes from, or undefined when the record cannot tell.
 
@@ -109,7 +109,7 @@ A source file as the resolved AST names it
 
 > **reads**(`declared`): `boolean`
 
-Defined in: [core/src/file-origin.ts:150](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/file-origin.ts#L150)
+Defined in: [core/src/file-origin.ts:150](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/file-origin.ts#L150)
 
 Whether the configured registry is the given one, and nothing else can provide it.
 

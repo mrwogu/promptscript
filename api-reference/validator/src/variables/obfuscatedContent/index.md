@@ -8,7 +8,7 @@
 
 > `const` **obfuscatedContent**: [`ValidationRule`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationRule/index.md)
 
-Defined in: [validator/src/rules/obfuscated-content.ts:1359](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/rules/obfuscated-content.ts#L1359)
+Defined in: [validator/src/rules/obfuscated-content.ts:1400](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/rules/obfuscated-content.ts#L1400)
 
 PS012: Detect obfuscated content that may hide malicious instructions.
 

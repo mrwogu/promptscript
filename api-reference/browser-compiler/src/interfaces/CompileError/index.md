@@ -6,7 +6,7 @@
 
 # Interface: CompileError
 
-Defined in: [browser-compiler/src/compiler.ts:98](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/browser-compiler/src/compiler.ts#L98)
+Defined in: [browser-compiler/src/compiler.ts:111](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L111)
 
 Compilation error with additional metadata.
 
@@ -16,7 +16,7 @@ Compilation error with additional metadata.
 
 > **code**: `string`
 
-Defined in: [browser-compiler/src/compiler.ts:102](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/browser-compiler/src/compiler.ts#L102)
+Defined in: [browser-compiler/src/compiler.ts:115](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L115)
 
 Error code or rule ID
 
@@ -26,7 +26,7 @@ Error code or rule ID
 
 > `optional` **location?**: `object`
 
-Defined in: [browser-compiler/src/compiler.ts:108](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/browser-compiler/src/compiler.ts#L108)
+Defined in: [browser-compiler/src/compiler.ts:121](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L121)
 
 Source location
 
@@ -48,7 +48,7 @@ Source location
 
 > **message**: `string`
 
-Defined in: [browser-compiler/src/compiler.ts:104](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/browser-compiler/src/compiler.ts#L104)
+Defined in: [browser-compiler/src/compiler.ts:117](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L117)
 
 Error message
 
@@ -58,7 +58,7 @@ Error message
 
 > **name**: `string`
 
-Defined in: [browser-compiler/src/compiler.ts:100](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/browser-compiler/src/compiler.ts#L100)
+Defined in: [browser-compiler/src/compiler.ts:113](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L113)
 
 Error name/type
 
@@ -68,6 +68,6 @@ Error name/type
 
 > `optional` **suggestion?**: `string`
 
-Defined in: [browser-compiler/src/compiler.ts:106](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/browser-compiler/src/compiler.ts#L106)
+Defined in: [browser-compiler/src/compiler.ts:119](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L119)
 
 Suggested fix, when the validator rule that reported the error has one

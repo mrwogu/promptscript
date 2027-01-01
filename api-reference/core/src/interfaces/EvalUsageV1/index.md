@@ -6,7 +6,7 @@
 
 # Interface: EvalUsageV1
 
-Defined in: [core/src/types/eval.ts:419](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L419)
+Defined in: [core/src/types/eval.ts:419](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L419)
 
 Calls and tokens of a run, a model entry or a case.
 
@@ -20,7 +20,7 @@ Calls and tokens of a run, a model entry or a case.
 
 > **calls**: `number`
 
-Defined in: [core/src/types/eval.ts:425](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L425)
+Defined in: [core/src/types/eval.ts:425](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L425)
 
 Model calls, cache hits included.
 
@@ -38,7 +38,7 @@ integer
 
 > **inputTokens**: `number`
 
-Defined in: [core/src/types/eval.ts:347](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L347)
+Defined in: [core/src/types/eval.ts:347](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L347)
 
 Input tokens.
 
@@ -60,7 +60,7 @@ integer
 
 > **outputTokens**: `number`
 
-Defined in: [core/src/types/eval.ts:353](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L353)
+Defined in: [core/src/types/eval.ts:353](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L353)
 
 Output tokens.
 

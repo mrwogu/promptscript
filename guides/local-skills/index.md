@@ -196,7 +196,7 @@ There is one exception. When a file which you `@inherit` declares a skill with t
 
 Local skills take priority over registry skills with the same name, letting you override or customize registry-provided skills per project.
 
-When a local `SKILL.md` replaces an imported skill, `disable-model-invocation: true` and `user-invocable: false` of that skill stay. Write `disable-model-invocation: false` or `user-invocable: true` in your file to change this. A key without a value does not change it and gives a warning. From a registry skill which is only the fallback for the name nothing stays, because it is not read next to your file.
+When a local `SKILL.md` replaces an imported skill, `disable-model-invocation: true` and `user-invocable: false` of that skill stay. Write `disable-model-invocation: false` or `user-invocable: true` in your file to change this. A key without a value does not change it and gives a warning. A quoted `disable-model-invocation: 'true'` or `user-invocable: 'false'` in the imported skill is a string, not a boolean, so it does not stay; it gives a warning when neither the replacement file nor a `.prs` override sets that flag. The other quoted values (`disable-model-invocation: 'false'` and `user-invocable: 'true'`) are dropped without a warning. From a registry skill which is only the fallback for the name nothing stays, because it is not read next to your file.
 
 A declared skill with no `SKILL.md` and no `content` in the declaration is reported as `PS049`. It is a warning, so `prs validate --strict` fails on it. Before, such a skill was written as an empty stub with only its description.
 
@@ -225,9 +225,17 @@ universalDir: false
 
 Skills from `.agents/skills/` are used as a fallback after `.promptscript/skills/` but before the registry. Commands from `.agents/commands/` are merged into `@shortcuts` (explicit declarations take precedence).
 
-Some targets, such as Codex, Amp and OpenClaw, write their skills to `.agents/skills/` too. A skill which is installed there is then already in its place. `prs compile` leaves its `SKILL.md` as it is, also with `--force`, and `prs compile --check` does not count it as out of date.
+A skill, command or agent file with a generated header is the output of a compile, so it is not read
+as a source. A file which only mentions the marker, for example in a code block, is read like any
+other.
 
-When a `.prs` file changes such a skill, for example with `@extend skills.commit { content: ... }`, the change goes to the targets with another skill folder, such as `.claude/skills/`. The installed file does not get it, and compile gives a warning. To have the change in `.agents/skills/` too, move the folder to `.promptscript/skills/commit` and compile again. `.agents/skills/commit` is then generated from it.
+Some targets, such as Codex, Amp and OpenClaw, write their skills to `.agents/skills/` too. A skill which is installed there is then already in its place. A skill is installed when the `SKILL.md` in that folder is its own source. `prs compile` writes, changes and deletes nothing in its folder, also with `--force`, and `prs compile --check` does not count the folder as out of date.
+
+So compile adds no files of `.promptscript/shared/` or listed `references` there. The targets with another skill folder get the whole skill with them. Compile warns when a listed file is missing in the folder, or a shared one which a file of the skill names with `@shared/`. To have the files there too, move the folder to `.promptscript/skills/<name>`. An update by the installer does not reach it there any more.
+
+Earlier versions have written such files into the folder. They stay, compile names them, and you can delete them.
+
+When a `.prs` file changes such a skill, for example with `@extend skills.commit { content: ... }`, the change goes to the targets with another skill folder, such as `.claude/skills/`. The installed file does not get it. Compile gives a warning when the description or the text of the skill is another one. A change of other fields, such as `allowedTools`, has no warning. To have the change in `.agents/skills/` too, move the folder to `.promptscript/skills/commit`, delete links to the old folder and compile again. `.agents/skills/commit` is then generated from it.
 
 ## Parameterized Skills
 
@@ -299,6 +307,40 @@ Resource files maintain their relative paths. A skill that references `python3 .
 - Binary files (containing null bytes) are excluded
 - System files (`.env`, `.gitignore`, `node_modules/`, etc.) are automatically skipped
 - Path traversal attempts (`../`) are rejected
+
+## Skills Installed by Another Tool
+
+Some installers put a skill into `.agents/skills/<name>` and make `.claude/skills/<name>` a link to it.
+PromptScript reads the skill from `.agents/skills`. It leaves the linked folder as it is, because the
+tool finds the skill there already, and `prs compile` and `prs diff` name the folder.
+
+When a file of the skill is missing there, or is not what PromptScript would write for the target, for
+example after an `@extend` of the skill, both commands warn, and `--check` fails. In a `SKILL.md` the
+marker in its place, the configured header, line endings and the layout of Prettier do not count. In
+another file only line endings and the line `<!-- from: ... -->`, which some targets have above a
+reference file, do not count, so also another layout is another content. Replace the link with a folder
+if you want PromptScript to write it.
+
+When PromptScript wrote the folder before it became a link, `prs compile --check` and `prs diff --check`
+ask for one more compile. It takes the old files out of `.promptscript-generated.json`.
+
+The folder which the link leads to can also be written by PromptScript, for example when the project has
+the targets `claude` and `codex`. When no target of the run writes the skill there any more, the compile
+stops before it changes anything and names the link. Delete the link and compile again. A run with
+`--target claude` stops too, because it does not write the skill for `codex`. Compile without `--target`
+to keep the link.
+
+With `output.manifest: false` there is no list of the files which compile wrote. A script or another file
+beside a `SKILL.md` in the folder which the link leads to can then be yours. When its text differs from
+your source, compile stops and names it, unless you use `--force`.
+
+This is for a link to the folder of the same skill, below a `skills` folder of the same output
+directory, written in the same letter case as on the disk. A link into the output folder of another
+build does not count. Any other link in an output path still stops the compile.
+
+When a target also writes the folder which the link leads to, an installed `SKILL.md` stays there as it
+is. When a `.prs` file changes its description or text, compile gives one warning, for the real folder,
+and `--check` passes. A change of other fields, such as `allowedTools`, has no warning.
 
 ## Best Practices
 

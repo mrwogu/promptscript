@@ -6,7 +6,7 @@
 
 # Interface: CompileResult
 
-Defined in: [compiler/src/types.ts:262](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/types.ts#L262)
+Defined in: [compiler/src/types.ts:262](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L262)
 
 Result of a compilation.
 
@@ -16,7 +16,7 @@ Result of a compilation.
 
 > `optional` **composition?**: [`PromptComposition`](https://getpromptscript.dev/api-reference/core/src/interfaces/PromptComposition/index.md)[]
 
-Defined in: [compiler/src/types.ts:280](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/types.ts#L280)
+Defined in: [compiler/src/types.ts:280](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L280)
 
 Blocks each prompt composed into its system message, when a prompt target ran
 
@@ -26,7 +26,7 @@ Blocks each prompt composed into its system message, when a prompt target ran
 
 > **errors**: [`CompileError`](https://getpromptscript.dev/api-reference/compiler/src/interfaces/CompileError/index.md)[]
 
-Defined in: [compiler/src/types.ts:274](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/types.ts#L274)
+Defined in: [compiler/src/types.ts:274](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L274)
 
 Errors encountered during compilation
 
@@ -36,7 +36,7 @@ Errors encountered during compilation
 
 > `optional` **outputPlan?**: [`OutputPlan`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputPlan/index.md)
 
-Defined in: [compiler/src/types.ts:272](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/types.ts#L272)
+Defined in: [compiler/src/types.ts:272](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L272)
 
 Shared filesystem-independent output plan.
 
@@ -48,7 +48,7 @@ Optional for compatibility with manually constructed compile results.
 
 > **outputs**: `Map`\<`string`, [`FormatterOutput`](https://getpromptscript.dev/api-reference/compiler/src/interfaces/FormatterOutput/index.md)\>
 
-Defined in: [compiler/src/types.ts:266](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/types.ts#L266)
+Defined in: [compiler/src/types.ts:266](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L266)
 
 Formatter outputs keyed by normalized output path
 
@@ -58,7 +58,7 @@ Formatter outputs keyed by normalized output path
 
 > **stats**: [`CompileStats`](https://getpromptscript.dev/api-reference/compiler/src/interfaces/CompileStats/index.md)
 
-Defined in: [compiler/src/types.ts:278](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/types.ts#L278)
+Defined in: [compiler/src/types.ts:278](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L278)
 
 Compilation statistics
 
@@ -68,7 +68,7 @@ Compilation statistics
 
 > **success**: `boolean`
 
-Defined in: [compiler/src/types.ts:264](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/types.ts#L264)
+Defined in: [compiler/src/types.ts:264](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L264)
 
 Whether compilation succeeded
 
@@ -78,6 +78,6 @@ Whether compilation succeeded
 
 > **warnings**: [`ValidationMessage`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationMessage/index.md)[]
 
-Defined in: [compiler/src/types.ts:276](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/types.ts#L276)
+Defined in: [compiler/src/types.ts:276](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L276)
 
 Warnings from validation

@@ -6,7 +6,7 @@
 
 # Interface: CompilationDiffReport
 
-Defined in: [cli/src/utils/diff-report.ts:86](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/diff-report.ts#L86)
+Defined in: [cli/src/utils/diff-report.ts:88](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/diff-report.ts#L88)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [cli/src/utils/diff-report.ts:86](https://github.com/mrwogu/promptsc
 
 > **$schema**: `"https://getpromptscript.dev/schema/diff/v1.json"`
 
-Defined in: [cli/src/utils/diff-report.ts:87](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/diff-report.ts#L87)
+Defined in: [cli/src/utils/diff-report.ts:89](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/diff-report.ts#L89)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [cli/src/utils/diff-report.ts:87](https://github.com/mrwogu/promptsc
 
 > **changes**: [`CompilationDiffChange`](https://getpromptscript.dev/api-reference/cli/src/interfaces/CompilationDiffChange/index.md)[]
 
-Defined in: [cli/src/utils/diff-report.ts:92](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/diff-report.ts#L92)
+Defined in: [cli/src/utils/diff-report.ts:94](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/diff-report.ts#L94)
 
 ***
 
@@ -30,7 +30,7 @@ Defined in: [cli/src/utils/diff-report.ts:92](https://github.com/mrwogu/promptsc
 
 > **contentIncluded**: `boolean`
 
-Defined in: [cli/src/utils/diff-report.ts:89](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/diff-report.ts#L89)
+Defined in: [cli/src/utils/diff-report.ts:91](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/diff-report.ts#L91)
 
 ***
 
@@ -38,7 +38,7 @@ Defined in: [cli/src/utils/diff-report.ts:89](https://github.com/mrwogu/promptsc
 
 > **errors**: `object`[]
 
-Defined in: [cli/src/utils/diff-report.ts:95](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/diff-report.ts#L95)
+Defined in: [cli/src/utils/diff-report.ts:97](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/diff-report.ts#L97)
 
 #### code?
 
@@ -62,7 +62,7 @@ Defined in: [cli/src/utils/diff-report.ts:95](https://github.com/mrwogu/promptsc
 
 > **hasChanges**: `boolean`
 
-Defined in: [cli/src/utils/diff-report.ts:91](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/diff-report.ts#L91)
+Defined in: [cli/src/utils/diff-report.ts:93](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/diff-report.ts#L93)
 
 ***
 
@@ -70,7 +70,7 @@ Defined in: [cli/src/utils/diff-report.ts:91](https://github.com/mrwogu/promptsc
 
 > **success**: `boolean`
 
-Defined in: [cli/src/utils/diff-report.ts:90](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/diff-report.ts#L90)
+Defined in: [cli/src/utils/diff-report.ts:92](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/diff-report.ts#L92)
 
 ***
 
@@ -78,7 +78,7 @@ Defined in: [cli/src/utils/diff-report.ts:90](https://github.com/mrwogu/promptsc
 
 > **summary**: [`CompilationDiffSummary`](https://getpromptscript.dev/api-reference/cli/src/interfaces/CompilationDiffSummary/index.md)
 
-Defined in: [cli/src/utils/diff-report.ts:101](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/diff-report.ts#L101)
+Defined in: [cli/src/utils/diff-report.ts:103](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/diff-report.ts#L103)
 
 ***
 
@@ -86,7 +86,7 @@ Defined in: [cli/src/utils/diff-report.ts:101](https://github.com/mrwogu/prompts
 
 > **unsupported**: [`CompilationDiffChange`](https://getpromptscript.dev/api-reference/cli/src/interfaces/CompilationDiffChange/index.md)[]
 
-Defined in: [cli/src/utils/diff-report.ts:93](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/diff-report.ts#L93)
+Defined in: [cli/src/utils/diff-report.ts:95](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/diff-report.ts#L95)
 
 ***
 
@@ -94,7 +94,7 @@ Defined in: [cli/src/utils/diff-report.ts:93](https://github.com/mrwogu/promptsc
 
 > **version**: `1`
 
-Defined in: [cli/src/utils/diff-report.ts:88](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/diff-report.ts#L88)
+Defined in: [cli/src/utils/diff-report.ts:90](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/diff-report.ts#L90)
 
 ***
 
@@ -102,4 +102,4 @@ Defined in: [cli/src/utils/diff-report.ts:88](https://github.com/mrwogu/promptsc
 
 > **warnings**: [`DiffWarning`](https://getpromptscript.dev/api-reference/cli/src/interfaces/DiffWarning/index.md)[]
 
-Defined in: [cli/src/utils/diff-report.ts:94](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/diff-report.ts#L94)
+Defined in: [cli/src/utils/diff-report.ts:96](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/diff-report.ts#L96)

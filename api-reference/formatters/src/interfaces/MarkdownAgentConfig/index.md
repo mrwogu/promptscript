@@ -6,7 +6,7 @@
 
 # Interface: MarkdownAgentConfig
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:68](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L68)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:69](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/markdown-instruction-formatter.ts#L69)
 
 Configuration for a markdown-based agent file.
 
@@ -16,7 +16,7 @@ Configuration for a markdown-based agent file.
 
 > **content**: `string`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:74](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L74)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:75](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/markdown-instruction-formatter.ts#L75)
 
 Agent content/instructions
 
@@ -26,7 +26,7 @@ Agent content/instructions
 
 > **description**: `string`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:72](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L72)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:73](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/markdown-instruction-formatter.ts#L73)
 
 Description
 
@@ -36,6 +36,6 @@ Description
 
 > **name**: `string`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:70](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L70)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:71](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/markdown-instruction-formatter.ts#L71)
 
 Agent name

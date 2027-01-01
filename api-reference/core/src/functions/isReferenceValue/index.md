@@ -8,7 +8,7 @@
 
 > **isReferenceValue**(`value`): `boolean`
 
-Defined in: [core/src/mcp-server.ts:125](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/mcp-server.ts#L125)
+Defined in: [core/src/mcp-server.ts:125](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/mcp-server.ts#L125)
 
 Whether a value of a server is a reference as a whole, also after a scheme
 word. A default, as in `${NAME:-value}`, or any other text beside it is a

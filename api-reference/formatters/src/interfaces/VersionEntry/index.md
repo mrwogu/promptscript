@@ -6,7 +6,7 @@
 
 # Interface: VersionEntry
 
-Defined in: [formatters/src/create-simple-formatter.ts:7](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/create-simple-formatter.ts#L7)
+Defined in: [formatters/src/create-simple-formatter.ts:7](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/create-simple-formatter.ts#L7)
 
 Version info for a single version entry.
 
@@ -16,7 +16,7 @@ Version info for a single version entry.
 
 > `readonly` **description**: `string`
 
-Defined in: [formatters/src/create-simple-formatter.ts:9](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/create-simple-formatter.ts#L9)
+Defined in: [formatters/src/create-simple-formatter.ts:9](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/create-simple-formatter.ts#L9)
 
 ***
 
@@ -24,7 +24,7 @@ Defined in: [formatters/src/create-simple-formatter.ts:9](https://github.com/mrw
 
 > `readonly` **name**: `string`
 
-Defined in: [formatters/src/create-simple-formatter.ts:8](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/create-simple-formatter.ts#L8)
+Defined in: [formatters/src/create-simple-formatter.ts:8](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/create-simple-formatter.ts#L8)
 
 ***
 
@@ -32,4 +32,4 @@ Defined in: [formatters/src/create-simple-formatter.ts:8](https://github.com/mrw
 
 > `readonly` **outputPath**: `string`
 
-Defined in: [formatters/src/create-simple-formatter.ts:10](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/create-simple-formatter.ts#L10)
+Defined in: [formatters/src/create-simple-formatter.ts:10](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/create-simple-formatter.ts#L10)

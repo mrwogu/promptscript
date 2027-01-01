@@ -1,8 +1,9 @@
 # Building Skills
 
 `metadata` values must be YAML strings. Quote numeric and boolean values, for example
-`version: "16"` instead of `version: 16`. Invalid values produce a diagnostic with the
-`SKILL.md` path and line.
+`version: "16"` instead of `version: 16`. PromptScript does not read other values, for example a
+list, and prints a warning with the `SKILL.md` path, line and key. The compile goes on, and a target
+which copies the frontmatter still gets the value as it is written.
 
 Skills are reusable units of AI instructions. Each skill is a directory with a `SKILL.md` file and optional resource files. PromptScript compiles them to all your AI coding agents.
 
@@ -283,6 +284,10 @@ Add a `.skillignore` file to any skill directory for custom exclusion rules (git
 tmp/
 draft-*.md
 ```
+
+The file is read only as a regular file of the project, up to 1 MB. It can be a link when its target
+is in the same Git repository, or in the project or registry folder when there is no repository. A
+link to another place, or a file which is too large or can not be read, is an error that names the file.
 
 A skill with one reference file per framework is one way to keep framework rules apart. See
 [Instructions per Framework](https://getpromptscript.dev/guides/inheritance/index.md#instructions-per-framework) for when it is better than

@@ -6,7 +6,7 @@
 
 # Interface: ReleaseDiagnostic
 
-Defined in: [cli/src/utils/release-report.ts:110](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/release-report.ts#L110)
+Defined in: [cli/src/utils/release-report.ts:110](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/release-report.ts#L110)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [cli/src/utils/release-report.ts:110](https://github.com/mrwogu/prom
 
 > `optional` **code?**: `string`
 
-Defined in: [cli/src/utils/release-report.ts:111](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/release-report.ts#L111)
+Defined in: [cli/src/utils/release-report.ts:111](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/release-report.ts#L111)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [cli/src/utils/release-report.ts:111](https://github.com/mrwogu/prom
 
 > `optional` **location?**: [`ReleaseLocation`](https://getpromptscript.dev/api-reference/cli/src/interfaces/ReleaseLocation/index.md)
 
-Defined in: [cli/src/utils/release-report.ts:113](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/release-report.ts#L113)
+Defined in: [cli/src/utils/release-report.ts:113](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/release-report.ts#L113)
 
 ***
 
@@ -30,4 +30,4 @@ Defined in: [cli/src/utils/release-report.ts:113](https://github.com/mrwogu/prom
 
 > **message**: `string`
 
-Defined in: [cli/src/utils/release-report.ts:112](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/utils/release-report.ts#L112)
+Defined in: [cli/src/utils/release-report.ts:112](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/release-report.ts#L112)

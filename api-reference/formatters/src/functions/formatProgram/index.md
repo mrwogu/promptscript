@@ -6,11 +6,11 @@
 
 # Function: formatProgram()
 
-> **formatProgram**(`formatter`, `ast`, `options?`): [`FormatterOutput`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/FormatterOutput/index.md)
+> **formatProgram**(`formatter`, `input`, `options?`): [`FormatterOutput`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/FormatterOutput/index.md)
 
-Defined in: [formatters/src/formatter-adapter.ts:35](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/formatter-adapter.ts#L35)
+Defined in: [formatters/src/formatter-adapter.ts:36](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/formatter-adapter.ts#L36)
 
-Format a program, resolve `{{prs.*}}` path tokens for the target, and
+Format the entries of a program which are for this target, resolve `{{prs.*}}` path tokens for the target, and
 report authored resource blocks, skills and skill contracts the target drops.
 
 ## Parameters
@@ -19,7 +19,7 @@ report authored resource blocks, skills and skill contracts the target drops.
 
 [`Formatter`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/Formatter/index.md)
 
-### ast
+### input
 
 [`ProgramInput`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ProgramInput/index.md)
 

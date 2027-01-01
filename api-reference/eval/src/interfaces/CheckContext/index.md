@@ -6,7 +6,7 @@
 
 # Interface: CheckContext
 
-Defined in: [eval/src/suite/common.ts:12](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/eval/src/suite/common.ts#L12)
+Defined in: [eval/src/suite/common.ts:12](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/suite/common.ts#L12)
 
 What suites are checked against.
 
@@ -16,7 +16,7 @@ What suites are checked against.
 
 > **bundles**: readonly [`PromptBundleV1`](https://getpromptscript.dev/api-reference/core/src/interfaces/PromptBundleV1/index.md)[]
 
-Defined in: [eval/src/suite/common.ts:14](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/eval/src/suite/common.ts#L14)
+Defined in: [eval/src/suite/common.ts:14](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/suite/common.ts#L14)
 
 Prompt bundles the project compiles
 
@@ -26,7 +26,7 @@ Prompt bundles the project compiles
 
 > **catalog**: [`ModelCatalog`](https://getpromptscript.dev/api-reference/core/src/interfaces/ModelCatalog/index.md)
 
-Defined in: [eval/src/suite/common.ts:18](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/eval/src/suite/common.ts#L18)
+Defined in: [eval/src/suite/common.ts:18](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/suite/common.ts#L18)
 
 Model catalog with the project's profiles
 
@@ -36,6 +36,6 @@ Model catalog with the project's profiles
 
 > `optional` **rubrics?**: readonly [`PromptBundleV1`](https://getpromptscript.dev/api-reference/core/src/interfaces/PromptBundleV1/index.md)[]
 
-Defined in: [eval/src/suite/common.ts:16](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/eval/src/suite/common.ts#L16)
+Defined in: [eval/src/suite/common.ts:16](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/suite/common.ts#L16)
 
 Where judge rubrics are looked up; defaults to `bundles`

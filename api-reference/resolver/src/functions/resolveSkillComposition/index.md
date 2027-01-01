@@ -8,7 +8,7 @@
 
 > **resolveSkillComposition**(`ast`, `options`): `Promise`\<[`Program`](https://getpromptscript.dev/api-reference/core/src/interfaces/Program/index.md)\>
 
-Defined in: [resolver/src/skill-composition.ts:105](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/skill-composition.ts#L105)
+Defined in: [resolver/src/skill-composition.ts:112](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/skill-composition.ts#L112)
 
 Resolve inline `@use` declarations inside `@skills` blocks.
 

@@ -6,7 +6,7 @@
 
 # Interface: ValidationRule
 
-Defined in: [validator/src/types.ts:80](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/types.ts#L80)
+Defined in: [validator/src/types.ts:87](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L87)
 
 A validation rule definition.
 
@@ -16,7 +16,7 @@ A validation rule definition.
 
 > **defaultSeverity**: [`Severity`](https://getpromptscript.dev/api-reference/validator/src/type-aliases/Severity/index.md)
 
-Defined in: [validator/src/types.ts:88](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/types.ts#L88)
+Defined in: [validator/src/types.ts:95](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L95)
 
 Default severity level
 
@@ -26,7 +26,7 @@ Default severity level
 
 > **description**: `string`
 
-Defined in: [validator/src/types.ts:86](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/types.ts#L86)
+Defined in: [validator/src/types.ts:93](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L93)
 
 Rule description
 
@@ -36,7 +36,7 @@ Rule description
 
 > **id**: `string`
 
-Defined in: [validator/src/types.ts:82](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/types.ts#L82)
+Defined in: [validator/src/types.ts:89](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L89)
 
 Unique rule identifier (e.g., "PS001")
 
@@ -46,7 +46,7 @@ Unique rule identifier (e.g., "PS001")
 
 > **name**: `string`
 
-Defined in: [validator/src/types.ts:84](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/types.ts#L84)
+Defined in: [validator/src/types.ts:91](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L91)
 
 Rule name (e.g., "required-meta-id")
 
@@ -56,7 +56,7 @@ Rule name (e.g., "required-meta-id")
 
 > **validate**: (`ctx`) => `void`
 
-Defined in: [validator/src/types.ts:90](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/types.ts#L90)
+Defined in: [validator/src/types.ts:97](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L97)
 
 Validation function
 

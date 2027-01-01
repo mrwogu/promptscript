@@ -6,7 +6,7 @@
 
 # Interface: ExtendBlock
 
-Defined in: [core/src/types/ast.ts:353](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L353)
+Defined in: [core/src/types/ast.ts:353](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L353)
 
 Extension block that modifies an existing block.
 
@@ -34,7 +34,7 @@ Extension block that modifies an existing block.
 
 > `optional` **canonicalBody?**: [`BlockBody`](https://getpromptscript.dev/api-reference/core/src/interfaces/BlockBody/index.md)
 
-Defined in: [core/src/types/ast.ts:360](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L360)
+Defined in: [core/src/types/ast.ts:360](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L360)
 
 Ordered compatibility metadata retained for canonical consumers
 
@@ -44,7 +44,7 @@ Ordered compatibility metadata retained for canonical consumers
 
 > **content**: [`BlockContent`](https://getpromptscript.dev/api-reference/core/src/type-aliases/BlockContent/index.md)
 
-Defined in: [core/src/types/ast.ts:358](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L358)
+Defined in: [core/src/types/ast.ts:358](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L358)
 
 Content to merge
 
@@ -54,7 +54,7 @@ Content to merge
 
 > **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L16)
+Defined in: [core/src/types/ast.ts:16](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L16)
 
 Source location
 
@@ -68,7 +68,7 @@ Source location
 
 > `optional` **replacements?**: [`ReplaceModifier`](https://getpromptscript.dev/api-reference/core/src/interfaces/ReplaceModifier/index.md)[]
 
-Defined in: [core/src/types/ast.ts:362](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L362)
+Defined in: [core/src/types/ast.ts:362](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L362)
 
 Fields whose complete prior values must be replaced
 
@@ -78,7 +78,7 @@ Fields whose complete prior values must be replaced
 
 > **targetPath**: `string`
 
-Defined in: [core/src/types/ast.ts:356](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L356)
+Defined in: [core/src/types/ast.ts:356](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L356)
 
 Dot-separated path to target (e.g., "standards.code")
 
@@ -88,7 +88,7 @@ Dot-separated path to target (e.g., "standards.code")
 
 > `readonly` **type**: `"ExtendBlock"`
 
-Defined in: [core/src/types/ast.ts:354](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L354)
+Defined in: [core/src/types/ast.ts:354](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L354)
 
 Node type discriminator
 

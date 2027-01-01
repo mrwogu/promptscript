@@ -6,7 +6,7 @@
 
 # Interface: TargetVersionCapability
 
-Defined in: [core/src/target-capabilities.ts:13](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/target-capabilities.ts#L13)
+Defined in: [core/src/target-capabilities.ts:13](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/target-capabilities.ts#L13)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [core/src/target-capabilities.ts:13](https://github.com/mrwogu/promp
 
 > `readonly` **description**: `string`
 
-Defined in: [core/src/target-capabilities.ts:15](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/target-capabilities.ts#L15)
+Defined in: [core/src/target-capabilities.ts:15](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/target-capabilities.ts#L15)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [core/src/target-capabilities.ts:15](https://github.com/mrwogu/promp
 
 > `readonly` **name**: `string`
 
-Defined in: [core/src/target-capabilities.ts:14](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/target-capabilities.ts#L14)
+Defined in: [core/src/target-capabilities.ts:14](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/target-capabilities.ts#L14)
 
 ***
 
@@ -30,4 +30,4 @@ Defined in: [core/src/target-capabilities.ts:14](https://github.com/mrwogu/promp
 
 > `readonly` **outputPath**: `string`
 
-Defined in: [core/src/target-capabilities.ts:16](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/target-capabilities.ts#L16)
+Defined in: [core/src/target-capabilities.ts:16](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/target-capabilities.ts#L16)

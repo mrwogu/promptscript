@@ -8,7 +8,7 @@
 
 > **SharedFileRank** = `1` \| `2` \| `3` \| `4`
 
-Defined in: [core/src/output-plan.ts:60](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L60)
+Defined in: [core/src/output-plan.ts:69](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L69)
 
 How much of the source the main file of a target holds, when targets with different
 content share one path. The lower number wins.

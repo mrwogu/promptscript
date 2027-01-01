@@ -8,6 +8,6 @@
 
 > **ReservedWord** = *typeof* [`RESERVED_WORDS`](https://getpromptscript.dev/api-reference/core/src/variables/RESERVED_WORDS/index.md)\[`number`\]
 
-Defined in: [core/src/types/constants.ts:75](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/constants.ts#L75)
+Defined in: [core/src/types/constants.ts:75](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/constants.ts#L75)
 
 Type representing reserved words.

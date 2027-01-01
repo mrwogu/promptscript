@@ -6,7 +6,7 @@
 
 # Interface: AgentConflict
 
-Defined in: [core/src/agent-names.ts:7](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/agent-names.ts#L7)
+Defined in: [core/src/agent-names.ts:8](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/agent-names.ts#L8)
 
 A group of agent definitions that use the same resolved name.
 
@@ -16,7 +16,7 @@ A group of agent definitions that use the same resolved name.
 
 > **name**: `string`
 
-Defined in: [core/src/agent-names.ts:9](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/agent-names.ts#L9)
+Defined in: [core/src/agent-names.ts:10](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/agent-names.ts#L10)
 
 Conflicting resolved name
 
@@ -26,6 +26,6 @@ Conflicting resolved name
 
 > **provenance**: [`AgentProvenance`](https://getpromptscript.dev/api-reference/core/src/interfaces/AgentProvenance/index.md)[]
 
-Defined in: [core/src/agent-names.ts:11](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/agent-names.ts#L11)
+Defined in: [core/src/agent-names.ts:12](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/agent-names.ts#L12)
 
 Definitions that contributed the name

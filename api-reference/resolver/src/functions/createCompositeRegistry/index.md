@@ -8,7 +8,7 @@
 
 > **createCompositeRegistry**(`registries`): [`CompositeRegistry`](https://getpromptscript.dev/api-reference/resolver/src/classes/CompositeRegistry/index.md)
 
-Defined in: [resolver/src/registry.ts:623](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/registry.ts#L623)
+Defined in: [resolver/src/registry.ts:624](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L624)
 
 Create a composite registry from multiple sources.
 

@@ -6,7 +6,7 @@
 
 # Interface: ResolvedAST
 
-Defined in: [resolver/src/resolver.ts:491](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/resolver.ts#L491)
+Defined in: [resolver/src/resolver.ts:384](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/resolver.ts#L384)
 
 Result of resolving a PromptScript file.
 
@@ -16,7 +16,7 @@ Result of resolving a PromptScript file.
 
 > **ast**: [`Program`](https://getpromptscript.dev/api-reference/core/src/interfaces/Program/index.md) \| `null`
 
-Defined in: [resolver/src/resolver.ts:503](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/resolver.ts#L503)
+Defined in: [resolver/src/resolver.ts:396](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/resolver.ts#L396)
 
 Mutable compatibility projection for legacy integrations.
 
@@ -30,7 +30,7 @@ Use `canonicalAst` for new consumers.
 
 > **canonicalAst**: [`CanonicalProgram`](https://getpromptscript.dev/api-reference/core/src/interfaces/CanonicalProgram/index.md) \| `null`
 
-Defined in: [resolver/src/resolver.ts:497](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/resolver.ts#L497)
+Defined in: [resolver/src/resolver.ts:390](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/resolver.ts#L390)
 
 Immutable canonical AST used by compiler and validator stages.
 
@@ -38,11 +38,21 @@ This is the primary resolved representation.
 
 ***
 
+### contributions?
+
+> `optional` **contributions?**: [`ProvenanceTrace`](https://getpromptscript.dev/api-reference/core/src/interfaces/ProvenanceTrace/index.md)
+
+Defined in: [resolver/src/resolver.ts:411](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/resolver.ts#L411)
+
+The files which contributed to each value, for the prompt bundles
+
+***
+
 ### dependencies?
 
 > `optional` **dependencies?**: `string`[]
 
-Defined in: [resolver/src/resolver.ts:511](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/resolver.ts#L511)
+Defined in: [resolver/src/resolver.ts:413](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/resolver.ts#L413)
 
 Files and directories read while resolving the AST
 
@@ -52,9 +62,19 @@ Files and directories read while resolving the AST
 
 > **errors**: [`ResolveError`](https://getpromptscript.dev/api-reference/core/src/classes/ResolveError/index.md)[]
 
-Defined in: [resolver/src/resolver.ts:513](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/resolver.ts#L513)
+Defined in: [resolver/src/resolver.ts:415](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/resolver.ts#L415)
 
 List of errors encountered during resolution
+
+***
+
+### imports?
+
+> `optional` **imports?**: [`ImportTargets`](https://getpromptscript.dev/api-reference/resolver/src/classes/ImportTargets/index.md)
+
+Defined in: [resolver/src/resolver.ts:407](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/resolver.ts#L407)
+
+The real file of each import, for this file and the files which it imports
 
 ***
 
@@ -62,7 +82,7 @@ List of errors encountered during resolution
 
 > `optional` **origins?**: [`OriginRecord`](https://getpromptscript.dev/api-reference/core/src/classes/OriginRecord/index.md)
 
-Defined in: [resolver/src/resolver.ts:507](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/resolver.ts#L507)
+Defined in: [resolver/src/resolver.ts:400](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/resolver.ts#L400)
 
 Where each source file comes from. Policies read this record only
 
@@ -72,7 +92,7 @@ Where each source file comes from. Policies read this record only
 
 > **provenance**: [`ProvenanceTrace`](https://getpromptscript.dev/api-reference/core/src/interfaces/ProvenanceTrace/index.md)
 
-Defined in: [resolver/src/resolver.ts:509](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/resolver.ts#L509)
+Defined in: [resolver/src/resolver.ts:409](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/resolver.ts#L409)
 
 Public source and composition provenance for final values
 
@@ -82,6 +102,17 @@ Public source and composition provenance for final values
 
 > **sources**: `string`[]
 
-Defined in: [resolver/src/resolver.ts:505](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/resolver.ts#L505)
+Defined in: [resolver/src/resolver.ts:398](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/resolver.ts#L398)
 
 List of all source files involved in resolution
+
+***
+
+### unverified?
+
+> `optional` **unverified?**: readonly `string`[]
+
+Defined in: [resolver/src/resolver.ts:405](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/resolver.ts#L405)
+
+The repositories whose files were read, but not compared with their commit. Every result of
+`createEditorResolver` has this list, and no other one.

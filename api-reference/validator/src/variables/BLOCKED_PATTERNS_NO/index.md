@@ -8,6 +8,6 @@
 
 > `const` **BLOCKED\_PATTERNS\_NO**: `RegExp`[]
 
-Defined in: [validator/src/rules/blocked-patterns.ts:267](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/rules/blocked-patterns.ts#L267)
+Defined in: [validator/src/rules/blocked-patterns.ts:267](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/rules/blocked-patterns.ts#L267)
 
 Norwegian (Norsk) prompt injection patterns.

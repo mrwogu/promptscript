@@ -8,7 +8,7 @@
 
 > **effectiveGovernance**(`entry`, `defaults`): [`GovernanceMeta`](https://getpromptscript.dev/api-reference/core/src/interfaces/GovernanceMeta/index.md)
 
-Defined in: [core/src/prompt-definitions.ts:516](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/prompt-definitions.ts#L516)
+Defined in: [core/src/prompt-definitions.ts:550](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/prompt-definitions.ts#L550)
 
 Effective governance of a prompt: `risk`, `owner` and `domain` from the entry, else
 the `@meta` default; `dataClasses` joined; entry `reviewers` replace the default.

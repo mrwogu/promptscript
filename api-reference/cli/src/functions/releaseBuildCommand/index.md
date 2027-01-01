@@ -8,7 +8,7 @@
 
 > **releaseBuildCommand**(`options`): `Promise`\<`void`\>
 
-Defined in: [cli/src/commands/release/build.ts:71](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/commands/release/build.ts#L71)
+Defined in: [cli/src/commands/release/build.ts:71](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/commands/release/build.ts#L71)
 
 Compile the prompts and store each bundle under its content hash, then write the
 manifest. A bundle file that exists is verified and never rewritten.

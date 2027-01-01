@@ -6,7 +6,7 @@
 
 # Interface: RiskFloorPolicy
 
-Defined in: [core/src/types/policy.ts:139](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/policy.ts#L139)
+Defined in: [core/src/types/policy.ts:139](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/policy.ts#L139)
 
 Risk-floor policy: derives a minimum risk from data classes, domains and input
 types. Every other policy matches on the higher of authored risk and this floor.
@@ -21,7 +21,7 @@ types. Every other policy matches on the higher of authored risk and this floor.
 
 > `optional` **description?**: `string`
 
-Defined in: [core/src/types/policy.ts:36](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/policy.ts#L36)
+Defined in: [core/src/types/policy.ts:36](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/policy.ts#L36)
 
 Human-readable description
 
@@ -35,7 +35,7 @@ Human-readable description
 
 > **floors**: [`RiskFloorRow`](https://getpromptscript.dev/api-reference/core/src/interfaces/RiskFloorRow/index.md)[]
 
-Defined in: [core/src/types/policy.ts:145](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/policy.ts#L145)
+Defined in: [core/src/types/policy.ts:145](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/policy.ts#L145)
 
 Rows; the floor is the highest `minimum` of the matching rows
 
@@ -49,7 +49,7 @@ Rows; the floor is the highest `minimum` of the matching rows
 
 > **kind**: `"risk-floor"`
 
-Defined in: [core/src/types/policy.ts:140](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/policy.ts#L140)
+Defined in: [core/src/types/policy.ts:140](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/policy.ts#L140)
 
 Policy kind discriminator
 
@@ -63,7 +63,7 @@ Policy kind discriminator
 
 > **name**: `string`
 
-Defined in: [core/src/types/policy.ts:34](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/policy.ts#L34)
+Defined in: [core/src/types/policy.ts:34](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/policy.ts#L34)
 
 Unique policy name within the config
 
@@ -77,7 +77,7 @@ Unique policy name within the config
 
 > **severity**: [`PolicySeverity`](https://getpromptscript.dev/api-reference/core/src/type-aliases/PolicySeverity/index.md)
 
-Defined in: [core/src/types/policy.ts:40](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/policy.ts#L40)
+Defined in: [core/src/types/policy.ts:40](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/policy.ts#L40)
 
 Violation severity
 

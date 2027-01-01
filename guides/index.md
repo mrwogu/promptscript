@@ -16,6 +16,7 @@ delivery:
 - [Application Prompts](https://getpromptscript.dev/guides/application-prompts/index.md)
 - [Releasing Application Prompts](https://getpromptscript.dev/guides/releases/index.md)
 - [Evaluating Prompts](https://getpromptscript.dev/guides/evals/index.md)
+- [VS Code Extension](https://getpromptscript.dev/guides/vscode/index.md)
 
 - [Registry](https://getpromptscript.dev/guides/registry/index.md): Create, manage, and share PromptScript registries for your organization.
 - [Inheritance](https://getpromptscript.dev/guides/inheritance/index.md): Build scalable instruction hierarchies with inheritance patterns.
@@ -25,6 +26,6 @@ delivery:
 - [Local Skills](https://getpromptscript.dev/guides/local-skills/index.md): Full reference for local skills - resolution order, resource files, parameterized skills, and dependencies.
 - [CI/CD Integration](https://getpromptscript.dev/guides/ci/index.md): Validate and test PromptScript files in your CI pipeline with GitHub Actions.
 - [Enterprise Setup](https://getpromptscript.dev/guides/enterprise/index.md): Deploy PromptScript across your organization with private registries and governance.
-- [Migration](https://getpromptscript.dev/guides/migration/index.md): Migrate existing AI instructions from CLAUDE.md, .cursorrules, and other formats.
+- [Migration](https://getpromptscript.dev/guides/migration/index.md): Migrate existing AI instructions from CLAUDE.md, .cursorrules, Ruler, rulesync, and other formats.
 - [Security](https://getpromptscript.dev/guides/security/index.md): Security considerations for templates, external stacks, and best practices.
 

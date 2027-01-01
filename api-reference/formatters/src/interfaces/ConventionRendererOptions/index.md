@@ -6,7 +6,7 @@
 
 # Interface: ConventionRendererOptions
 
-Defined in: [formatters/src/convention-renderer.ts:19](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/convention-renderer.ts#L19)
+Defined in: [formatters/src/convention-renderer.ts:19](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/convention-renderer.ts#L19)
 
 Options for creating a ConventionRenderer.
 
@@ -16,7 +16,7 @@ Options for creating a ConventionRenderer.
 
 > `optional` **convention?**: `string` \| [`OutputConvention`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputConvention/index.md)
 
-Defined in: [formatters/src/convention-renderer.ts:23](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/convention-renderer.ts#L23)
+Defined in: [formatters/src/convention-renderer.ts:23](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/convention-renderer.ts#L23)
 
 Output convention to use.
 
@@ -26,7 +26,7 @@ Output convention to use.
 
 > `optional` **prettier?**: [`PrettierMarkdownOptions`](https://getpromptscript.dev/api-reference/core/src/interfaces/PrettierMarkdownOptions/index.md)
 
-Defined in: [formatters/src/convention-renderer.ts:27](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/convention-renderer.ts#L27)
+Defined in: [formatters/src/convention-renderer.ts:27](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/convention-renderer.ts#L27)
 
 Prettier formatting options.
 
@@ -36,7 +36,7 @@ Prettier formatting options.
 
 > `optional` **verbatim?**: `boolean`
 
-Defined in: [formatters/src/convention-renderer.ts:33](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/convention-renderer.ts#L33)
+Defined in: [formatters/src/convention-renderer.ts:33](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/convention-renderer.ts#L33)
 
 Keep section text as written: skip the escaping done for Prettier
 (`formatting.postFormat: false`).

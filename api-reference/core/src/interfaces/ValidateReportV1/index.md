@@ -6,7 +6,7 @@
 
 # Interface: ValidateReportV1
 
-Defined in: [core/src/types/validate-report.ts:80](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/validate-report.ts#L80)
+Defined in: [core/src/types/validate-report.ts:80](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/validate-report.ts#L80)
 
 Report of `prs validate --format json`, version 1.
 
@@ -16,7 +16,7 @@ Report of `prs validate --format json`, version 1.
 
 > **$schema**: `"https://getpromptscript.dev/schema/validate-report/v1.json"`
 
-Defined in: [core/src/types/validate-report.ts:82](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/validate-report.ts#L82)
+Defined in: [core/src/types/validate-report.ts:82](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/validate-report.ts#L82)
 
 Schema URL, the version tag of the report
 
@@ -26,7 +26,7 @@ Schema URL, the version tag of the report
 
 > **errors**: [`ValidateErrorV1`](https://getpromptscript.dev/api-reference/core/src/interfaces/ValidateErrorV1/index.md)[]
 
-Defined in: [core/src/types/validate-report.ts:88](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/validate-report.ts#L88)
+Defined in: [core/src/types/validate-report.ts:88](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/validate-report.ts#L88)
 
 Errors of all validated files, in file order
 
@@ -36,10 +36,11 @@ Errors of all validated files, in file order
 
 > `optional` **resolverWarnings?**: `string`[]
 
-Defined in: [core/src/types/validate-report.ts:95](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/validate-report.ts#L95)
+Defined in: [core/src/types/validate-report.ts:96](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/validate-report.ts#L96)
 
-Warnings of the resolver, each one once. They have no rule and no location, are not in the
-counts, and do not change `success`. Absent when there are none.
+Warnings of the resolver, each one once. What a security rule only shows for a file of a skill
+is here too and starts with the id of the rule. They have no location, are not in the counts,
+and do not change `success`. Absent when there are none.
 
 ***
 
@@ -47,7 +48,7 @@ counts, and do not change `success`. Absent when there are none.
 
 > **success**: `boolean`
 
-Defined in: [core/src/types/validate-report.ts:86](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/validate-report.ts#L86)
+Defined in: [core/src/types/validate-report.ts:86](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/validate-report.ts#L86)
 
 False when there are errors, or warnings under `--strict`
 
@@ -57,7 +58,7 @@ False when there are errors, or warnings under `--strict`
 
 > **summary**: [`ValidateSummaryV1`](https://getpromptscript.dev/api-reference/core/src/interfaces/ValidateSummaryV1/index.md)
 
-Defined in: [core/src/types/validate-report.ts:97](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/validate-report.ts#L97)
+Defined in: [core/src/types/validate-report.ts:98](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/validate-report.ts#L98)
 
 Counts of errors and warnings
 
@@ -67,7 +68,7 @@ Counts of errors and warnings
 
 > **version**: `1`
 
-Defined in: [core/src/types/validate-report.ts:84](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/validate-report.ts#L84)
+Defined in: [core/src/types/validate-report.ts:84](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/validate-report.ts#L84)
 
 Major version of the report format, always 1
 
@@ -77,6 +78,6 @@ Major version of the report format, always 1
 
 > **warnings**: [`ValidateWarningV1`](https://getpromptscript.dev/api-reference/core/src/interfaces/ValidateWarningV1/index.md)[]
 
-Defined in: [core/src/types/validate-report.ts:90](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/validate-report.ts#L90)
+Defined in: [core/src/types/validate-report.ts:90](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/validate-report.ts#L90)
 
 Warnings of all validated files, in file order

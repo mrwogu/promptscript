@@ -8,7 +8,7 @@
 
 > **emitPrs**(`sections`, `options`): `string`
 
-Defined in: [importer/src/emitter.ts:183](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/importer/src/emitter.ts#L183)
+Defined in: [importer/src/emitter.ts:188](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/emitter.ts#L188)
 
 ## Parameters
 

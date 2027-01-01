@@ -8,7 +8,7 @@
 
 > **formatValidationMessage**(`message`, `options?`): `string`
 
-Defined in: [validator/src/format.ts:78](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/validator/src/format.ts#L78)
+Defined in: [validator/src/format.ts:78](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/format.ts#L78)
 
 Format a single validation message for display.
 

@@ -6,7 +6,7 @@
 
 # Interface: Comment
 
-Defined in: [parser/src/comments.ts:10](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/parser/src/comments.ts#L10)
+Defined in: [parser/src/comments.ts:10](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/comments.ts#L10)
 
 A `#` comment or a run of blank lines (`kind: 'blank'`). Neither is part of
 the AST; they travel next to it so that resolver, validator and formatters
@@ -18,7 +18,7 @@ never see them.
 
 > `readonly` **depth**: `number`
 
-Defined in: [parser/src/comments.ts:21](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/parser/src/comments.ts#L21)
+Defined in: [parser/src/comments.ts:21](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/comments.ts#L21)
 
 Number of unclosed `{`, `[` and `(` before the comment. 0 means top level.
 Without block end positions in the AST, this is what tells a comment after
@@ -30,7 +30,7 @@ a block's last entry apart from a comment after the block.
 
 > `readonly` **kind**: `"comment"` \| `"blank"`
 
-Defined in: [parser/src/comments.ts:12](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/parser/src/comments.ts#L12)
+Defined in: [parser/src/comments.ts:12](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/comments.ts#L12)
 
 `comment` for a `#` comment, `blank` for a run of empty lines the printer may keep as one.
 
@@ -40,7 +40,7 @@ Defined in: [parser/src/comments.ts:12](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [parser/src/comments.ts:15](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/parser/src/comments.ts#L15)
+Defined in: [parser/src/comments.ts:15](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/comments.ts#L15)
 
 ***
 
@@ -48,7 +48,7 @@ Defined in: [parser/src/comments.ts:15](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **text**: `string`
 
-Defined in: [parser/src/comments.ts:14](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/parser/src/comments.ts#L14)
+Defined in: [parser/src/comments.ts:14](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/comments.ts#L14)
 
 The full comment including the leading `#`; empty for a blank entry.
 
@@ -58,7 +58,7 @@ The full comment including the leading `#`; empty for a blank entry.
 
 > `readonly` **trailing**: `boolean`
 
-Defined in: [parser/src/comments.ts:26](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/parser/src/comments.ts#L26)
+Defined in: [parser/src/comments.ts:26](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/comments.ts#L26)
 
 True when a token ends on the line where the comment starts, so the comment
 follows code instead of standing on its own line.

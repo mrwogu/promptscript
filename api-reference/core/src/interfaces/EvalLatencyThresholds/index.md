@@ -6,7 +6,7 @@
 
 # Interface: EvalLatencyThresholds
 
-Defined in: [core/src/types/eval.ts:195](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L195)
+Defined in: [core/src/types/eval.ts:195](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L195)
 
 Latency limits over the recorded latencies of a run.
 
@@ -16,7 +16,7 @@ Latency limits over the recorded latencies of a run.
 
 > `optional` **p50?**: `number`
 
-Defined in: [core/src/types/eval.ts:201](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L201)
+Defined in: [core/src/types/eval.ts:201](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L201)
 
 Median latency limit in milliseconds.
 
@@ -34,7 +34,7 @@ integer
 
 > `optional` **p95?**: `number`
 
-Defined in: [core/src/types/eval.ts:207](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/eval.ts#L207)
+Defined in: [core/src/types/eval.ts:207](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L207)
 
 95th percentile latency limit in milliseconds.
 

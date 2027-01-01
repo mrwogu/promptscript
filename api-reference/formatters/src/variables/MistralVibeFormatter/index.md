@@ -8,7 +8,7 @@
 
 > **MistralVibeFormatter**: \{new (): [`MarkdownInstructionFormatter`](https://getpromptscript.dev/api-reference/formatters/src/classes/MarkdownInstructionFormatter/index.md); `getSupportedVersions`(): [`SimpleFormatterVersions`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/SimpleFormatterVersions/index.md); \}
 
-Defined in: [formatters/src/formatters/mistral-vibe.ts:5](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/formatters/mistral-vibe.ts#L5)
+Defined in: [formatters/src/formatters/mistral-vibe.ts:5](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/formatters/mistral-vibe.ts#L5)
 
 ## Type Declaration
 

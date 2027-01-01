@@ -8,4 +8,4 @@
 
 > `const` **VENDOR\_GIT\_DIR**: `".promptscript-git"` = `'.promptscript-git'`
 
-Defined in: [resolver/src/vendor-manifest.ts:20](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/vendor-manifest.ts#L20)
+Defined in: [resolver/src/vendor-manifest.ts:22](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/vendor-manifest.ts#L22)

@@ -6,7 +6,7 @@
 
 # Interface: ObjectValueNode
 
-Defined in: [core/src/types/ast.ts:578](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L578)
+Defined in: [core/src/types/ast.ts:578](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L578)
 
 Canonical object value.
 
@@ -20,7 +20,7 @@ Canonical object value.
 
 > `readonly` **fields**: readonly [`ObjectFieldNode`](https://getpromptscript.dev/api-reference/core/src/interfaces/ObjectFieldNode/index.md)[]
 
-Defined in: [core/src/types/ast.ts:580](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L580)
+Defined in: [core/src/types/ast.ts:580](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L580)
 
 ***
 
@@ -28,7 +28,7 @@ Defined in: [core/src/types/ast.ts:580](https://github.com/mrwogu/promptscript/b
 
 > `readonly` **loc**: `object`
 
-Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L511)
+Defined in: [core/src/types/ast.ts:511](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L511)
 
 #### \[OTHER\_PLACES\]?
 
@@ -76,7 +76,7 @@ Byte offset from start of file
 
 > `readonly` **type**: `"ObjectValueNode"`
 
-Defined in: [core/src/types/ast.ts:579](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/ast.ts#L579)
+Defined in: [core/src/types/ast.ts:579](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L579)
 
 #### Overrides
 

@@ -6,7 +6,7 @@
 
 # Interface: OmittedManagedDirectory
 
-Defined in: [core/src/output-plan.ts:142](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L142)
+Defined in: [core/src/output-plan.ts:150](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L150)
 
 A managed directory of an output that a formatter omitted.
 
@@ -16,7 +16,7 @@ A managed directory of an output that a formatter omitted.
 
 > **directory**: `string`
 
-Defined in: [core/src/output-plan.ts:146](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L146)
+Defined in: [core/src/output-plan.ts:154](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L154)
 
 Managed directory, project-relative
 
@@ -26,7 +26,7 @@ Managed directory, project-relative
 
 > **owner**: `string`
 
-Defined in: [core/src/output-plan.ts:144](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L144)
+Defined in: [core/src/output-plan.ts:152](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L152)
 
 Target that owns the directory
 
@@ -36,6 +36,6 @@ Target that owns the directory
 
 > **primaryFile**: `string`
 
-Defined in: [core/src/output-plan.ts:148](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L148)
+Defined in: [core/src/output-plan.ts:156](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L156)
 
 File name of the omitted output, for example `index.json`

@@ -6,15 +6,25 @@
 
 # Function: mergeSections()
 
-> **mergeSections**(`sections`): [`MergeResult`](https://getpromptscript.dev/api-reference/importer/src/interfaces/MergeResult/index.md)
+> **mergeSections**(`sections`, `blockFor?`): [`MergeResult`](https://getpromptscript.dev/api-reference/importer/src/interfaces/MergeResult/index.md)
 
-Defined in: [importer/src/merger.ts:40](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/importer/src/merger.ts#L40)
+Defined in: [importer/src/merger.ts:63](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/merger.ts#L63)
+
+Join the sections of all files by block.
 
 ## Parameters
 
 ### sections
 
 [`SourcedSection`](https://getpromptscript.dev/api-reference/importer/src/interfaces/SourcedSection/index.md)[]
+
+Sections of all files
+
+### blockFor?
+
+`Readonly`\<`Record`\<`string`, `string`\>\> = `{}`
+
+Another block for the sections of a block
 
 ## Returns
 

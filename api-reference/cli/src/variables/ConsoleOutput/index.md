@@ -8,7 +8,7 @@
 
 > `const` **ConsoleOutput**: `object`
 
-Defined in: [cli/src/output/console.ts:104](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/output/console.ts#L104)
+Defined in: [cli/src/output/console.ts:104](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/output/console.ts#L104)
 
 Console output utilities for formatted CLI output.
 Respects the global log level settings.

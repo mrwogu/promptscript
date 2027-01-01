@@ -6,7 +6,7 @@
 
 # Interface: PromptOutputField
 
-Defined in: [core/src/types/prompts.ts:73](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/prompts.ts#L73)
+Defined in: [core/src/types/prompts.ts:73](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/prompts.ts#L73)
 
 One field of a prompt output.
 
@@ -16,7 +16,7 @@ One field of a prompt output.
 
 > **description**: `string`
 
-Defined in: [core/src/types/prompts.ts:75](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/prompts.ts#L75)
+Defined in: [core/src/types/prompts.ts:75](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/prompts.ts#L75)
 
 Description of the field
 
@@ -26,7 +26,7 @@ Description of the field
 
 > `optional` **items?**: `object`
 
-Defined in: [core/src/types/prompts.ts:81](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/prompts.ts#L81)
+Defined in: [core/src/types/prompts.ts:81](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/prompts.ts#L81)
 
 Item type of a list
 
@@ -44,7 +44,7 @@ Item type of a list
 
 > `optional` **options?**: `string`[]
 
-Defined in: [core/src/types/prompts.ts:79](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/prompts.ts#L79)
+Defined in: [core/src/types/prompts.ts:79](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/prompts.ts#L79)
 
 Options for enum type
 
@@ -52,8 +52,8 @@ Options for enum type
 
 ### type
 
-> **type**: `"string"` \| `"number"` \| `"boolean"` \| `"list"` \| `"enum"`
+> **type**: `"string"` \| `"number"` \| `"boolean"` \| `"enum"` \| `"list"`
 
-Defined in: [core/src/types/prompts.ts:77](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/prompts.ts#L77)
+Defined in: [core/src/types/prompts.ts:77](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/prompts.ts#L77)
 
 Value type, `list` holds items of one scalar type

@@ -8,4 +8,4 @@
 
 > `const` **PORTABLE\_HOOK\_INTERPRETERS**: readonly \[`"python3"`, `"python"`, `"node"`, `"deno"`, `"bun"`, `"ruby"`, `"php"`, `"perl"`, `"bash"`, `"sh"`, `"zsh"`, `"pwsh"`, `"powershell"`\]
 
-Defined in: [core/src/hook-capabilities.ts:356](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/hook-capabilities.ts#L356)
+Defined in: [core/src/hook-capabilities.ts:357](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/hook-capabilities.ts#L357)

@@ -6,7 +6,7 @@
 
 # Interface: CompileOptions
 
-Defined in: [compiler/src/compiler.ts:1562](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/compiler.ts#L1562)
+Defined in: [compiler/src/compiler.ts:1552](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/compiler.ts#L1552)
 
 Options for the standalone compile function.
 
@@ -16,7 +16,7 @@ Options for the standalone compile function.
 
 > `optional` **customConventions?**: `Record`\<`string`, [`OutputConvention`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputConvention/index.md)\>
 
-Defined in: [compiler/src/compiler.ts:1588](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/compiler.ts#L1588)
+Defined in: [compiler/src/compiler.ts:1578](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/compiler.ts#L1578)
 
 Custom conventions for formatters.
 
@@ -26,7 +26,7 @@ Custom conventions for formatters.
 
 > `optional` **formatters?**: (`string` \| [`Formatter`](https://getpromptscript.dev/api-reference/compiler/src/interfaces/Formatter/index.md) \| \{ `config?`: [`TargetConfig`](https://getpromptscript.dev/api-reference/compiler/src/interfaces/TargetConfig/index.md); `name`: `string`; \})[]
 
-Defined in: [compiler/src/compiler.ts:1584](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/compiler.ts#L1584)
+Defined in: [compiler/src/compiler.ts:1574](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/compiler.ts#L1574)
 
 Formatters to use. If not specified, all built-in formatters are used.
 
@@ -36,7 +36,7 @@ Formatters to use. If not specified, all built-in formatters are used.
 
 > `optional` **models?**: [`ModelsConfig`](https://getpromptscript.dev/api-reference/core/src/interfaces/ModelsConfig/index.md)
 
-Defined in: [compiler/src/compiler.ts:1596](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/compiler.ts#L1596)
+Defined in: [compiler/src/compiler.ts:1586](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/compiler.ts#L1586)
 
 Model catalog settings (`models` in promptscript.yaml).
 
@@ -46,7 +46,7 @@ Model catalog settings (`models` in promptscript.yaml).
 
 > `optional` **prettier?**: [`PrettierMarkdownOptions`](https://getpromptscript.dev/api-reference/core/src/interfaces/PrettierMarkdownOptions/index.md)
 
-Defined in: [compiler/src/compiler.ts:1592](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/compiler.ts#L1592)
+Defined in: [compiler/src/compiler.ts:1582](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/compiler.ts#L1582)
 
 Prettier formatting options for markdown output.
 
@@ -56,7 +56,7 @@ Prettier formatting options for markdown output.
 
 > `optional` **resolver?**: `object`
 
-Defined in: [compiler/src/compiler.ts:1567](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/compiler.ts#L1567)
+Defined in: [compiler/src/compiler.ts:1557](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/compiler.ts#L1557)
 
 Resolver options for resolving imports and inheritance.
 If not provided, defaults to current working directory.
@@ -91,7 +91,7 @@ Base path for registry lookups (@namespace/...). Defaults to cwd.
 
 > `optional` **skillContent?**: `string`
 
-Defined in: [compiler/src/compiler.ts:1600](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/compiler.ts#L1600)
+Defined in: [compiler/src/compiler.ts:1590](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/compiler.ts#L1590)
 
 Content of the PromptScript SKILL.md to inject into compilation output.
 
@@ -101,6 +101,6 @@ Content of the PromptScript SKILL.md to inject into compilation output.
 
 > `optional` **validator?**: [`ValidatorConfig`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidatorConfig/index.md)
 
-Defined in: [compiler/src/compiler.ts:1580](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/compiler/src/compiler.ts#L1580)
+Defined in: [compiler/src/compiler.ts:1570](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/compiler.ts#L1570)
 
 Validator configuration.

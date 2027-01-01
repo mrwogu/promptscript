@@ -7,17 +7,23 @@ This guide helps you migrate existing AI instructions to PromptScript.
 This guide converts third-party instruction files into PromptScript.
 Existing PromptScript 1.15 projects should use
 [Upgrade 1.15 to 1.16](https://getpromptscript.dev/guides/upgrade-1-15-to-1-16/index.md), and 1.29 or 1.30
-projects [Upgrade 1.29 or 1.30 to 2.0](https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/index.md).
+projects [Upgrade 1.29 or 1.30 to 2.0](https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/index.md). For 2.0 projects
+[What Is New in 2.1](https://getpromptscript.dev/guides/whats-new-2-1/index.md#update) says what to look at.
 :::
 
 ## Choose a Migration Command
 
-| Need                                      | Command                          |
-| ----------------------------------------- | -------------------------------- |
-| Convert all detected project instructions | `prs migrate --static --dry-run` |
-| Generate an AI-assisted migration prompt  | `prs migrate --llm`              |
-| Convert one known file                    | `prs import <file> --dry-run`    |
-| Upgrade existing `.prs` syntax            | `prs upgrade --dry-run`          |
+| Need                                      | Command                                           |
+| ----------------------------------------- | ------------------------------------------------- |
+| Convert all detected project instructions | `prs migrate --static --dry-run`                  |
+| Generate an AI-assisted migration prompt  | `prs migrate --llm`                               |
+| Move a project from Ruler                 | [Migrate from Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/index.md)       |
+| Move a project from rulesync              | [Migrate from rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/index.md) |
+| Convert one known file                    | `prs import <file> --dry-run`                     |
+| Upgrade existing `.prs` syntax            | `prs upgrade --dry-run`                           |
+
+When you run `prs migrate --static` again and it would change files of the first run, it stops and names
+them. Use `--force` or `--backup` to replace them.
 
 Prefer `prs migrate` for project adoption. Use `prs import` as a lower-level
 single-file tool.

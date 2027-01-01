@@ -8,10 +8,11 @@
 
 > **describeOverlongOutputs**(`__namedParameters`): `object`[]
 
-Defined in: [core/src/output-plan.ts:439](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L439)
+Defined in: [core/src/output-plan.ts:515](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L515)
 
-What `PS4002` says about each file which is longer than the tool of a target reads.
-Call it with the final content, because a marker counts too.
+What `PS4002` says about each file which is longer than the tool of a target reads,
+or was cut by a formatter to fit that limit.
+Call it with the final content, because markers, headers, and formatting count too.
 
 ## Parameters
 

@@ -6,7 +6,7 @@
 
 # Interface: MarkdownCommandConfig
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:21](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L21)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:22](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/markdown-instruction-formatter.ts#L22)
 
 Configuration for a markdown-based command file.
 
@@ -16,7 +16,7 @@ Configuration for a markdown-based command file.
 
 > `optional` **argumentHint?**: `string`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:27](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L27)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:28](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/markdown-instruction-formatter.ts#L28)
 
 Optional argument hint
 
@@ -26,7 +26,7 @@ Optional argument hint
 
 > **content**: `string`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:29](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L29)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:30](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/markdown-instruction-formatter.ts#L30)
 
 Command content/instructions
 
@@ -36,7 +36,7 @@ Command content/instructions
 
 > **description**: `string`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:25](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L25)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:26](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/markdown-instruction-formatter.ts#L26)
 
 Description
 
@@ -46,6 +46,6 @@ Description
 
 > **name**: `string`
 
-Defined in: [formatters/src/markdown-instruction-formatter.ts:23](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/markdown-instruction-formatter.ts#L23)
+Defined in: [formatters/src/markdown-instruction-formatter.ts:24](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/markdown-instruction-formatter.ts#L24)
 
 Command name (without leading slash)

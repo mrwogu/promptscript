@@ -8,7 +8,7 @@
 
 > **startServer**(`options`): `Promise`\<`void`\>
 
-Defined in: [server/src/server.ts:92](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/server/src/server.ts#L92)
+Defined in: [server/src/server.ts:92](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/server/src/server.ts#L92)
 
 ## Parameters
 

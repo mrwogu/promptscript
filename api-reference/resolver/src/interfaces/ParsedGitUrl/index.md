@@ -6,7 +6,7 @@
 
 # Interface: ParsedGitUrl
 
-Defined in: [resolver/src/git-url-utils.ts:18](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-url-utils.ts#L18)
+Defined in: [resolver/src/git-url-utils.ts:18](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-url-utils.ts#L18)
 
 Parsed Git URL structure.
 
@@ -16,7 +16,7 @@ Parsed Git URL structure.
 
 > **host**: `string`
 
-Defined in: [resolver/src/git-url-utils.ts:24](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-url-utils.ts#L24)
+Defined in: [resolver/src/git-url-utils.ts:24](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-url-utils.ts#L24)
 
 Host (e.g., github.com, gitlab.com)
 
@@ -26,7 +26,7 @@ Host (e.g., github.com, gitlab.com)
 
 > **original**: `string`
 
-Defined in: [resolver/src/git-url-utils.ts:20](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-url-utils.ts#L20)
+Defined in: [resolver/src/git-url-utils.ts:20](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-url-utils.ts#L20)
 
 Full original URL
 
@@ -36,7 +36,7 @@ Full original URL
 
 > **owner**: `string`
 
-Defined in: [resolver/src/git-url-utils.ts:26](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-url-utils.ts#L26)
+Defined in: [resolver/src/git-url-utils.ts:26](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-url-utils.ts#L26)
 
 Repository owner/organization
 
@@ -46,7 +46,7 @@ Repository owner/organization
 
 > `optional` **port?**: `number`
 
-Defined in: [resolver/src/git-url-utils.ts:30](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-url-utils.ts#L30)
+Defined in: [resolver/src/git-url-utils.ts:30](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-url-utils.ts#L30)
 
 Port number (if specified)
 
@@ -56,7 +56,7 @@ Port number (if specified)
 
 > **protocol**: `"ssh"` \| `"https"` \| `"git"`
 
-Defined in: [resolver/src/git-url-utils.ts:22](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-url-utils.ts#L22)
+Defined in: [resolver/src/git-url-utils.ts:22](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-url-utils.ts#L22)
 
 Protocol (https, ssh, git)
 
@@ -66,6 +66,6 @@ Protocol (https, ssh, git)
 
 > **repo**: `string`
 
-Defined in: [resolver/src/git-url-utils.ts:28](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-url-utils.ts#L28)
+Defined in: [resolver/src/git-url-utils.ts:28](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-url-utils.ts#L28)
 
 Repository name (without .git)

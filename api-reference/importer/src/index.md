@@ -26,6 +26,7 @@ and generic markdown files with heuristic section classification.
 - [MergedBlock](https://getpromptscript.dev/api-reference/importer/src/interfaces/MergedBlock/index.md)
 - [MergeResult](https://getpromptscript.dev/api-reference/importer/src/interfaces/MergeResult/index.md)
 - [ModularEmitOptions](https://getpromptscript.dev/api-reference/importer/src/interfaces/ModularEmitOptions/index.md)
+- [MultiImportOptions](https://getpromptscript.dev/api-reference/importer/src/interfaces/MultiImportOptions/index.md)
 - [MultiImportResult](https://getpromptscript.dev/api-reference/importer/src/interfaces/MultiImportResult/index.md)
 - [RoundtripResult](https://getpromptscript.dev/api-reference/importer/src/interfaces/RoundtripResult/index.md)
 - [ScoredSection](https://getpromptscript.dev/api-reference/importer/src/interfaces/ScoredSection/index.md)
@@ -34,7 +35,6 @@ and generic markdown files with heuristic section classification.
 ## Type Aliases
 
 - [DetectedFormat](https://getpromptscript.dev/api-reference/importer/src/type-aliases/DetectedFormat/index.md)
-- [MultiImportOptions](https://getpromptscript.dev/api-reference/importer/src/type-aliases/MultiImportOptions/index.md)
 
 ## Functions
 

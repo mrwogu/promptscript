@@ -6,7 +6,7 @@
 
 # Interface: OutputReadLimit
 
-Defined in: [core/src/output-plan.ts:124](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L124)
+Defined in: [core/src/output-plan.ts:132](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L132)
 
 How much of a file in the plan the tool of one target reads.
 
@@ -16,7 +16,7 @@ How much of a file in the plan the tool of one target reads.
 
 > **maxBytes**: `number`
 
-Defined in: [core/src/output-plan.ts:130](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L130)
+Defined in: [core/src/output-plan.ts:138](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L138)
 
 How many bytes the tool reads.
 
@@ -26,7 +26,7 @@ How many bytes the tool reads.
 
 > **path**: `string`
 
-Defined in: [core/src/output-plan.ts:126](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L126)
+Defined in: [core/src/output-plan.ts:134](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L134)
 
 Normalized path.
 
@@ -36,6 +36,6 @@ Normalized path.
 
 > **target**: `string`
 
-Defined in: [core/src/output-plan.ts:128](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/output-plan.ts#L128)
+Defined in: [core/src/output-plan.ts:136](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L136)
 
 Target whose tool has the limit.

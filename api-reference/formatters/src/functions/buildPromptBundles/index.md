@@ -8,7 +8,7 @@
 
 > **buildPromptBundles**(`program`, `options`, `target`): `BuiltPrompts`
 
-Defined in: [formatters/src/prompt/bundle.ts:297](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/prompt/bundle.ts#L297)
+Defined in: [formatters/src/prompt/bundle.ts:297](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/prompt/bundle.ts#L297)
 
 Build the bundles of every prompt in a resolved program.
 

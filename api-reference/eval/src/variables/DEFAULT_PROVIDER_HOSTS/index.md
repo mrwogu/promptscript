@@ -8,6 +8,6 @@
 
 > `const` **DEFAULT\_PROVIDER\_HOSTS**: readonly `string`[]
 
-Defined in: [eval/src/http-provider.ts:39](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/eval/src/http-provider.ts#L39)
+Defined in: [eval/src/http-provider.ts:39](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/http-provider.ts#L39)
 
 Hosts a provider may call without `--allow-host`.

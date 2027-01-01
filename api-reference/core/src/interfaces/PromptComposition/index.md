@@ -6,7 +6,7 @@
 
 # Interface: PromptComposition
 
-Defined in: [core/src/types/prompts.ts:91](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/prompts.ts#L91)
+Defined in: [core/src/types/prompts.ts:91](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/prompts.ts#L91)
 
 The blocks one prompt composed into its system message, and the files they came from.
 
@@ -16,7 +16,7 @@ The blocks one prompt composed into its system message, and the files they came 
 
 > **blocks**: `object`[]
 
-Defined in: [core/src/types/prompts.ts:95](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/prompts.ts#L95)
+Defined in: [core/src/types/prompts.ts:95](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/prompts.ts#L95)
 
 Composed blocks in composition order
 
@@ -34,6 +34,6 @@ Composed blocks in composition order
 
 > **prompt**: `string`
 
-Defined in: [core/src/types/prompts.ts:93](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/prompts.ts#L93)
+Defined in: [core/src/types/prompts.ts:93](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/prompts.ts#L93)
 
 Prompt id, `<@meta.id>/<key>`

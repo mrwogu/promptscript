@@ -6,7 +6,7 @@
 
 # Interface: ImportCommandOptions
 
-Defined in: [cli/src/commands/import.ts:46](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/commands/import.ts#L46)
+Defined in: [cli/src/commands/import.ts:46](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/commands/import.ts#L46)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [cli/src/commands/import.ts:46](https://github.com/mrwogu/promptscri
 
 > `optional` **dryRun?**: `boolean`
 
-Defined in: [cli/src/commands/import.ts:49](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/commands/import.ts#L49)
+Defined in: [cli/src/commands/import.ts:49](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/commands/import.ts#L49)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [cli/src/commands/import.ts:49](https://github.com/mrwogu/promptscri
 
 > `optional` **force?**: `boolean`
 
-Defined in: [cli/src/commands/import.ts:51](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/commands/import.ts#L51)
+Defined in: [cli/src/commands/import.ts:51](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/commands/import.ts#L51)
 
 ***
 
@@ -30,7 +30,7 @@ Defined in: [cli/src/commands/import.ts:51](https://github.com/mrwogu/promptscri
 
 > `optional` **format?**: `string`
 
-Defined in: [cli/src/commands/import.ts:47](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/commands/import.ts#L47)
+Defined in: [cli/src/commands/import.ts:47](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/commands/import.ts#L47)
 
 ***
 
@@ -38,7 +38,7 @@ Defined in: [cli/src/commands/import.ts:47](https://github.com/mrwogu/promptscri
 
 > `optional` **output?**: `string`
 
-Defined in: [cli/src/commands/import.ts:48](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/commands/import.ts#L48)
+Defined in: [cli/src/commands/import.ts:48](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/commands/import.ts#L48)
 
 ***
 
@@ -46,4 +46,4 @@ Defined in: [cli/src/commands/import.ts:48](https://github.com/mrwogu/promptscri
 
 > `optional` **validate?**: `boolean`
 
-Defined in: [cli/src/commands/import.ts:50](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/commands/import.ts#L50)
+Defined in: [cli/src/commands/import.ts:50](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/commands/import.ts#L50)

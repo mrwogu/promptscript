@@ -6,9 +6,11 @@
 
 # Function: resolveVendoredRepository()
 
-> **resolveVendoredRepository**(`vendorDir`, `repoUrl`, `expectedVersion`, `expectedCommit`): `Promise`\<`string` \| `null`\>
+> **resolveVendoredRepository**(`vendorDir`, `repoUrl`, `expectedVersion`, `expectedCommit`, `__namedParameters?`): `Promise`\<`string` \| `null`\>
 
-Defined in: [resolver/src/vendor-manifest.ts:850](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/vendor-manifest.ts#L850)
+Defined in: [resolver/src/vendor-manifest.ts:936](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/vendor-manifest.ts#L936)
+
+The folder of a vendored repository, after all checks.
 
 ## Parameters
 
@@ -27,6 +29,16 @@ Defined in: [resolver/src/vendor-manifest.ts:850](https://github.com/mrwogu/prom
 ### expectedCommit
 
 `string` \| `null`
+
+### \_\_namedParameters?
+
+#### onRead?
+
+() => `void`
+
+#### withoutGit?
+
+`boolean` = `false`
 
 ## Returns
 

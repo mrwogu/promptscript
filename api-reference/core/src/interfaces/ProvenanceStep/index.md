@@ -6,7 +6,7 @@
 
 # Interface: ProvenanceStep
 
-Defined in: [core/src/types/provenance.ts:29](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/provenance.ts#L29)
+Defined in: [core/src/types/provenance.ts:39](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/provenance.ts#L39)
 
 One operation recorded for a resolved value.
 
@@ -16,7 +16,7 @@ One operation recorded for a resolved value.
 
 > `readonly` **action**: [`ProvenanceAction`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ProvenanceAction/index.md)
 
-Defined in: [core/src/types/provenance.ts:31](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/provenance.ts#L31)
+Defined in: [core/src/types/provenance.ts:41](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/provenance.ts#L41)
 
 ***
 
@@ -24,7 +24,7 @@ Defined in: [core/src/types/provenance.ts:31](https://github.com/mrwogu/promptsc
 
 > `readonly` `optional` **alias?**: `string`
 
-Defined in: [core/src/types/provenance.ts:36](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/provenance.ts#L36)
+Defined in: [core/src/types/provenance.ts:46](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/provenance.ts#L46)
 
 ***
 
@@ -32,7 +32,7 @@ Defined in: [core/src/types/provenance.ts:36](https://github.com/mrwogu/promptsc
 
 > `readonly` **chain**: readonly [`ProvenanceLink`](https://getpromptscript.dev/api-reference/core/src/interfaces/ProvenanceLink/index.md)[]
 
-Defined in: [core/src/types/provenance.ts:37](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/provenance.ts#L37)
+Defined in: [core/src/types/provenance.ts:49](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/provenance.ts#L49)
 
 ***
 
@@ -40,7 +40,7 @@ Defined in: [core/src/types/provenance.ts:37](https://github.com/mrwogu/promptsc
 
 > `readonly` **operation**: [`ProvenanceOperation`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ProvenanceOperation/index.md)
 
-Defined in: [core/src/types/provenance.ts:30](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/provenance.ts#L30)
+Defined in: [core/src/types/provenance.ts:40](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/provenance.ts#L40)
 
 ***
 
@@ -48,7 +48,17 @@ Defined in: [core/src/types/provenance.ts:30](https://github.com/mrwogu/promptsc
 
 > `readonly` `optional` **reference?**: `string`
 
-Defined in: [core/src/types/provenance.ts:35](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/provenance.ts#L35)
+Defined in: [core/src/types/provenance.ts:45](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/provenance.ts#L45)
+
+***
+
+### removed?
+
+> `readonly` `optional` **removed?**: [`RemovedValue`](https://getpromptscript.dev/api-reference/core/src/interfaces/RemovedValue/index.md)
+
+Defined in: [core/src/types/provenance.ts:48](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/provenance.ts#L48)
+
+The list item, field or text which a `removed` step took away from this value.
 
 ***
 
@@ -56,7 +66,7 @@ Defined in: [core/src/types/provenance.ts:35](https://github.com/mrwogu/promptsc
 
 > `readonly` **source**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/provenance.ts:32](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/provenance.ts#L32)
+Defined in: [core/src/types/provenance.ts:42](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/provenance.ts#L42)
 
 ***
 
@@ -64,7 +74,7 @@ Defined in: [core/src/types/provenance.ts:32](https://github.com/mrwogu/promptsc
 
 > `readonly` `optional` **strategy?**: `string`
 
-Defined in: [core/src/types/provenance.ts:33](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/provenance.ts#L33)
+Defined in: [core/src/types/provenance.ts:43](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/provenance.ts#L43)
 
 ***
 
@@ -72,7 +82,7 @@ Defined in: [core/src/types/provenance.ts:33](https://github.com/mrwogu/promptsc
 
 > `readonly` `optional` **target?**: `string`
 
-Defined in: [core/src/types/provenance.ts:34](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/provenance.ts#L34)
+Defined in: [core/src/types/provenance.ts:44](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/provenance.ts#L44)
 
 ***
 
@@ -80,6 +90,6 @@ Defined in: [core/src/types/provenance.ts:34](https://github.com/mrwogu/promptsc
 
 > `readonly` `optional` **trace?**: [`ProvenanceTrace`](https://getpromptscript.dev/api-reference/core/src/interfaces/ProvenanceTrace/index.md)
 
-Defined in: [core/src/types/provenance.ts:39](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/provenance.ts#L39)
+Defined in: [core/src/types/provenance.ts:51](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/provenance.ts#L51)
 
 Transitive trace carried by a composition step.

@@ -8,7 +8,7 @@
 
 > **resolveWindowsProgram**(`name`, `pathValue`, `exists?`): `string` \| `undefined`
 
-Defined in: [resolver/src/git-executable.ts:24](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-executable.ts#L24)
+Defined in: [resolver/src/git-executable.ts:24](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-executable.ts#L24)
 
 The absolute path of a program on Windows, from the fully qualified entries of PATH only.
 Windows looks in the child's working directory, the user's checkout, before PATH, so a

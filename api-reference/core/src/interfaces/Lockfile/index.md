@@ -6,7 +6,7 @@
 
 # Interface: Lockfile
 
-Defined in: [core/src/types/lockfile.ts:36](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/lockfile.ts#L36)
+Defined in: [core/src/types/lockfile.ts:36](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/lockfile.ts#L36)
 
 PromptScript lockfile (promptscript.lock).
 Pins all remote dependencies to exact commits for reproducible builds.
@@ -17,7 +17,7 @@ Pins all remote dependencies to exact commits for reproducible builds.
 
 > **dependencies**: `Record`\<`string`, [`LockfileDependency`](https://getpromptscript.dev/api-reference/core/src/interfaces/LockfileDependency/index.md)\>
 
-Defined in: [core/src/types/lockfile.ts:40](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/lockfile.ts#L40)
+Defined in: [core/src/types/lockfile.ts:40](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/lockfile.ts#L40)
 
 Map of repo URL to locked dependency
 
@@ -27,7 +27,7 @@ Map of repo URL to locked dependency
 
 > `optional` **references?**: `Record`\<`string`, [`LockfileReference`](https://getpromptscript.dev/api-reference/core/src/interfaces/LockfileReference/index.md)\>
 
-Defined in: [core/src/types/lockfile.ts:42](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/lockfile.ts#L42)
+Defined in: [core/src/types/lockfile.ts:42](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/lockfile.ts#L42)
 
 Map of reference key to integrity hash (optional, for registry reference files)
 
@@ -37,6 +37,6 @@ Map of reference key to integrity hash (optional, for registry reference files)
 
 > **version**: `number`
 
-Defined in: [core/src/types/lockfile.ts:38](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/lockfile.ts#L38)
+Defined in: [core/src/types/lockfile.ts:38](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/lockfile.ts#L38)
 
 Lockfile format version. Use type guard `isValidLockfile()` after parsing.

@@ -22,10 +22,16 @@ security scan, and it writes `AGENTS.md` together with the formats of every othe
 
 ## Can I start from the instruction files I already have?
 
-Yes. `prs import` converts an existing `CLAUDE.md`, Copilot, Cursor, or `AGENTS.md` file,
-`prs migrate` imports a whole project, and the built-in `promptscript` skill lets your AI
-agent do the migration for you. See [Import Existing Instructions](https://getpromptscript.dev/guides/import/index.md) and the
-[Migration Guide](https://getpromptscript.dev/guides/migration/index.md).
+Yes. `prs migrate --static` imports a whole project: `CLAUDE.md`, `AGENTS.md`, Copilot, and Cursor
+rules, or a project of [Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/index.md) or [rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/index.md). `prs import` converts a single file, and the built-in
+`promptscript` skill lets your AI agent do the migration for you. See
+[Import Existing Instructions](https://getpromptscript.dev/guides/import/index.md) and the [Migration Guide](https://getpromptscript.dev/guides/migration/index.md).
+
+## Is there an editor extension?
+
+Yes, for VS Code. It shows errors while you type, suggests blocks, fields, and values, formats `.prs`
+files, and opens local imports. It starts no program of your project and does not use the network. On
+vscode.dev you get the highlighting only. See [VS Code Extension](https://getpromptscript.dev/guides/vscode/index.md).
 
 ## Does PromptScript send my prompts anywhere?
 

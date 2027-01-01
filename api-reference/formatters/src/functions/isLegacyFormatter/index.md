@@ -8,7 +8,7 @@
 
 > **isLegacyFormatter**(`formatter`): `formatter is LegacyFormatter`
 
-Defined in: [formatters/src/formatter-adapter.ts:27](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/formatters/src/formatter-adapter.ts#L27)
+Defined in: [formatters/src/formatter-adapter.ts:28](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/formatter-adapter.ts#L28)
 
 ## Parameters
 

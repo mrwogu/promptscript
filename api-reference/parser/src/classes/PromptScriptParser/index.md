@@ -6,7 +6,7 @@
 
 # Class: PromptScriptParser
 
-Defined in: [parser/src/grammar/parser.ts:53](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/parser/src/grammar/parser.ts#L53)
+Defined in: [parser/src/grammar/parser.ts:56](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/grammar/parser.ts#L56)
 
 PromptScript CST Parser.
 
@@ -23,7 +23,7 @@ Uses Chevrotain's CstParser with error recovery enabled.
 
 > **new PromptScriptParser**(): `PromptScriptParser`
 
-Defined in: [parser/src/grammar/parser.ts:61](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/parser/src/grammar/parser.ts#L61)
+Defined in: [parser/src/grammar/parser.ts:66](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/grammar/parser.ts#L66)
 
 #### Returns
 
@@ -39,7 +39,7 @@ Defined in: [parser/src/grammar/parser.ts:61](https://github.com/mrwogu/promptsc
 
 > **program**: `ParserMethod`\<\[\], `CstNode`\>
 
-Defined in: [parser/src/grammar/parser.ts:75](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/parser/src/grammar/parser.ts#L75)
+Defined in: [parser/src/grammar/parser.ts:105](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/grammar/parser.ts#L105)
 
 program
   : metaBlock? (inheritDecl | useDecl | extendBlock | overrideBlock | block)*

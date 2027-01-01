@@ -8,7 +8,7 @@
 
 > **GithubVersion** = `"simple"` \| `"multifile"` \| `"full"`
 
-Defined in: [core/src/types/config.ts:62](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/config.ts#L62)
+Defined in: [core/src/types/config.ts:62](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/config.ts#L62)
 
 GitHub Copilot output format versions.
 - `simple`: Single file output (.github/copilot-instructions.md)

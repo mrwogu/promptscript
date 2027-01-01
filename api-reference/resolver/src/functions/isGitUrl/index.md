@@ -8,7 +8,7 @@
 
 > **isGitUrl**(`url`): `boolean`
 
-Defined in: [resolver/src/git-url-utils.ts:85](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-url-utils.ts#L85)
+Defined in: [resolver/src/git-url-utils.ts:85](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-url-utils.ts#L85)
 
 Check if a URL is a Git repository URL.
 

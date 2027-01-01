@@ -8,7 +8,7 @@
 
 > **normalizeGitUrl**(`url`): `string`
 
-Defined in: [resolver/src/git-url-utils.ts:417](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-url-utils.ts#L417)
+Defined in: [resolver/src/git-url-utils.ts:417](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-url-utils.ts#L417)
 
 Normalize a Git URL to a canonical HTTPS form.
 

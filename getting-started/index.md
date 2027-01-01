@@ -5,14 +5,17 @@ AI coding tool reads, such as `CLAUDE.md` or `.github/copilot-instructions.md`.
 
 ## Choose Your Path
 
-| Your situation                                                     | Go to                                                                                                        |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| New to PromptScript, no instruction files yet                      | [Installation](#installation), then [Quick Start: New Projects](#quick-start-new-projects)                    |
-| You already have `CLAUDE.md`, `AGENTS.md`, Copilot or Cursor rules | [Quick Start: Migrating Existing Projects](#quick-start-migrating-existing-projects)                         |
-| You want to try it without installing                              | [Playground](/playground/)                                                                                   |
-| You use PromptScript 1.15                                          | [Upgrade 1.15 to 1.16](https://getpromptscript.dev/guides/upgrade-1-15-to-1-16/index.md)                                                       |
-| You use PromptScript 1.29 or 1.30                                  | [Upgrade 1.29 or 1.30 to 2.0](https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/index.md)                                                 |
-| You look up syntax                                                 | [Language Reference](https://getpromptscript.dev/reference/language/index.md)                                                                  |
+| Your situation                                                     | Go to                                                                                      |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| New to PromptScript, no instruction files yet                      | [Installation](#installation), then [Quick Start: New Projects](#quick-start-new-projects) |
+| You already have `CLAUDE.md`, `AGENTS.md`, Copilot or Cursor rules | [Quick Start: Migrating Existing Projects](#quick-start-migrating-existing-projects)       |
+| You use Ruler                                                      | [Migrate from Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/index.md)                                         |
+| You use rulesync                                                   | [Migrate from rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/index.md)                                   |
+| You use PromptScript 2.0                                           | [What Is New in 2.1](https://getpromptscript.dev/guides/whats-new-2-1/index.md)                                              |
+| You want to try it without installing                              | [Playground](/playground/)                                                                 |
+| You use PromptScript 1.15                                          | [Upgrade 1.15 to 1.16](https://getpromptscript.dev/guides/upgrade-1-15-to-1-16/index.md)                                     |
+| You use PromptScript 1.29 or 1.30                                  | [Upgrade 1.29 or 1.30 to 2.0](https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/index.md)                               |
+| You look up syntax                                                 | [Language Reference](https://getpromptscript.dev/reference/language/index.md)                                                |
 
 New words like target, block, or registry are explained in the [Glossary](https://getpromptscript.dev/glossary/index.md).
 
@@ -147,6 +150,14 @@ Replace the content of `.promptscript/project.prs`:
 - `@standards` has the rules to follow, in groups you name yourself.
 - `@restrictions` has the things to never do.
 
+Two things help you to write: the [VS Code extension](https://getpromptscript.dev/guides/vscode/index.md) shows errors and suggestions
+while you type, and the `promptscript` skill lets your AI tool write the source. In Claude Code, for
+example:
+
+```text
+/promptscript add a rule that every new route needs a contract test
+```
+
 ### 3. Validate
 
 ```bash
@@ -260,8 +271,13 @@ Next, [add a skill, an agent and an MCP server](https://getpromptscript.dev/guid
 
 ## Quick Start: Migrating Existing Projects
 
-In a project which has `CLAUDE.md`, `.cursorrules` or other instruction files, see first what would
-happen. Nothing is written:
+`prs migrate` reads:
+
+- `CLAUDE.md`, `AGENTS.md`, GitHub Copilot and Cursor rules, see [the formats](https://getpromptscript.dev/guides/import/index.md)
+- whole projects of [Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/index.md) and
+  [rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/index.md)
+
+See first what would happen. Nothing is written:
 
 ```bash
 prs migrate --static --dry-run
@@ -275,7 +291,10 @@ prs validate --strict
 prs compile --dry-run
 ```
 
-Your old files are not changed by this. The dry run of `prs compile` marks each file which
+Your old files are not changed by this. `prs migrate` also adds the `promptscript` skill, so you can ask
+your AI tool to sort the imported rules. In a project which has a `promptscript.yaml` already,
+`prs migrate --static` does not add it. There `prs compile` writes the skill, unless
+[`includePromptScriptSkill`](https://getpromptscript.dev/reference/config/index.md#includepromptscriptskill) is `false`. The dry run of `prs compile` marks each file which
 PromptScript did not write as a conflict:
 
 ```text

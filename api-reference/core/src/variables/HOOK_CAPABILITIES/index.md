@@ -8,7 +8,7 @@
 
 > `const` **HOOK\_CAPABILITIES**: `object`
 
-Defined in: [core/src/hook-capabilities.ts:67](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/hook-capabilities.ts#L67)
+Defined in: [core/src/hook-capabilities.ts:67](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/hook-capabilities.ts#L67)
 
 Audited lifecycle-hook capabilities for every built-in formatter target.
 
@@ -712,7 +712,7 @@ custom agent, which would change target behavior beyond hook installation.
 
 #### cursor.terminal.toolNames
 
-> `readonly` **toolNames**: readonly \[`"run_terminal_cmd"`\]
+> `readonly` **toolNames**: readonly \[`"Shell"`, `"run_terminal_cmd"`\]
 
 #### cursor.timeoutUnit
 

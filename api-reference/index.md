@@ -15,6 +15,7 @@
 - [eval/src](https://getpromptscript.dev/api-reference/eval/src/index.md)
 - [formatters/src](https://getpromptscript.dev/api-reference/formatters/src/index.md)
 - [importer/src](https://getpromptscript.dev/api-reference/importer/src/index.md)
+- [language-server/src](https://getpromptscript.dev/api-reference/language-server/src/index.md)
 - [parser/src](https://getpromptscript.dev/api-reference/parser/src/index.md)
 - [resolver/src](https://getpromptscript.dev/api-reference/resolver/src/index.md)
 - [server/src](https://getpromptscript.dev/api-reference/server/src/index.md)

@@ -8,7 +8,7 @@
 
 > **repositoryAddress**(`url`): `string`
 
-Defined in: [core/src/file-origin.ts:57](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/file-origin.ts#L57)
+Defined in: [core/src/file-origin.ts:57](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/file-origin.ts#L57)
 
 The one spelling of the address a repository is fetched from: host and path, without user,
 default port, query, fragment or `.git`. HTTPS and SSH give the same address. `http://`,

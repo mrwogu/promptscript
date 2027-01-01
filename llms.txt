@@ -11,17 +11,20 @@ Every page below is plain Markdown. The whole documentation in one file: https:/
 - [Getting Started](https://getpromptscript.dev/getting-started/index.md): Install the PromptScript CLI, create your first .prs file, and compile native instructions for Claude Code, GitHub Copilot, Cursor, and 47 more AI coding agents.
 - [Add a Skill, an Agent and an MCP Server](https://getpromptscript.dev/guides/first-capabilities/index.md): Add a skill, an agent and an MCP server to a PromptScript project, compile them for Claude Code, GitHub Copilot and Cursor, and read the target warnings.
 - [PromptScript vs Manual Configuration](https://getpromptscript.dev/guides/vs-manual/index.md): Compare managing AI instructions manually vs with PromptScript
+- [What Is New in 2.1](https://getpromptscript.dev/guides/whats-new-2-1/index.md): What you get when you update PromptScript from 2.0 to 2.1 - help while you write in VS Code, entries for some tools, a move from Ruler or rulesync, and a scan of all text files of a skill.
 - [What Is New in 2.0](https://getpromptscript.dev/guides/whats-new-2-0/index.md): What you get when you update PromptScript from 1.29 or 1.30 to 2.0, with short examples of the new features and the most useful fixes.
 - [Enterprise Tutorial: Building Layered AI Infrastructure](https://getpromptscript.dev/tutorial/index.md): Step-by-step enterprise tutorial: build organization, team, and project layers in PromptScript and compile them to native AI agent configuration.
 - [Real-Life Tutorial: Checkout Service](https://getpromptscript.dev/examples/real-life-checkout-service/index.md): Roll out PromptScript in a production checkout service with shared policy, payment-specific rules, native agents, CI drift checks, safe takeover, and rollback.
-- [VS Code Extension](https://getpromptscript.dev/guides/vscode/index.md): Install the PromptScript extension for VS Code, see what it highlights in .prs files, and check and compile your files while you edit.
+- [VS Code Extension](https://getpromptscript.dev/guides/vscode/index.md): Install the PromptScript extension for VS Code, see what it highlights in .prs files, and get errors, completion, navigation, formatting and an outline while you edit.
 - [Glossary](https://getpromptscript.dev/glossary/index.md): Plain-language definitions of PromptScript terms: .prs files, blocks, targets, formatters, inheritance, registries, skills, agents, MCP servers, hooks, overlays, and policies.
 - [FAQ & Troubleshooting](https://getpromptscript.dev/guides/faq/index.md): Answers to common PromptScript questions: supported AI tools, AGENTS.md, migration, privacy, installation, inheritance, private registries, CI/CD, and common errors.
 
 ## Migrate
 
 - [Importing Existing AI Instructions](https://getpromptscript.dev/guides/import/index.md): Convert CLAUDE.md, GitHub Copilot, Cursor, and other AI instruction files into PromptScript
-- [Migration Guide](https://getpromptscript.dev/guides/migration/index.md): Migrate existing CLAUDE.md, Copilot, and Cursor instructions to PromptScript step by step, then compile them back to every AI tool.
+- [Migrate from Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/index.md): Turn a .ruler folder with its rules, skills, subagents, MCP servers and ruler.toml into a PromptScript project with prs migrate.
+- [Migrate from rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/index.md): Turn a .rulesync folder with its rules, commands, subagents, skills, MCP servers, hooks and permissions into a PromptScript project with prs migrate.
+- [Migration Guide](https://getpromptscript.dev/guides/migration/index.md): Migrate existing CLAUDE.md, Copilot, and Cursor instructions, or a Ruler or rulesync project, to PromptScript step by step, then compile them back to every AI tool.
 - [AI Migration Best Practices](https://getpromptscript.dev/guides/ai-migration-best-practices/index.md): Guidelines for AI models performing PromptScript migration
 - [Upgrade 1.15 to 1.16](https://getpromptscript.dev/guides/upgrade-1-15-to-1-16/index.md): Safe upgrade workflow for PromptScript syntax, block shapes, replacement operations, and Factory hooks
 - [Upgrade 1.29 or 1.30 to 2.0](https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/index.md): Breaking changes in PromptScript 2.0 which can stop a project which worked with 1.29 or 1.30, how to see if you are affected, and how to fix it.

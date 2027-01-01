@@ -8,7 +8,7 @@
 
 > **repositoryKey**(`url`): `string`
 
-Defined in: [resolver/src/lock-credentials.ts:42](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/lock-credentials.ts#L42)
+Defined in: [resolver/src/lock-credentials.ts:42](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/lock-credentials.ts#L42)
 
 The name of a repository in comparisons and lookups, the same for all the
 ways to write its URL: with or without credentials, a scheme, the SSH form or

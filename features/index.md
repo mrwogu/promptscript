@@ -123,6 +123,35 @@ Use the [target platform matrix](https://getpromptscript.dev/features/target-pla
 - [Hooks and Workflows](https://getpromptscript.dev/features/automation/index.md) - lifecycle automation and repeatable procedures
 - [Target Platforms](https://getpromptscript.dev/features/target-platforms/index.md) - 50 coding agent targets, two prompt targets, and output families
 
+## Choose the Targets of an Entry
+
+An entry goes to every target which can write it. With `onlyFor` it goes only to the targets you name.
+It needs syntax `1.8.0`:
+
+```promptscript
+@meta {
+  id: "checkout-service"
+  syntax: "1.8.0"
+}
+
+@skills {
+  release-notes: {
+    description: "Write release notes from merged pull requests"
+    onlyFor: ["claude"]
+    content: "List the user-facing changes first."
+  }
+}
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJFMcMRgGtmAVywBaODGoA3CIxjyxEuAE92GQrPkBGCgA4KABhOsAvmLHc4y6FBwwqaC1DCwGDqarMwccLKi4hKCUvCM1BBoWBBstiAA6hkcoeEwkTCCMXGCYNTMJIJ81ADmMFKCaGpQUCUAjmrwWHDuyYJsUOYAYszUssjyjFAYaqnyALohEizsnFh5ADIQcFiCuBVqOtSaYBiMEKzNgow4GA-wNRC0WBQjgl6eIA8awYu2o5nwRFI5BgVFoIAYel0cByrHwdkBQA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
+
+It works for guards, skills, agents, shortcuts, commands, MCP servers and hooks. See
+[Entries for Some Targets](https://getpromptscript.dev/reference/language/index.md#entries-for-some-targets).
+
 ## Compile One or Many Projects
 
 Compile configured targets:

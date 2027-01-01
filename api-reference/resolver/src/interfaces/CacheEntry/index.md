@@ -6,7 +6,7 @@
 
 # Interface: CacheEntry
 
-Defined in: [resolver/src/git-cache-manager.ts:41](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-cache-manager.ts#L41)
+Defined in: [resolver/src/git-cache-manager.ts:41](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-cache-manager.ts#L41)
 
 Cache entry with metadata and path information.
 
@@ -16,7 +16,7 @@ Cache entry with metadata and path information.
 
 > **isStale**: `boolean`
 
-Defined in: [resolver/src/git-cache-manager.ts:47](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-cache-manager.ts#L47)
+Defined in: [resolver/src/git-cache-manager.ts:47](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-cache-manager.ts#L47)
 
 Whether the cache is stale (beyond TTL)
 
@@ -26,7 +26,7 @@ Whether the cache is stale (beyond TTL)
 
 > **metadata**: [`CacheMetadata`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/CacheMetadata/index.md)
 
-Defined in: [resolver/src/git-cache-manager.ts:45](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-cache-manager.ts#L45)
+Defined in: [resolver/src/git-cache-manager.ts:45](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-cache-manager.ts#L45)
 
 Cache metadata
 
@@ -36,6 +36,6 @@ Cache metadata
 
 > **path**: `string`
 
-Defined in: [resolver/src/git-cache-manager.ts:43](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-cache-manager.ts#L43)
+Defined in: [resolver/src/git-cache-manager.ts:43](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-cache-manager.ts#L43)
 
 Path to the cached repository

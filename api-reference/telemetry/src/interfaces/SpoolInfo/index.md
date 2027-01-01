@@ -6,7 +6,7 @@
 
 # Interface: SpoolInfo
 
-Defined in: [telemetry/src/types.ts:74](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/telemetry/src/types.ts#L74)
+Defined in: [telemetry/src/types.ts:74](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/telemetry/src/types.ts#L74)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [telemetry/src/types.ts:74](https://github.com/mrwogu/promptscript/b
 
 > **bytes**: `number`
 
-Defined in: [telemetry/src/types.ts:76](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/telemetry/src/types.ts#L76)
+Defined in: [telemetry/src/types.ts:76](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/telemetry/src/types.ts#L76)
 
 ***
 
@@ -22,4 +22,4 @@ Defined in: [telemetry/src/types.ts:76](https://github.com/mrwogu/promptscript/b
 
 > **records**: `number`
 
-Defined in: [telemetry/src/types.ts:75](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/telemetry/src/types.ts#L75)
+Defined in: [telemetry/src/types.ts:75](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/telemetry/src/types.ts#L75)

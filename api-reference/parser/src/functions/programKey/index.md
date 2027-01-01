@@ -8,7 +8,7 @@
 
 > **programKey**(`program`): `string`
 
-Defined in: [parser/src/program-key.ts:52](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/parser/src/program-key.ts#L52)
+Defined in: [parser/src/program-key.ts:52](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/program-key.ts#L52)
 
 The program as JSON without source positions, to tell whether two sources mean
 the same. Syntax feature usages are reduced to the set of feature names: a

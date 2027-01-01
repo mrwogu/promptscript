@@ -6,9 +6,9 @@
 
 # Function: isReservedWord()
 
-> **isReservedWord**(`word`): word is "string" \| "number" \| "boolean" \| "identity" \| "context" \| "standards" \| "restrictions" \| "knowledge" \| "shortcuts" \| "commands" \| "guards" \| "params" \| "skills" \| "local" \| "agents" \| "workflows" \| "hooks" \| "mcpServers" \| "plugins" \| "prompts" \| "examples" \| "inherit" \| "use" \| "extend" \| "list" \| "enum" \| "range" \| "meta" \| "as" \| "true" \| "false" \| "null"
+> **isReservedWord**(`word`): word is "string" \| "number" \| "boolean" \| "params" \| "identity" \| "context" \| "standards" \| "restrictions" \| "knowledge" \| "shortcuts" \| "commands" \| "guards" \| "skills" \| "agents" \| "local" \| "workflows" \| "prompts" \| "examples" \| "null" \| "range" \| "enum" \| "list" \| "mcpServers" \| "hooks" \| "plugins" \| "meta" \| "inherit" \| "use" \| "extend" \| "as" \| "true" \| "false"
 
-Defined in: [core/src/types/constants.ts:83](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/types/constants.ts#L83)
+Defined in: [core/src/types/constants.ts:83](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/constants.ts#L83)
 
 Check if a string is a reserved word.
 
@@ -22,6 +22,6 @@ String to check
 
 ## Returns
 
-word is "string" \| "number" \| "boolean" \| "identity" \| "context" \| "standards" \| "restrictions" \| "knowledge" \| "shortcuts" \| "commands" \| "guards" \| "params" \| "skills" \| "local" \| "agents" \| "workflows" \| "hooks" \| "mcpServers" \| "plugins" \| "prompts" \| "examples" \| "inherit" \| "use" \| "extend" \| "list" \| "enum" \| "range" \| "meta" \| "as" \| "true" \| "false" \| "null"
+word is "string" \| "number" \| "boolean" \| "params" \| "identity" \| "context" \| "standards" \| "restrictions" \| "knowledge" \| "shortcuts" \| "commands" \| "guards" \| "skills" \| "agents" \| "local" \| "workflows" \| "prompts" \| "examples" \| "null" \| "range" \| "enum" \| "list" \| "mcpServers" \| "hooks" \| "plugins" \| "meta" \| "inherit" \| "use" \| "extend" \| "as" \| "true" \| "false"
 
 True if the word is reserved

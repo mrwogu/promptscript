@@ -8,7 +8,7 @@
 
 > **createCanonicalOverrideBlock**(`targetPath`, `replacement`, `loc`): [`CanonicalOverrideBlock`](https://getpromptscript.dev/api-reference/core/src/interfaces/CanonicalOverrideBlock/index.md)
 
-Defined in: [core/src/canonical-ast.ts:2180](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/canonical-ast.ts#L2180)
+Defined in: [core/src/canonical-ast.ts:2182](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/canonical-ast.ts#L2182)
 
 ## Parameters
 

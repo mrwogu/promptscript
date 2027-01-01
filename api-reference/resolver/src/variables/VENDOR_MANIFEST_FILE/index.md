@@ -8,4 +8,4 @@
 
 > `const` **VENDOR\_MANIFEST\_FILE**: `".vendor-manifest.json"` = `'.vendor-manifest.json'`
 
-Defined in: [resolver/src/vendor-manifest.ts:19](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/vendor-manifest.ts#L19)
+Defined in: [resolver/src/vendor-manifest.ts:21](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/vendor-manifest.ts#L21)

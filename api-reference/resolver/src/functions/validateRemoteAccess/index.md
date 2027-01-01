@@ -8,7 +8,7 @@
 
 > **validateRemoteAccess**(`repoUrl`, `ref?`, `options?`): `Promise`\<[`RemoteValidation`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/RemoteValidation/index.md)\>
 
-Defined in: [resolver/src/git-registry.ts:2177](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-registry.ts#L2177)
+Defined in: [resolver/src/git-registry.ts:2177](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-registry.ts#L2177)
 
 Validate that a remote Git repository is accessible via `git ls-remote`.
 

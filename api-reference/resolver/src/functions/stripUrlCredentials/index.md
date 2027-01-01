@@ -8,7 +8,7 @@
 
 > **stripUrlCredentials**(`url`): `string`
 
-Defined in: [resolver/src/git-url-utils.ts:670](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/git-url-utils.ts#L670)
+Defined in: [resolver/src/git-url-utils.ts:670](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-url-utils.ts#L670)
 
 One repository URL without its user name and password. The value is not split
 into words, so the password may hold any character but `/`, `?` and `#`.

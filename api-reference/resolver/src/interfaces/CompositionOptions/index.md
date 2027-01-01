@@ -6,7 +6,7 @@
 
 # Interface: CompositionOptions
 
-Defined in: [resolver/src/skill-composition.ts:51](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/skill-composition.ts#L51)
+Defined in: [resolver/src/skill-composition.ts:54](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/skill-composition.ts#L54)
 
 Options for skill composition resolution.
 
@@ -16,7 +16,7 @@ Options for skill composition resolution.
 
 > **currentFile**: `string`
 
-Defined in: [resolver/src/skill-composition.ts:60](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/skill-composition.ts#L60)
+Defined in: [resolver/src/skill-composition.ts:63](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/skill-composition.ts#L63)
 
 Absolute path of the file being resolved (for cycle detection).
 
@@ -26,9 +26,29 @@ Absolute path of the file being resolved (for cycle detection).
 
 > `optional` **depth?**: `number`
 
-Defined in: [resolver/src/skill-composition.ts:66](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/skill-composition.ts#L66)
+Defined in: [resolver/src/skill-composition.ts:69](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/skill-composition.ts#L69)
 
 Current nesting depth (0-based).
+
+***
+
+### filled?
+
+> `optional` **filled?**: [`FilledText`](https://getpromptscript.dev/api-reference/core/src/classes/FilledText/index.md)
+
+Defined in: [resolver/src/skill-composition.ts:75](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/skill-composition.ts#L75)
+
+Counts what parameters fill, for the whole resolution.
+
+***
+
+### hasTargetLists?
+
+> `optional` **hasTargetLists?**: `boolean`
+
+Defined in: [resolver/src/skill-composition.ts:71](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/skill-composition.ts#L71)
+
+Whether the composing file has a syntax version with `onlyFor`.
 
 ***
 
@@ -36,7 +56,7 @@ Current nesting depth (0-based).
 
 > `optional` **projectRoot?**: `string`
 
-Defined in: [resolver/src/skill-composition.ts:62](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/skill-composition.ts#L62)
+Defined in: [resolver/src/skill-composition.ts:65](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/skill-composition.ts#L65)
 
 Project root used to build portable `composed-from` markers.
 
@@ -46,7 +66,7 @@ Project root used to build portable `composed-from` markers.
 
 > `optional` **resolutionStack?**: `Set`\<`string`\>
 
-Defined in: [resolver/src/skill-composition.ts:64](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/skill-composition.ts#L64)
+Defined in: [resolver/src/skill-composition.ts:67](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/skill-composition.ts#L67)
 
 Accumulated resolution stack for cycle detection.
 
@@ -56,7 +76,7 @@ Accumulated resolution stack for cycle detection.
 
 > **resolveFile**: (`absPath`, `context?`) => `Promise`\<[`Program`](https://getpromptscript.dev/api-reference/core/src/interfaces/Program/index.md) \| `ResolvedCompositionFile`\>
 
-Defined in: [resolver/src/skill-composition.ts:53](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/skill-composition.ts#L53)
+Defined in: [resolver/src/skill-composition.ts:56](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/skill-composition.ts#L56)
 
 Resolve a sub-skill file through the full resolver pipeline.
 
@@ -80,7 +100,7 @@ Resolve a sub-skill file through the full resolver pipeline.
 
 > **resolvePath**: (`ref`, `fromFile`) => `string`
 
-Defined in: [resolver/src/skill-composition.ts:58](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/skill-composition.ts#L58)
+Defined in: [resolver/src/skill-composition.ts:61](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/skill-composition.ts#L61)
 
 Resolve a path reference string to an absolute path.
 
@@ -104,6 +124,6 @@ Resolve a path reference string to an absolute path.
 
 > `optional` **skillNames?**: `ReadonlySet`\<`string`\>
 
-Defined in: [resolver/src/skill-composition.ts:68](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/skill-composition.ts#L68)
+Defined in: [resolver/src/skill-composition.ts:73](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/skill-composition.ts#L73)
 
 The skills which get the phases. Every skill of the block when it is not set.

@@ -8,7 +8,7 @@
 
 > **normalizeModelName**(`name`): `string`
 
-Defined in: [core/src/model-catalog.ts:73](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/model-catalog.ts#L73)
+Defined in: [core/src/model-catalog.ts:73](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/model-catalog.ts#L73)
 
 Normalize a model name for catalog lookups.
 

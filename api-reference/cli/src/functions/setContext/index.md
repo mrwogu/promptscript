@@ -8,7 +8,7 @@
 
 > **setContext**(`context`): `void`
 
-Defined in: [cli/src/output/console.ts:52](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/output/console.ts#L52)
+Defined in: [cli/src/output/console.ts:52](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/output/console.ts#L52)
 
 Set the global CLI context.
 

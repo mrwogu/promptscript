@@ -8,7 +8,7 @@
 
 > **readMetaGovernance**(`fields`): [`GovernanceMeta`](https://getpromptscript.dev/api-reference/core/src/interfaces/GovernanceMeta/index.md)
 
-Defined in: [core/src/prompt-definitions.ts:499](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/prompt-definitions.ts#L499)
+Defined in: [core/src/prompt-definitions.ts:533](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/prompt-definitions.ts#L533)
 
 Read the governance defaults of `@meta`. Invalid values are left out, see
 [validateGovernanceFields](https://getpromptscript.dev/api-reference/core/src/functions/validateGovernanceFields/index.md) for the messages.

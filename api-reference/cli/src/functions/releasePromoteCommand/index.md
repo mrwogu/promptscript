@@ -8,7 +8,7 @@
 
 > **releasePromoteCommand**(`reference`, `options`): `Promise`\<`void`\>
 
-Defined in: [cli/src/commands/release/promote.ts:276](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/cli/src/commands/release/promote.ts#L276)
+Defined in: [cli/src/commands/release/promote.ts:276](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/commands/release/promote.ts#L276)
 
 Point the label of an environment at a bundle. The first environment recompiles the
 source with policies and accepts only the hash it produces; every later one takes the

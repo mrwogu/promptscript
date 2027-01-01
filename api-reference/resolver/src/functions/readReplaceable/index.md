@@ -8,7 +8,7 @@
 
 > **readReplaceable**\<`T`\>(`locate`, `read`, `mustSettle?`): `Promise`\<`T`\>
 
-Defined in: [resolver/src/checkout-swap.ts:102](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/resolver/src/checkout-swap.ts#L102)
+Defined in: [resolver/src/checkout-swap.ts:102](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/checkout-swap.ts#L102)
 
 Read from a folder which another run can replace at any time. During the swap there is no
 folder, and after it the replaced one is deleted. So an answer, also an error, counts only

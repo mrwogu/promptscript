@@ -8,7 +8,7 @@
 
 > **getTargetCapability**(`name`): [`TargetCapability`](https://getpromptscript.dev/api-reference/core/src/interfaces/TargetCapability/index.md)
 
-Defined in: [core/src/target-catalog.ts:934](https://github.com/mrwogu/promptscript/blob/297eec3905e6d0a5558164cac1fb2ae37dc27a36/packages/core/src/target-catalog.ts#L934)
+Defined in: [core/src/target-catalog.ts:934](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/target-catalog.ts#L934)
 
 Get the complete capability contract for a known target.
 
