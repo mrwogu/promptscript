@@ -10,6 +10,7 @@ import {
   compile,
   enterDirectory,
   expectSettled,
+  forgetOrigins,
   read,
   useCompileHooks,
   write,
@@ -299,6 +300,34 @@ describe('a link at the old place which leads to the moved skill', () => {
     expect(await read(`${copy}/data/d.txt`)).toBe('D\n');
     const { files } = await manifest();
     expect(files[`${copy}/SKILL.md`]).toMatchObject({ origin: 'file', recovered: true });
+  });
+});
+
+describe('a changed skill in a manifest of an earlier release', () => {
+  it.each<[string, (copy: string) => Promise<unknown>]>([
+    ['one more file', (copy) => write(`${copy}/LICENSE`, 'Mine.\n')],
+    ['one file less', (copy) => rm(`${copy}/data/d.txt`)],
+  ])('stays also at a second --force, with %s', async (_, change) => {
+    const copy = await createProject({ claudeOnly: true, resources: { 'data/d.txt': 'D\n' } });
+    // The records of 2.0.2 name neither the origin nor the source of such a file
+    await forgetOrigins();
+    const old = await manifest();
+    for (const entry of Object.values(old.files)) delete entry.source;
+    await write(GENERATED_MANIFEST_FILE, JSON.stringify(old));
+    await rm(copy, { recursive: true });
+    await rename(SOURCE, copy);
+    await change(copy);
+    expect(await compile()).toBeUndefined();
+
+    const { files } = await manifest();
+    for (const path of [`${copy}/SKILL.md`, `${copy}/data/d.txt`]) {
+      expect(files[path], path).toMatchObject({ origin: 'file', recovered: true });
+    }
+    expect(await compile({ force: true })).toBeUndefined();
+    expect(await compile({ force: true })).toBeUndefined();
+
+    expect(await read(`${copy}/SKILL.md`)).toBe(skill('Text.'));
+    expect(await compile({ check: true })).toBeUndefined();
   });
 });
 

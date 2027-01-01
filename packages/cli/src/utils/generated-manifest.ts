@@ -1142,6 +1142,8 @@ export interface StaleManifestFiles {
   orphaned?: string[];
   /** Unmarked stale copies that could be the only remaining files of a moved skill */
   ambiguous?: { folders: string[]; files: string[] };
+  /** All records below a folder which is kept as a changed skill, also of missing files */
+  changed?: string[];
 }
 
 /**
@@ -1272,6 +1274,7 @@ async function keepChangedSkills(
     stale.edited.push(...stale.unchanged.filter(isChanged));
     stale.unchanged = stale.unchanged.filter((path) => !isChanged(path));
     stale.skillFolders = [...new Set([...(stale.skillFolders ?? []), ...changed])];
+    stale.changed = Object.keys(manifest.files).filter(isChanged);
   }
   return folders.filter((_, index) => untouched[index]);
 }
@@ -1570,13 +1573,8 @@ export async function buildGeneratedManifest(
       !marked.has(output.path) &&
       isNativeSkillFile(output, sources)
     ) {
-      if (sources.written.has(resolve(outputRoot, output.path))) {
-        fileSource = copySource(sources, output.path, root, undefined).source;
-      } else if (last?.sha256 === sha256 && last.source !== undefined) {
-        // The file is what this run generates, so the place it is read from now is its source
-        fileSource = copySource(sources, output.path, root, last).source;
-      }
-      if (fileSource === output.path) fileSource = undefined;
+      const written = sources.written.has(resolve(outputRoot, output.path));
+      fileSource = nativeSource(sources, output.path, root, { written, sha256, last });
     }
     const entry = withUsers(
       {
@@ -1595,7 +1593,7 @@ export async function buildGeneratedManifest(
   });
   const planned = new Set(tracked.map(({ path }) => path));
   await holdRecoveredRecords(files, previous, outputRoot, planned, facts.outputs);
-  await recordKeptCopies(files, facts.keptCopies, planned, outputRoot);
+  await recordKeptCopies(files, planned, outputRoot, facts.keptCopies);
   return files;
 }
 
@@ -1605,9 +1603,9 @@ export async function buildGeneratedManifest(
  */
 async function recordKeptCopies(
   files: Record<string, GeneratedManifestEntry>,
-  keptCopies: ReadonlySet<string> = new Set(),
   planned: ReadonlySet<string>,
-  outputRoot: string
+  outputRoot: string,
+  keptCopies: ReadonlySet<string> = new Set()
 ): Promise<void> {
   const paths = [...keptCopies].filter((path) => files[path] && !planned.has(path));
   const folders = await Promise.all(
@@ -1662,6 +1660,23 @@ async function isKeptFolder(folder: string, outputRoot: string): Promise<boolean
     existsSync(resolve(outputRoot, folder)) &&
     (await hasUnchangedFolderNames(`${folder}SKILL.md`, outputRoot))
   );
+}
+
+/** The source of the skill file of a tool: that of this run, or none. */
+function nativeSource(
+  sources: SkillSources,
+  path: string,
+  root: string,
+  { written, sha256, last }: { written: boolean; sha256: string; last?: GeneratedManifestEntry }
+): string | undefined {
+  let source: string | undefined;
+  if (written) {
+    source = copySource(sources, path, root, undefined).source;
+  } else if (last?.sha256 === sha256 && last.source !== undefined) {
+    // The file is what this run generates, so the place it is read from now is its source
+    source = copySource(sources, path, root, last).source;
+  }
+  return source === path ? undefined : source;
 }
 
 /** The source field of a copy: the file of this run, or the one recorded before. */

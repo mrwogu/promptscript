@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { rename, rm } from 'node:fs/promises';
 import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
@@ -300,8 +300,13 @@ describe('a deleted manifest', () => {
       expect(await read(`${CLAUDE}/SKILL.md`)).toContain(text);
     }
     await rm(LOCAL, { recursive: true });
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    vi.mocked(console.log).mockClear();
     if (!targets.includes('codex')) expect(await compile({ force: true })).toBeUndefined();
     await expectSettled();
+    const output = [...warn.mock.calls, ...vi.mocked(console.log).mock.calls].join('\n');
+    expect(output.includes('it is in a skill which was changed')).toBe(!targets.includes('codex'));
     // With codex the universal copy stays as the source, so claude keeps its files.
     // Without it, no run wrote the resource since the manifest was deleted, so the
     // manifest does not list it. With a file more than listed the skill counts as

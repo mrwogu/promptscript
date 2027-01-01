@@ -913,6 +913,7 @@ async function applyManifest(
   const kept = [
     ...stale.edited,
     ...(stale.goneSkillFiles ?? []),
+    ...(stale.changed ?? []),
     ...[...stale.unchanged, ...(stale.ambiguous?.files ?? [])].filter(
       (path) => !removedPaths.has(resolve(outputRoot, path))
     ),
@@ -924,8 +925,11 @@ async function applyManifest(
   // A dry run wrote nothing, so the disk still has the old content
   const settled = dryRun ? undefined : options.written;
   const planned = new Set(Object.keys(previous?.files ?? {}));
+  // A changed skill needs the same record, or an earlier release removes its unchanged files
   const keptCopies = new Set(
-    stale.ambiguous?.files.filter((path) => !removedPaths.has(resolve(outputRoot, path)))
+    [...(stale.ambiguous?.files ?? []), ...(stale.changed ?? [])].filter(
+      (path) => !removedPaths.has(resolve(outputRoot, path))
+    )
   );
   drift.push(
     ...(await saveManifest({ ...options, keptCopies }, listed, covered, kept, settled, planned))
@@ -1343,7 +1347,10 @@ async function writeOutputs(
               output.content
             ) ?? migratedCodexContent);
       if (mergedHookContent !== undefined || existingHookOutputOwned) continue;
-      if (existingContent !== undefined && isOwned(output.path, existingContent)) continue;
+      const isRecovered = ownership.recovered?.has(output.path) === true;
+      if (!isRecovered && existingContent !== undefined && isOwned(output.path, existingContent)) {
+        continue;
+      }
       noteRecord(output, outputPath, existingContent);
       noteReasons(outputPath, existingContent, output.content);
       preflightConflicts.push(outputPath);
@@ -2141,10 +2148,11 @@ async function compileCommandWithResult(
       !effectiveOptions.dryRun && isTTY() && process.stdin.isTTY === true
         ? (folders: readonly string[]) => {
             spinner.stop();
+            const list = folders.map((folder) => `  ${folder}`).join('\n');
             return services.prompts.confirm({
               message:
                 'These unmarked copies may contain the only remaining files of a skill:\n' +
-                `${folders.map((folder) => `  ${folder}`).join('\n')}\nRemove them?`,
+                `${list}\nRemove them?`,
               default: false,
             });
           }

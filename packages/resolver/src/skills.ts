@@ -2558,17 +2558,7 @@ async function discoverSkillDirs(
     for (const name of await skillSubdirectories(dir)) {
       checkEditorTime();
       const subDir = resolve(dir, name);
-      const skillMd = resolve(subDir, 'SKILL.md');
-      const isSkill =
-        (await hasSkillFile(skillMd, options)) && !(await isGeneratedOutput(skillMd, options));
-      // Shallower skills win — only set if not already discovered, except as an unedited copy
-      const first = result.get(name);
-      const isFree =
-        !first || (await isCopy(resolve(first, 'SKILL.md'), options.isUneditedCopy, options));
-      if (isSkill && isFree) {
-        if (!first) countFoundSkill(skillMd);
-        result.set(name, subDir);
-      }
+      await addSkillDir(result, name, subDir, options);
 
       // Queue subdirectories for later processing (but not too deep)
       if (depth < 3) {
@@ -2578,6 +2568,26 @@ async function discoverSkillDirs(
   }
 
   return result;
+}
+
+/** Take a directory for the name of its skill, when it holds one and the name is free. */
+async function addSkillDir(
+  found: Map<string, string>,
+  name: string,
+  directory: string,
+  options: NativeSkillOptions
+): Promise<void> {
+  const skillMd = resolve(directory, 'SKILL.md');
+  const isSkill =
+    (await hasSkillFile(skillMd, options)) && !(await isGeneratedOutput(skillMd, options));
+  // Shallower skills win — only set if not already discovered, except as an unedited copy
+  const first = found.get(name);
+  const isFree =
+    !first || (await isCopy(resolve(first, 'SKILL.md'), options.isUneditedCopy, options));
+  if (isSkill && isFree) {
+    if (!first) countFoundSkill(skillMd);
+    found.set(name, directory);
+  }
 }
 
 const CONTRACT_KEYS = ['inputs', 'outputs'] as const;

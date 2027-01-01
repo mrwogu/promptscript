@@ -188,6 +188,8 @@ later statement took it away. A registry file has its registry name there, such 
 - A file of yours which only mentions the marker of generated files is not taken for a generated one.
   `prs compile` asks before it replaces the file, or needs `--force`.
 - `prs compile` also does not replace a JSON prompt bundle which you edited without your yes or `--force`.
+- With `markers: none`, when the original of a skill is gone, its copy stays until you say yes or use
+  `--force`. A copy which you changed always stays.
 - `@context` can have an `architecture` field and a `## Architecture` heading in its text. Both are
   written.
 - The warning about an `AGENTS.md` which is too long for Codex has the size before the cut.

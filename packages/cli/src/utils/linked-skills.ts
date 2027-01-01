@@ -525,6 +525,7 @@ export function withoutFilesBelowLinks(
     edited: own(stale.edited),
     skillFolders: ownFolders(stale.skillFolders),
     goneSkillFiles: own(stale.goneSkillFiles),
+    changed: own(stale.changed),
     orphaned: (stale.orphaned ?? []).filter(
       (folder) => !isBelowLink(outputRoot, `${folder}/SKILL.md`)
     ),
