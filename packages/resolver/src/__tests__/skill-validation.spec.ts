@@ -306,6 +306,21 @@ describe('validateSkillFrontmatter', () => {
       expect(result.issues.map((i) => i.code)).toContain('SK060');
     });
 
+    it.each([
+      ['a plain name', 'web.fetch', 'entry 2 "web.fetch" does not match'],
+      ['another text', '123-bad', 'entry 2 does not match'],
+    ])('gives the position of an entry, and the text only for %s', (_name, entry, message) => {
+      const content = makeSkill(
+        'my-skill',
+        'Use when you need a thing done well.',
+        `allowed-tools: "Read ${entry}"`
+      );
+
+      const issue = validateSkillFrontmatter(content).issues.find(({ code }) => code === 'SK060');
+
+      expect(issue?.message).toContain(message);
+    });
+
     it('passes on valid tool entries', () => {
       const content = makeSkill(
         'my-skill',

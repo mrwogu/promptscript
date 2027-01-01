@@ -60,7 +60,8 @@ so the same source always gives the same files. See [CLI Reference](reference/cl
 ### Validate
 
 Checking sources with `prs validate` without writing output: syntax, block shapes,
-references, policies, and the security scan. See [CLI Reference](reference/cli.md#prs-validate).
+references, policies, and the security scan. The scan reads the instructions and the text files of
+skills, but it does not tell if a script is safe. See [CLI Reference](reference/cli.md#prs-validate).
 
 ### Syntax version
 

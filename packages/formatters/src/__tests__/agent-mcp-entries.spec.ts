@@ -156,7 +156,7 @@ describe('an inline server of an agent', () => {
     if (formatter.name === 'claude') expect(agent).toContain("disallowedTools: ['mcp__bad']");
     else if (formatter.name !== 'cursor') expect(agent).not.toContain('bad');
     expect(warnings).toEqual([
-      `Agent "worker": MCP server "bad" has the unknown transport "ws\n    x: 1" and ${unknownResult[formatter.name] ?? 'will be omitted.'}`,
+      `Agent "worker": MCP server "bad" has an unknown transport and ${unknownResult[formatter.name] ?? 'will be omitted.'}`,
     ]);
   });
 
@@ -540,13 +540,31 @@ describe('patterns in the MCP limits of an agent', () => {
   });
 });
 
-describe('an MCP transport which is not a string', () => {
-  it('is named as JSON', () => {
-    const block = {
-      s: { command: 'x', transport: { kind: 'pipe' } },
-    } as unknown as Record<string, Value>;
+describe('the unknown transport of an entry', () => {
+  it.each([
+    ['a plain word', 'websocket', 'websocket'],
+    ['another text', 'q7w8e9r0t1y2', ''],
+    ['an empty text', '', ''],
+    ['an object', { kind: 'pipe' }, ''],
+  ])('is kept for messages when it is a word: %s', (_, transport, shown) => {
+    const block = { s: { command: 'x', transport } } as unknown as Record<string, Value>;
 
-    expect(parseAgentMcpEntries(block)[0]?.unknownTransport).toBe('{"kind":"pipe"}');
+    expect(parseAgentMcpEntries(block)[0]?.unknownTransport).toBe(shown);
+  });
+
+  it('is in the warning when it is a plain word', () => {
+    const { warnings } = format(new GitHubFormatter(), { api: { type: 'websocket', url: URL } });
+
+    expect(warnings).toEqual([
+      'Agent "worker": MCP server "api" has the unknown transport "websocket" and will be omitted.',
+    ]);
+  });
+
+  it('leaves the server out of github when it is empty', () => {
+    const { agent, warnings } = format(new GitHubFormatter(), { api: { type: '', url: URL } });
+
+    expect(agent).not.toContain('api');
+    expect(warnings).toHaveLength(1);
   });
 });
 

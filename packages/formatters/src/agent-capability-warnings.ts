@@ -6,6 +6,7 @@ import {
   listAgentFieldSupportTargets,
   isToolSettingsTable,
   malformedToolLists,
+  plainName,
   plainValue,
   TARGET_CAPABILITIES,
   type CanonicalAgentField,
@@ -22,6 +23,7 @@ import {
   findMcpServersBlock,
   hasToolPattern,
   limitKeys,
+  quoteToolNames,
   writtenLimit,
   parseAgentMcpEntries,
   toCodexHeaders,
@@ -463,7 +465,9 @@ function describeDroppedTools(
   let reason = 'the "tools" list of the agent does not allow it';
   let suggestion = 'Add the tool to the "tools" list, or remove it from the entry.';
   if (pattern !== undefined) {
-    reason = `the "tools" list of the agent has it only in the pattern "${pattern}", which cannot be kept`;
+    const shown = plainName(pattern);
+    const what = shown === undefined ? 'a pattern' : `the pattern "${shown}"`;
+    reason = `the "tools" list of the agent has it only in ${what}, which cannot be kept`;
     suggestion = 'Name the tool in full in the "tools" list.';
   }
   if (limit !== undefined) {
@@ -475,7 +479,7 @@ function describeDroppedTools(
     suggestion = 'Remove the tool from one of the two lists of the entry.';
   }
   return agentCompatibilityWarning(
-    `Agent "${agentName}": MCP server "${server}" does not get "${tools.join('", "')}", because ${reason}.`,
+    `Agent "${agentName}": MCP server "${server}" does not get ${quoteToolNames(tools)}, because ${reason}.`,
     suggestion,
     location
   );
@@ -483,7 +487,7 @@ function describeDroppedTools(
 
 function describeDeniedServer(
   agentName: string,
-  { server, field, reason, grant }: DeniedMcpServer,
+  { server, field, reason, grant = '' }: DeniedMcpServer,
   target: string,
   location: SourceLocation | undefined
 ): FormatterWarning {
@@ -499,8 +503,8 @@ function describeDeniedServer(
       suggestion: 'Add such a "tools" list to the agent.',
     },
     shorter: {
-      message: `is limited with "${field}", but "${grant}" in the "tools" list of the agent also allows its other tools.`,
-      suggestion: `Name each tool in the "tools" list in place of "${grant}", or rename one of the servers.`,
+      message: `is limited with "${field}", but ${quoteToolNames([grant])} in the "tools" list of the agent also allows its other tools.`,
+      suggestion: `Name each tool in the "tools" list in place of ${quoteToolNames([grant])}, or rename one of the servers.`,
     },
     empty: {
       message: `is limited with "${field}", which leaves nothing in the "tools" list of the agent. An agent without tools may not start.`,
@@ -540,7 +544,7 @@ export function getAgentMcpCapabilityWarnings(
     ),
     ...(access.unclear ?? []).map(({ server, other, limited, tools }) =>
       agentCompatibilityWarning(
-        `Agent "${agentName}": the agent does not get "${tools.join('", "')}", because this can be a tool of MCP server "${server}" and of "${other}", and a limit of "${limited}" takes it.`,
+        `Agent "${agentName}": the agent does not get ${quoteToolNames(tools)}, because this can be a tool of MCP server "${server}" and of "${other}", and a limit of "${limited}" takes it.`,
         'Rename one of the servers.',
         location
       )
@@ -750,9 +754,12 @@ function describeEntryLoss(
 ): FormatterWarning[] {
   const prefix = `Agent "${agentName}": MCP server "${entry.name}"`;
   if (entry.unknownTransport !== undefined) {
+    const transport = entry.unknownTransport
+      ? `the unknown transport "${entry.unknownTransport}"`
+      : 'an unknown transport';
     return [
       agentCompatibilityWarning(
-        `${prefix} has the unknown transport "${entry.unknownTransport}" and ${describeUnknownTransport(target)}`,
+        `${prefix} has ${transport} and ${describeUnknownTransport(target)}`,
         'Use "stdio", "http" or "sse".',
         location
       ),
