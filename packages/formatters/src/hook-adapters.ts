@@ -648,7 +648,9 @@ function getDefaultTerminalMatcher(
 ): string | undefined {
   if (event !== 'pre-terminal-command' || target === 'windsurf') return undefined;
   const capability: HookCapability = HOOK_RUNTIME_CAPABILITIES[target];
-  return capability.terminal?.toolNames[0];
+  // Windsurf has one event per name and no matcher, elsewhere a matcher is a regular expression
+  const names = capability.terminal?.toolNames;
+  return names?.length ? names.join('|') : undefined;
 }
 
 function getEffectiveMatcher(hook: HookDefinition, target: HookTarget): string | undefined {

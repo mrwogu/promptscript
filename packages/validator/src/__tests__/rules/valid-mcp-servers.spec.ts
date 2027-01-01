@@ -138,7 +138,14 @@ describe('PS035: valid-mcp-servers', () => {
       bad: { transport: 'websocket', command: ['node'] },
     });
     expect(messages.length).toBeGreaterThan(0);
-    expect(messages[0]!.message).toContain('invalid transport');
+    expect(messages[0]!.message).toContain('invalid transport "websocket"');
+  });
+
+  it('should name only the field for a transport which is no plain word', () => {
+    const [message] = validate({ bad: { transport: 'q7w8e9r0t1y2', command: ['node'] } });
+
+    expect(message!.message).toMatch(/invalid transport$/);
+    expect(message!.suggestion).toBe('Valid transports: stdio, http, sse');
   });
 
   it('should reject stdio without command', () => {
