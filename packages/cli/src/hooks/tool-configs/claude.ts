@@ -19,6 +19,11 @@ const CALL_NAME = String.raw`(?:prs(?:\.cmd|\.js)?|promptscript|@promptscript[\\
 /** The program, bare or behind a path, which can have spaces when quoted or absolute. */
 const CALL_PROGRAM = String.raw`(?:"(?:[^"]*[\\/])?${CALL_NAME}"|'(?:[^']*[\\/])?${CALL_NAME}'|(?:(?:"[^"]*")?[^\s"']*[\\/]|(?:[A-Za-z]:|~)?[\\/][^"]*[\\/])?${CALL_NAME})`;
 
+// Only the argument of a shell's -c flag is itself a command list.
+const SHELL_SCRIPT = new RegExp(
+  String.raw`^\s*(?:\(\s*)?${CALL_PREFIX}(?:ba|z)?sh\s+-l?c\s+(?:'([^']*)'|"((?:\\.|[^"\\])*)")(?=$|[\s)])`
+);
+
 /**
  * Whether a command runs `prs hook <action>` in any form, the user's own included.
  * Looser than what may be removed: `install` must not add a second hook next to it.
@@ -27,14 +32,21 @@ export function callsPromptScriptHook(command: string, action?: HookAction): boo
   const call = new RegExp(
     String.raw`^\s*(?:\(\s*)?${CALL_PREFIX}${CALL_PROGRAM}["']?\s+hook\s+${action ?? '(?:pre-edit|post-edit)'}(?=$|[\s)"'<>])`
   );
+  const matches = (part: string): boolean => {
+    const script = SHELL_SCRIPT.exec(part);
+    if (!script) return call.test(part);
+    // A double-quoted script can escape its inner quotes in the outer shell.
+    const body = script[1] ?? script[2]!.replace(/\\(["\\$`])/g, '$1');
+    return callsPromptScriptHook(body, action);
+  };
   // A quoted or escaped separator is part of an argument, not another command.
   let start = 0;
   for (const token of command.matchAll(/\\.|'[^']*'|"(?:\\.|[^"\\])*"|[;|&\n]/g)) {
     if (token[0].length !== 1) continue;
-    if (call.test(command.slice(start, token.index))) return true;
+    if (matches(command.slice(start, token.index))) return true;
     start = token.index + 1;
   }
-  return call.test(command.slice(start));
+  return matches(command.slice(start));
 }
 
 /** The commands of a hook entry: a group of handlers, one handler, or an argument list. */

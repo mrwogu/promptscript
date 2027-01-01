@@ -13,6 +13,9 @@ const OWN_CALLS = [
   '/home/dev/.local/share/pnpm/prs hook pre-edit',
   '/usr/local/bin/promptscript hook pre-edit',
   'npx prs hook pre-edit',
+  "bash -c 'prs hook pre-edit; echo ready'",
+  'sh -lc "echo ready && prs hook pre-edit"',
+  "zsh -c 'echo ready | prs hook pre-edit'",
   'npx -y --package=@promptscript/cli prs hook pre-edit',
   'cd app && prs hook pre-edit',
   'DEBUG=1 prs hook pre-edit',
@@ -27,6 +30,9 @@ const LOOKALIKES = [
   'prs hook pre-editor',
   'prs hook pre-edit.js',
   'echo "hello; prs hook pre-edit"',
+  'bash -c \'echo "hello; prs hook pre-edit"\'',
+  String.raw`bash -c "echo \"hello; prs hook pre-edit\""`,
+  "sh -c 'prs hook post-edit; echo ready'",
 ];
 
 const grouped = (command: string): Entry => ({ hooks: [{ type: 'command', command }] });
