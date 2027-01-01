@@ -654,7 +654,9 @@ prs validate --format json
 `prs validate` also shows the warnings of the resolver, such as an `@extend` whose target does not
 exist. They are those of `prs compile`. Each one is shown once, after the warnings of the
 rules. They have no rule, and `--strict` does not fail because of them. `prs validate --fix` shows
-those of the files it reads.
+those of the files it reads. What a security rule only prints for a
+[file of a skill](../guides/security.md#files-of-a-skill) has the heading `Security notes on skill files`
+and starts with the id of the rule. It does not fail `--strict` either.
 
 `prs validate` and `prs check` read the same files as `prs compile`, with the skills, commands and
 agents of the [universal directory](./config.md#universaldir). A `SKILL.md` there that
@@ -672,7 +674,8 @@ entry files, of the project and of its `builds`, are raised for what the directo
 With `--format json`, stdout holds one document that matches
 [`validate-report/v1.json`](json-output.md). It has `success`, `errors`, `warnings` and a `summary`
 with the counts. With `--strict`, a warning sets `success` to `false`, and it stays in `warnings`.
-Warnings of the resolver are strings in `resolverWarnings`. The field is absent when there are none,
+Warnings of the resolver, and the security notes on skill files, are strings in `resolverWarnings`. The
+string of a note starts with the id of its rule, such as `PS010: `. The field is absent when there are none,
 and they are not in `warningCount`.
 An error has a `code` when it is a PromptScript error (`PS` and three or four digits). The code is
 absent when the run stops before the compile with another error, such as a missing entry file.

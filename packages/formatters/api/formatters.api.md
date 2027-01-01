@@ -164,6 +164,7 @@ export type AugmentVersion = 'simple' | 'multifile' | 'full';
 // @public
 export abstract class BaseFormatter implements Formatter {
     protected appendGenericStandardItems(items: string[], props: Record<string, Value>, knownKeys: ReadonlySet<string>): void;
+    protected architectureBody(ast: Program, normalize: (text: string) => string): string | null;
     protected codeStandardsBody(ast: Program, standards: BlockContent, renderer: ConventionRenderer): string;
     protected commitLink(reference: Value | undefined): {
         url: string;

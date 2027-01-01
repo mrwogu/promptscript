@@ -27,6 +27,7 @@ import {
   type GeneratedManifest,
   type ManifestScope,
   cleanupRecords,
+  withKeptFiles,
   withoutReplacedSources,
   type ReadSources,
 } from './generated-manifest.js';
@@ -127,6 +128,8 @@ export interface BuildCompilationDiffOptions {
   staleFiles?: readonly string[];
   /** Skill folders which are links */
   linkedSkills?: LinkedSkills;
+  /** Files of installed skills, which no cleanup removes */
+  keptFiles?: readonly string[];
   /** Compile takes records out of the manifest, as their files are below a link now */
   dropsRecords?: boolean;
   /** A resource-only run, which compile gives no managed cleanup */
@@ -612,7 +615,10 @@ export async function buildCompilationDiff(
       dryRun: true,
       omittedDirectories: options.omittedDirectories,
       recorded: manifest?.files,
-      ...cleanupRecords(manifest, options.scope ?? {}, options.keepsManifest),
+      ...withKeptFiles(
+        cleanupRecords(manifest, options.scope ?? {}, options.keepsManifest),
+        options.keptFiles ?? []
+      ),
       header: options.header,
     });
     for (const removedPath of cleanup.removed) {
