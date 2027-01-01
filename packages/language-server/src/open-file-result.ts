@@ -9,6 +9,7 @@ import { realPathIn, type ProjectPlace } from './project-place.js';
 import type { ProjectSettings } from './project-settings.js';
 import { isInCopy } from './repository-copy.js';
 import { splitLines, toRange } from './range.js';
+import { whoSet, type WhoSet } from './who-set.js';
 
 /** The most findings of one file. More of them help nobody. */
 const MAX_FINDINGS = 1000;
@@ -35,6 +36,7 @@ export interface ProjectFinding {
 export interface OpenFileResult {
   readonly imports: readonly ProjectImport[];
   readonly findings: readonly ProjectFinding[];
+  readonly whoSet: readonly WhoSet[];
 }
 
 /** A warning of the resolver with its place. */
@@ -45,7 +47,10 @@ export interface PlacedWarning {
 
 /** What the worker knows after it resolved one entry. */
 export interface ResolvedEntry {
-  readonly result: Pick<ResolvedAST, 'imports' | 'origins' | 'errors'>;
+  readonly result: Pick<
+    ResolvedAST,
+    'canonicalAst' | 'imports' | 'origins' | 'provenance' | 'errors'
+  >;
   readonly warnings: readonly PlacedWarning[];
 }
 
@@ -64,6 +69,8 @@ export interface ProjectKnowledge {
   readonly isNameKnown: (name: string) => boolean;
   /** Whether all files of the project are surely the ones which `prs` takes */
   readonly isSure: boolean;
+  /** The open files whose text is another one than the resolver read, so places in it are wrong */
+  readonly outdated: ReadonlySet<string>;
 }
 
 /** The registry name of an import, such as `@company`. */
@@ -158,8 +165,10 @@ export function openFileResult(
     }
     for (const finding of found) findings.set(JSON.stringify(finding), finding);
   }
+  const results = knowledge.isSure ? entries.map(({ result }) => result) : [];
   return {
     imports: [...imports.values()],
     findings: [...findings.values()].slice(0, MAX_FINDINGS),
+    whoSet: whoSet(file, text, results, knowledge),
   };
 }

@@ -496,6 +496,7 @@ describe('the project of the open files', () => {
           {
             imports: ['@acme/a', './copy'].map((raw) => ({ raw, targets, isVerified: false })),
             findings: [],
+            whoSet: [],
           },
         ],
       ]),
@@ -520,6 +521,28 @@ describe('the project of the open files', () => {
       contents: { value: expect.stringContaining('Not verified') as string },
       range: { start: { line: 1, character: 5 }, end: { line: 1, character: 12 } },
     });
+  });
+
+  it('tells who sets a value, and nothing while a change is not resolved', async () => {
+    write({ 'base.prs': `${META}@standards {\n  code: "a"\n}\n` });
+    const text = `${META}@inherit ./base\n@standards {\n  code: "b"\n}\n`;
+    await open(text);
+    const hover = () =>
+      client.sendRequest(HoverRequest.type, {
+        textDocument: { uri },
+        position: { line: 3, character: 3 },
+      });
+    await until(async () =>
+      expect(await hover()).toMatchObject({
+        contents: { value: expect.stringContaining('It replaces `base.prs:3`.') as string },
+        range: { start: { line: 3, character: 2 }, end: { line: 3, character: 6 } },
+      })
+    );
+    answer = () => new Promise(() => undefined);
+
+    await change(2, `${text}# more\n`);
+
+    expect(JSON.stringify(await hover())).not.toContain('base.prs');
   });
 
   describe('in a file of a copy', () => {

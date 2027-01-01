@@ -89,10 +89,10 @@ export async function resolveProject(
 ): Promise<ProjectResult> {
   const { place, texts, machine } = job;
   const unsaved = new Set<string>();
-  const settings = await readSettings(place);
+  const written = await readSettings(place);
   let warnings: PlacedWarning[] = [];
   const resolver = createEditorResolver({
-    ...optionsOf(job, settings, (path) => unsaved.add(path)),
+    ...optionsOf(job, written, (path) => unsaved.add(path)),
     logger: {
       ...noopLogger,
       warnAt: (message, location) => warnings.push({ message, location }),
@@ -102,10 +102,12 @@ export async function resolveProject(
   const sources = new Set<string>();
   const unverified = new Set<string>();
   const errors = new Map<string, ProjectError>();
-  for (const written of settings.entries) {
-    // The resolver does not check an entry beside the folder of the project
-    const entry = realPathIn(place.workspace, written);
-    if (entry === undefined) continue;
+  // The resolver does not check an entry beside the folder of the project
+  const entries = written.entries.flatMap((entry) => realPathIn(place.workspace, entry) ?? []);
+  // One which is missing or leads out of the workspace can use each file in another way
+  const isComplete = written.isComplete && entries.length === written.entries.length;
+  const settings: ProjectSettings = { ...written, isComplete };
+  for (const entry of entries) {
     warnings = [];
     const result = await resolver.resolve(entry);
     resolved.push({ result, warnings });
@@ -126,29 +128,31 @@ export async function resolveProject(
   }
   // The resolver takes a file of a registry checkout from the disk, so its places are not the ones of a
   // text which was changed
-  const open = [...texts].filter(
-    ([file, text]) => sources.has(file) && (unsaved.has(file) || isOnDisk(file, text))
+  const open = [...texts].filter(([file]) => sources.has(file));
+  const outdated = new Set(
+    open.filter(([file, text]) => !unsaved.has(file) && !isOnDisk(file, text)).map(([file]) => file)
   );
   const usesRegistry = [...sources].some((file) => isInside(settings.registryPath, file));
   const knowledge: ProjectKnowledge = {
+    outdated,
     place,
     settings,
     cacheDir: machine.cacheDir,
     // An alias of the project wins over the ones of a base config and of the user
     isNameKnown: (name) =>
       !machine.replacesConfig &&
-      (Object.hasOwn(settings.registries, name) ||
-        (settings.isComplete && !machine.addsRegistries)),
-    isSure:
-      settings.isComplete && !machine.replacesConfig && !(machine.addsRegistries && usesRegistry),
+      (Object.hasOwn(settings.registries, name) || (isComplete && !machine.addsRegistries)),
+    isSure: isComplete && !machine.replacesConfig && !(machine.addsRegistries && usesRegistry),
   };
   return {
     sources: [...sources],
     errors: [...errors.values()],
     unverified: [...unverified],
-    isComplete: settings.isComplete,
+    isComplete,
     files: new Map(
-      open.map(([file, text]) => [file, openFileResult(file, text, resolved, knowledge)])
+      open
+        .filter(([file]) => !outdated.has(file))
+        .map(([file, text]) => [file, openFileResult(file, text, resolved, knowledge)])
     ),
   };
 }

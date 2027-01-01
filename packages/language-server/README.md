@@ -18,4 +18,5 @@ Projects are resolved in a worker thread, so the server keeps answering:
 - `worker-host.ts` runs one job at a time and stops a worker which takes too long.
 - `project-worker.ts` is the entry of the worker. `project-place.ts` finds the project of a file,
   `project-settings.ts` reads its `promptscript.yaml`, `resolve-project.ts` resolves the entries and
-  `open-file-result.ts` says what this means for an open file.
+  `open-file-result.ts` says what this means for an open file. `who-set.ts` finds the place which
+  sets a value, and never sends the value.
