@@ -151,6 +151,139 @@ describe('a short option for a password', () => {
   });
 });
 
+/** Each pair differs in one thing only. */
+describe('a password beside a reference', () => {
+  it.each([
+    ['https://${USER}:${PASS}@example.com', 'https://${USER}:demo@example.com'],
+    ['https://bob:${PASS}@example.com', 'https://bob:${PASS}demo@example.com'],
+    ['https://bob:${PASS}@example.com/x', 'https://bob:${PASS},a/b@example.com/x'],
+    ['https://${HOST}:${PORT}/@scope/x', 'https://${HOST}:demo/@scope/x'],
+    ['${USER}:${PASS}@db:5432/x', '${USER}:demo@db:5432/x'],
+    ['bob:${PASS}@db:5432/x', 'bob:${PASS}demo@db:5432/x'],
+    ['bob:${PASS}@${HOST}/x', 'bob:demo@${HOST}/x'],
+    ['curl -u ${USER}:${PASS} x', 'curl -u ${USER}:demo x'],
+    ['curl -u bob:${PASS} x', 'curl -u bob:${PASS}demo x'],
+    ['curl -u "$USER:$PASS"; run', 'curl -u "$USER:demo"; run'],
+    ['curl --user ${USER}:${PASS} x', 'curl --user ${USER}:demo x'],
+    ['curl --user bob:${PASS} x', 'curl --user bob:${PASS}demo x'],
+    ['docker run -u 1000:1000 x', 'docker run -u 1000:1000demo x'],
+    ['docker run -u $(id -u):$(id -g) x', 'docker run -u $(id -u):demo x'],
+  ])('takes %s, but not %s', (valid, literal) => {
+    expect(canHaveSecret(valid)).toBe(false);
+    expect(canHaveSecret(literal)).toBe(true);
+  });
+
+  it.each([
+    ['${USER}:${PASS}', '${USER}:demo', 'unsure'],
+    ['${USER}', '${USER}:demo', 'unsure'],
+    ['${USER}:', '${USER}:demo', 'unsure'],
+    ['bob:${PASS}', 'bob:${PASS}demo', 'unsure'],
+    ['bob:${PASS}', 'bob:demo', 'secret'],
+    ['bob', 'bob:demo', 'secret'],
+  ])('keeps the login %s, but not %s', (valid, literal, kind) => {
+    expect(entryValue('LOGIN', valid)).toBe('plain');
+    expect(entryValue('LOGIN', literal)).toBe(kind);
+  });
+
+  it('is found in a long text within a second', () => {
+    const start = performance.now();
+    for (const part of ['${A}:', 'a:${A}', '-u ${A}', 'a:b', '-p ', '://a:${A}/']) {
+      const text = part.repeat(8192 / part.length);
+      canHaveSecret(text);
+      canCommandHaveSecret([text]);
+    }
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+});
+
+/** Each pair differs in one thing only. */
+describe('the command which has the option -p', () => {
+  it.each([
+    [
+      ['npx', '-p', 'demo', 'run'],
+      ['npx', 'run', '-p', 'demo'],
+    ],
+    [
+      ['npx', '-y', '-p', 'demo'],
+      ['npx', '--', '-p', 'demo'],
+    ],
+    [
+      ['npx', '-p', 'a', '-p', 'demo'],
+      ['npx', '-y', 'a', '-p', 'demo'],
+    ],
+    [
+      ['npx', 'tsc', '-p', 'demo'],
+      ['npx', 'db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['npm', 'exec', '-p', 'demo'],
+      ['npm', 'start', '-p', 'demo'],
+    ],
+    [
+      ['mkdir', '-p', 'demo'],
+      ['db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['mkdir', 'x', '-p', 'demo'],
+      ['db-mcp', 'mkdir', '-p', 'demo'],
+    ],
+    [
+      ['mkdir', '-p', 'demo'],
+      ['/opt/npm/db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['/bin/mkdir', '-p', 'demo'],
+      ['/bin/db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['cmd', '/c', 'npx.cmd', '-p', 'demo'],
+      ['cmd', '/c', 'db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['env', 'A=b', 'npx', '-p', 'demo'],
+      ['env', 'A=npx', 'db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['sudo', '-E', 'mkdir', '-p', 'demo'],
+      ['sudo', '-E', 'db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['sh', '-c', 'mkdir -p demo'],
+      ['sh', '-c', 'db-mcp -p demo'],
+    ],
+    [
+      ['sh', '-c', 'mkdir -p demo'],
+      ['sh', '-x', 'mkdir -p demo'],
+    ],
+    [
+      ['sh', '-c', 'cd x && mkdir -p demo'],
+      ['sh', '-c', 'mkdir x && db-mcp -p demo'],
+    ],
+    [['cd x; mkdir -p demo'], ['mkdir x; db-mcp -p demo']],
+    [['cd x\nmkdir -p demo'], ['mkdir x\ndb-mcp -p demo']],
+    [
+      ['Read', 'Bash(mkdir -p demo)'],
+      ['Read', 'Bash(db-mcp -p demo)'],
+    ],
+    [
+      ['db-mcp', '-p=${PASS}'],
+      ['db-mcp', '-p=demo'],
+    ],
+    [
+      ['db-mcp', '-p'],
+      ['db-mcp', '-p', 'demo'],
+    ],
+  ])('takes %j, but not %j', (valid, literal) => {
+    expect(canCommandHaveSecret(valid)).toBe(false);
+    expect(canCommandHaveSecret(literal)).toBe(true);
+  });
+
+  it('is not known without a command', () => {
+    expect(canCommandHaveSecret(['-p', 'demo'])).toBe(true);
+    expect(canCommandHaveSecret(['A=b', '-p', 'demo'])).toBe(true);
+  });
+});
+
 describe('entryValue', () => {
   it.each([
     ['MAX_TOKENS', '4096'],

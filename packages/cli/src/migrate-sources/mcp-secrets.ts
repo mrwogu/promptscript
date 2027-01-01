@@ -1,3 +1,5 @@
+import { hasShortPassword } from './short-password.js';
+
 /** Names of secrets. A word such as `licenseKey` counts by its end, and `author` is no `auth`. */
 const SECRET_NAMES = [
   /token(?!iz)|secret|passw|passphrase|passcode|credential|cookie|session|signature|bearer/i,
@@ -41,12 +43,9 @@ const SECRET_FORMS = [
   /\bbearer +[^\0\s]/i,
   // Credentials in a URL, also with a `/` in the password. `git@` is only a user name.
   /:\/\/(?!git@|(?:[\w.-]*:)?\0@|\0:\0?@)[^\s/]*@/,
-  /:\/\/[^\s/:@]*:(?!\d+(?:[/?#\s]|$)|\0)\S*@/,
+  /:\/\/[^\s/:@]*:(?!\d+(?:[/?#\s]|$)|\0(?:[/?#\s@]|$))\S*@/,
   // `name:password@host`, as in the address of a database. A digest is no host.
-  /(?<![\w:/@.-])(?!npm:)[\w.-]+:[^\s/:@\0][^\s/@\0]*@(?!sha256:)[\w(]/i,
-  // `curl -u name:password`. Two numbers are the user and group of a container.
-  /(?<!\S)-[a-z]{0,20}u[ =]?(?!\S*:\/\/)(?![^\s:]*:\0)(?!\d+:\d+)[^\s:]+:\S/i,
-  /(?<!\S)--(?:proxy-)?user[ =]?(?!\S*:\/\/)(?![^\s:]*:\0)(?!\d+:\d+)[^\s:]+:\S/i,
+  /(?<![\w:/@.\0-])(?!npm:)[\w.\0-]+:(?!\0+@)[^\s/:@][^\s/@]*@(?!sha256:)[\w(\0]/i,
 ];
 /** The search below takes very long in a longer text */
 const MAX_LENGTH = 8 * 1024;
@@ -66,11 +65,30 @@ function isSecretName(name: string): boolean {
 
 /** A login can be a name alone, and a secret is only the part after a colon */
 const LOGIN = /(?:^|[_.-])login$/i;
-const NAME_AND_PASSWORD = /^[^\s:\0]+:[^\s\0]/;
+const PASSWORD_IN_LOGIN = /^[^:]*:([\s\S]*)$/;
+
+/** Whether a login has a password which is more than a reference, whatever its name is. */
+function hasLiteralPassword(login: string): boolean {
+  const password = PASSWORD_IN_LOGIN.exec(login)?.[1]!.trim() ?? '';
+  return password !== '' && !ONLY_REFERENCES.test(password);
+}
+
+/** `curl -u name:password`, also as `-su` or `--user` */
+const LOGIN_OPTION = /(?<!\S)(?:-[a-z]{0,20}u|--(?:proxy-)?user)[ =]?(\S+)/gi;
+
+/** Whether an option has a login with a literal password. */
+function hasLoginOption(text: string): boolean {
+  return [...text.matchAll(LOGIN_OPTION)].some(([, value]) => {
+    // A `;` can stand after a word of a shell
+    const login = value!.replace(/[;&|]{1,2}$/, '');
+    // Two numbers are the user and group of a container
+    return !login.includes('://') && !/^\d+:\d+$/.test(login) && hasLiteralPassword(login);
+  });
+}
 
 /** Only the name counts. What the value looks like says nothing about a password. */
 function isSecretPair(name: string, value: string): boolean {
-  if (LOGIN.test(name) && NAME_AND_PASSWORD.test(value.trim())) return true;
+  if (LOGIN.test(name) && hasLiteralPassword(value)) return true;
   return value.trim() !== '' && !ONLY_REFERENCES.test(value.trim()) && isSecretName(name);
 }
 
@@ -136,6 +154,7 @@ export function canHaveSecret(text: string): boolean {
         SECRET_FORMS.some((pattern) => pattern.test(form)) ||
         (PASSWORD_COMMANDS.test(form) && PASSWORD_OPTION.test(form)) ||
         (PASSWORD_INPUT.test(form) && PRINTED_TEXT.test(form)) ||
+        hasLoginOption(form) ||
         hasRandomWord(form) ||
         hasSecretPair(form)
     );
@@ -145,15 +164,11 @@ export function canHaveSecret(text: string): boolean {
 const NAMED_ARGUMENT = /^([\w.-]+)[=:]([\s\S]*)$/;
 const NAME_ARGUMENT = /^(?:-[\w.-]+|(?:api[_-]?)?(?:key|token|secret|password))$/i;
 
-/** `-p` with a word. For some commands it is a package or a folder, and a number is a port. */
-const SHORT_PASSWORD = /(?<!\S)-p(?:=| +)(?![\d:]+(?:\s|$)|[\0@./~-])\S/;
-const OTHER_P_COMMANDS = /\b(?:npx|npm|pnpm|yarn|bunx?|mkdir|cp)\b/;
-
 /** Whether a command can have a literal secret. The whole of an argument is a value. */
 export function canCommandHaveSecret(parts: readonly string[]): boolean {
   const line = parts.join(' ');
   if (canHaveSecret(line)) return true;
-  if (SHORT_PASSWORD.test(masked(line)) && !OTHER_P_COMMANDS.test(line)) return true;
+  if (hasShortPassword(parts.map(masked))) return true;
   return parts.some((part, index) => {
     const [, name = part, own] = NAMED_ARGUMENT.exec(part) ?? [];
     const value = own ?? (NAME_ARGUMENT.test(part) ? parts[index + 1] : undefined) ?? '';
