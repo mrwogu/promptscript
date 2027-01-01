@@ -146,6 +146,14 @@ function pathUnderAlias(path: string, alias: string | undefined): string {
   return agent ? `agents.${qualifyAgentName(alias, agent)}` : path;
 }
 
+/** A step which took a value away names its path, so it gets the alias too. */
+function stepUnderAlias(step: ProvenanceStep, alias: string | undefined): ProvenanceStep {
+  if (!step.removed) return step;
+  const path = pathUnderAlias(step.removed.path, alias);
+  // Other files share the step, so it is copied
+  return path === step.removed.path ? step : { ...step, removed: { ...step.removed, path } };
+}
+
 /** The imported blocks with the names which their agents have under the alias. */
 function blocksUnderAlias(blocks: readonly Block[], alias: string | undefined): readonly Block[] {
   if (!alias) return blocks;
@@ -266,7 +274,8 @@ export class ProvenanceHistory {
     );
     for (const entry of prefixProvenance(imported.provenance, link).entries) {
       const path = pathUnderAlias(entry.path, link.alias);
-      this.entries.push({ entry: { ...entry, path }, place: places.get(entry.path)! });
+      const history = entry.history.map((step) => stepUnderAlias(step, link.alias));
+      this.entries.push({ entry: { ...entry, path, history }, place: places.get(entry.path)! });
     }
   }
 

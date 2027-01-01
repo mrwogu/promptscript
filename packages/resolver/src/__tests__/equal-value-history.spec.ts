@@ -268,6 +268,37 @@ describe('the history of agents from an import with an alias', () => {
     }
   );
 
+  const override = '@override agents.reviewer { description: "o" content: "c" }';
+
+  it.each(
+    SYNTAXES.flatMap((syntax) =>
+      [
+        ['@use ./mid as team', 'agents.team.reviewer', '@use ./base'],
+        ['@use ./mid', 'agents.reviewer', '@use ./base'],
+        ['@use ./mid as team', 'agents.team.core.reviewer', '@use ./base as core'],
+      ].map(([use, path, inner]) => ({ syntax, use: use!, path: path!, inner: inner! }))
+    )
+  )(
+    'should name a value taken away like its entry: $syntax, $path',
+    async ({ syntax, use, path, inner }) => {
+      const target = inner.endsWith('core')
+        ? override.replace('agents.reviewer', 'agents.core.reviewer')
+        : override;
+      const { provenance } = await resolveProject(
+        filesOf(
+          { 'main.prs': use, 'mid.prs': `${inner}\n${target}`, 'base.prs': agent('base') },
+          '',
+          () => syntax
+        )
+      );
+
+      const entry = provenance.entries.find((candidate) => candidate.path === path)!;
+      expect(entry.history.flatMap(({ removed }) => (removed ? [removed.path] : []))).toEqual([
+        `${path}.tools`,
+      ]);
+    }
+  );
+
   it.each(SYNTAXES)('should follow each alias on the way, syntax %s', async (syntax) => {
     const history = await historyOf(syntax, {
       'main.prs': `${agent('same')}\n@use ./mid as team`,

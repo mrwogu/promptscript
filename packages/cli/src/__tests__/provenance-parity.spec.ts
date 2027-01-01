@@ -80,8 +80,10 @@ function entriesOf({ entries }: ProvenanceTrace, root = ''): unknown {
   return JSON.parse(text.replaceAll(root && `${root}/`, ''));
 }
 
-/** Resolves the files in both ways and compares the history. */
-async function expectSameHistory(files: Record<string, string>): Promise<void> {
+/** Resolves the files in both ways, compares the history and returns it. */
+async function expectSameHistory(
+  files: Record<string, string>
+): Promise<ProvenanceTrace['entries']> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'promptscript-history-')));
   directories.push(root);
   for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
@@ -97,6 +99,7 @@ async function expectSameHistory(files: Record<string, string>): Promise<void> {
 
   expect([...cli.errors, ...playground.errors].map(({ message }) => message)).toEqual([]);
   expect(entriesOf(playground.provenance)).toEqual(entriesOf(cli.provenance, root));
+  return playground.provenance.entries;
 }
 
 describe('the history in the CLI and in the playground', () => {
@@ -113,6 +116,30 @@ describe('the history in the CLI and in the playground', () => {
     };
 
     await expectSameHistory(files);
+  });
+
+  it.each([
+    ['@use ./mid as team', '@use ./base', 'agents.reviewer', 'agents.team.reviewer.tools'],
+    ['@use ./mid', '@use ./base', 'agents.reviewer', 'agents.reviewer.tools'],
+    [
+      '@use ./mid as team',
+      '@use ./base as core',
+      'agents.core.reviewer',
+      'agents.team.core.reviewer.tools',
+    ],
+  ])('names a value taken away the same: %s over %s', async (use, inner, target, removed) => {
+    const meta = '@meta { id: "p" syntax: "1.6.0" }';
+
+    const entries = await expectSameHistory({
+      'base.prs': `${meta}\n@agents { reviewer: { description: "d" content: "c" tools: ["Read"] } }\n`,
+      'mid.prs': `${meta}\n${inner}\n@override ${target} { description: "o" content: "c" }\n`,
+      'project.prs': `${meta}\n${use}\n`,
+    });
+
+    const paths = entries.flatMap(({ history }) =>
+      history.flatMap((step) => (step.removed ? [step.removed.path] : []))
+    );
+    expect(paths).toContain(removed);
   });
 
   it('is the same for agents of an import with an alias', async () => {

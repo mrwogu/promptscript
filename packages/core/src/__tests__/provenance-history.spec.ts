@@ -127,6 +127,43 @@ describe('ProvenanceHistory', () => {
     }
   });
 
+  it.each([
+    ['team', 'agents.a.tools', 'agents.team.a.tools'],
+    ['team', 'agents.core.a.tools', 'agents.team.core.a.tools'],
+    ['team', 'agents.text[0]', 'agents.text[0]'],
+    ['team', 'standards.a', 'standards.a'],
+    [undefined, 'agents.a.tools', 'agents.a.tools'],
+  ])('names a value taken away under the alias %s: %s', (alias, removed, expected) => {
+    const history = new ProvenanceHistory([]);
+    const imported = block([fieldOf('a', { model: 'm' }, 9)], 'agents');
+    const after = block([fieldOf(alias ? `${alias}.a` : 'a', { model: 'm' }, 9)], 'agents');
+    const trace = traceOf([imported]);
+    const taken = frozen<ProvenanceTrace>({
+      ...trace,
+      entries: trace.entries.map((entry) => ({
+        ...entry,
+        history: [
+          ...entry.history,
+          {
+            operation: 'override',
+            action: 'removed',
+            source: at(3),
+            chain: [],
+            removed: { path: removed, source: at(2) },
+          },
+        ],
+      })),
+    });
+    history.addImport({ provenance: taken }, { ...USE, ...(alias ? { alias } : {}) });
+    history.mergeImport([imported], { before: [], after: [after] }, () => true);
+
+    const { provenance } = history.collect(program([after]), 'p.prs');
+
+    const path = alias ? `agents.${alias}.a.model` : 'agents.a.model';
+    expect(steps(provenance, path)).toContain(`override removed 3 ${expected}`);
+    expect(taken.entries[0]?.history.at(-1)?.removed?.path).toBe(removed);
+  });
+
   it('leaves out a skill which the import does not have', () => {
     const history = new ProvenanceHistory([]);
     const skills = (names: string[]): Block =>
