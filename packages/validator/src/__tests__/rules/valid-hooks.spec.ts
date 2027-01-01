@@ -152,6 +152,12 @@ describe('PS034: valid-hooks', () => {
     expect(messages[0]!.message).toContain('missing required field "event"');
   });
 
+  it('should name only the field for an event which is no plain word', () => {
+    const messages = validate(makeAst({ bad: { event: 'q7w8e9r0t1y2', command: ['x'] } }));
+
+    expect(messages[0]!.message).toBe('Hook "bad": invalid event');
+  });
+
   it('should reject invalid event name', () => {
     const messages = validate(
       makeAst({

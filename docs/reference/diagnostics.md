@@ -842,7 +842,7 @@ Resolving the imports failed, and there is no more exact code for it. Usual case
 
 _`FILE_NOT_FOUND`_
 
-A file of `@use` or `@inherit`, or one which a hook or another part names, does not exist. An alias which is not in `registries` gives this too, because it is read as a path of the registry folder.
+A file of `@use` or `@inherit`, or one which a hook or another part names, does not exist. An alias which is not in `registries` gives this too, because it is read as a path of the registry folder. The error has the line of the import. In a file of a registry, the place has the name of the registry and the path in it, such as `@acme/base.prs`.
 
 ```promptscript
 @use ./missing

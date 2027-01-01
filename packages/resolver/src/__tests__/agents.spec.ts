@@ -524,7 +524,7 @@ You are an expert planning specialist.`
     [
       'a non string item',
       'tools:\n  - Read\n  - 42',
-      /tools must be a list of tool names, found 42/,
+      /tools must be a list of tool names, found a number as item 2/,
     ],
     [
       'invalid YAML with a block list',

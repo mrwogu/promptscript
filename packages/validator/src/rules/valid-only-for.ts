@@ -12,6 +12,8 @@ import {
   narrowingImport,
   ONLY_FOR_FIELD,
   onlyForTargets,
+  plainWord,
+  quoteShown,
   splitToolList,
   textField,
   toNativeAgentName,
@@ -20,6 +22,7 @@ import {
 } from '@promptscript/core';
 import type { RuleContext, ValidationRule, ValidatorTarget } from '../types.js';
 import { blockEntries, textsOf } from './skill-fields.js';
+import { aboutValue } from './placeholder.js';
 
 /** Where an entry names other entries, by block and field. */
 const REFERENCES: readonly (readonly [block: string, field: string, target: string])[] = [
@@ -35,7 +38,12 @@ function overrideNames(entry: Value): string[] {
 }
 
 function quoted(names: readonly string[]): string {
-  return names.map((name) => `"${name}"`).join(', ');
+  return names
+    .map((name) => {
+      const isShown = isKnownTarget(name) || plainWord(name) !== undefined;
+      return isShown ? `"${name}"` : 'a target which is not shown';
+    })
+    .join(', ');
 }
 
 /**
@@ -65,8 +73,9 @@ function checkValue(ctx: RuleContext, block: Block, label: string, value: Value)
     (target) => !isKnownTarget(target) && !configured.has(target)
   )) {
     const closest = findClosestMatch(name, [...KNOWN_TARGETS], 2);
+    const word = plainWord(name);
     ctx.report({
-      message: `${label}: unknown target "${name}" in ${ONLY_FOR_FIELD}`,
+      message: `${label}: unknown target${quoteShown(word)} in ${ONLY_FOR_FIELD}`,
       location: block.loc,
       suggestion: closest
         ? `Did you mean "${closest.match}"?`
@@ -160,6 +169,7 @@ function checkDropped(ctx: RuleContext, block: Block, label: string, entry: Valu
   const dropped = droppedTargets(entry);
   if (!dropped) return;
   ctx.report({
+    ...aboutValue(...dropped),
     message: `${label}: an @override drops its ${ONLY_FOR_FIELD} list ${quoted(dropped)}, so every target gets the entry`,
     severity: 'warning',
     location: block.loc,

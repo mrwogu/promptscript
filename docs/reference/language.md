@@ -3039,7 +3039,7 @@ resource.
 
 `pre-terminal-command` supplies deterministic native defaults for terminal
 policy: Factory `Execute`, Claude and Codex `Bash`, Windsurf
-`pre_run_command`, Cursor `run_terminal_cmd`, Gemini `run_shell_command`, and
+`pre_run_command`, Cursor `Shell|run_terminal_cmd`, Gemini `run_shell_command`, and
 VS Code `run_in_terminal`. Set `targets.<name>.matcher` to replace a native tool
 name. Cursor, Gemini, and VS Code emit `PS4002` because their coverage is best
 effort. GitHub Copilot CLI/cloud and Grok omit the event with `PS4002` because
