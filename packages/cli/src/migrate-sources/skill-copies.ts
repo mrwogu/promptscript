@@ -76,11 +76,23 @@ export async function readSkillCopies(
     isCuratedLast && folder.startsWith(`${root}/.curated/`);
   const { skills, loose } = filesBySkill(below, root);
   const folders = [...skills.keys()];
-  const sorted = [...folders.filter((it) => !isCurated(it)), ...folders.filter(isCurated)];
-  for (const folder of sorted) {
+  const ownFolders = folders.filter((it) => !isCurated(it));
+  // An own skill replaces a curated one also when it is not copied, such as one which is off
+  const replacing: TakenNames = new Map(
+    ownFolders.map((file) => {
+      const name = file.slice(root.length + 1);
+      return [name.toLowerCase(), { name, file }];
+    })
+  );
+  for (const folder of [...ownFolders, ...folders.filter(isCurated)]) {
     const name = basename(folder);
     const own = skills.get(folder)!;
-    const problem = isSafeName(name) ? takenBy(name, taken) : 'its name is no valid folder name';
+    const replaced = isCurated(folder)
+      ? takenBy(folder.slice(`${root}/.curated/`.length), replacing)
+      : undefined;
+    const problem = isSafeName(name)
+      ? (replaced ?? takenBy(name, taken))
+      : 'its name is no valid folder name';
     if (problem) {
       notes.push(`Skill ${folder} was left out: ${problem}.`);
       continue;

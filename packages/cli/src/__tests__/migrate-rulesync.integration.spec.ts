@@ -757,6 +757,42 @@ describe('migrate a rulesync project', () => {
     expectWarning('.rulesync/skills/.curated/s was left out', 'has the same name');
   });
 
+  it.each([
+    { title: 'on for all', own: 's', header: '', text: 'Own.' },
+    {
+      title: 'off for one tool',
+      own: 's',
+      header: 'claudecode:\n  enabled: false\n',
+      text: undefined,
+    },
+    {
+      title: 'off, with another case',
+      own: 'S',
+      header: 'claudecode:\n  enabled: false\n',
+      text: undefined,
+    },
+    {
+      title: 'off, with another name',
+      own: 'other',
+      header: 'claudecode:\n  enabled: false\n',
+      text: 'Curated.',
+    },
+  ])('an own skill replaces a curated one: $title', async ({ own, header, text }) => {
+    await config(['claudecode']);
+    const skill = (body: string, more = ''): string =>
+      `---\nname: s\ndescription: S\n${more}---\n\n${body}\n`;
+    await put('.rulesync/skills/.curated/s/SKILL.md', skill('Curated.'));
+    await put(`.rulesync/skills/${own}/SKILL.md`, skill('Own.', header));
+
+    await migrateCommand({ static: true });
+    await compileCommand({});
+
+    const path = '.claude/skills/s/SKILL.md';
+    expect(existsSync(path)).toBe(text !== undefined);
+    if (text !== undefined) expect(await read(path)).toContain(text);
+    else expectWarning('.rulesync/skills/.curated/s was left out', 'has the same name');
+  });
+
   it('gives each tool its own matcher and timeout', async () => {
     await config(['claudecode', 'opencode', 'factorydroid', 'codexcli']);
     const hook = (matcher: string): object => ({ matcher, command: 'true' });
