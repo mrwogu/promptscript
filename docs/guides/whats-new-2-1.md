@@ -221,7 +221,7 @@ Look at these:
   delete them.
 - When `.skillignore` is a link, its target has to be in the same Git repository. Without a repository it
   has to be in the same project or registry folder. Another link, or a file which cannot be read, is an
-  error now. 2.0.x went on in these cases.
+  error now.
 - When your project has a hook for `pre-terminal-command` and the target `cursor`, `prs compile` changes
   `.cursor/hooks.json`. The matcher is now `Shell|run_terminal_cmd`, so the hook also runs when Cursor
   calls the tool `Shell`. A matcher of your own stays. Commit the file.
