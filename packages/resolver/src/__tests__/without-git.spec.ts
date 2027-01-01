@@ -965,12 +965,13 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
     );
 
     it('should stop when the imports are too deep', async () => {
-      write(project, chain(EDITOR_LIMITS.depth + 1));
+      lowerLimits({ depth: 5 });
+      write(project, chain(6));
 
       const { errors } = await resolve();
       const { errors: errorsOfOneLess } = await editorResolver().resolve(join(project, 'f1.prs'));
 
-      expect(errors).toContain('imports which are more than 50 files deep');
+      expect(errors).toContain('imports which are more than 5 files deep');
       expect(errorsOfOneLess).toEqual([]);
     });
 
