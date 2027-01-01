@@ -712,6 +712,7 @@ export function createLogger(options: {
     verbose?: (message: string) => void;
     debug?: (message: string) => void;
     warn?: (message: string) => void;
+    warnAt?: (message: string, location: SourceLocation) => void;
 }): Logger;
 
 // @public
@@ -3516,6 +3517,7 @@ export interface Logger {
     debug(message: string): void;
     verbose(message: string): void;
     warn(message: string): void;
+    warnAt?(message: string, location: SourceLocation): void;
 }
 
 // @public

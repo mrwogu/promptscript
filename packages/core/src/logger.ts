@@ -1,3 +1,5 @@
+import type { SourceLocation } from './types/source.js';
+
 /**
  * Logger interface for verbose/debug output during compilation.
  *
@@ -33,6 +35,12 @@ export interface Logger {
    * Log warning message. Always shown regardless of verbosity flags.
    */
   warn(message: string): void;
+
+  /**
+   * Log a warning about a place in a file, instead of `warn`. The message is the same one. A
+   * logger without this method gets the warning by `warn`.
+   */
+  warnAt?(message: string, location: SourceLocation): void;
 }
 
 /**
@@ -55,10 +63,12 @@ export function createLogger(options: {
   verbose?: (message: string) => void;
   debug?: (message: string) => void;
   warn?: (message: string) => void;
+  warnAt?: (message: string, location: SourceLocation) => void;
 }): Logger {
   return {
     verbose: options.verbose ?? (() => {}),
     debug: options.debug ?? (() => {}),
     warn: options.warn ?? (() => {}),
+    ...(options.warnAt ? { warnAt: options.warnAt } : {}),
   };
 }
