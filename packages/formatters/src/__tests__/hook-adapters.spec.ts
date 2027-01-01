@@ -7,7 +7,10 @@ import { ModuleKind, ScriptTarget, transpileModule } from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   extractHooks,
+  formatHookOwnershipMarker,
   generateClaudeHooks,
+  hookMarkerBelongsToBuild,
+  parseHookOwnershipMarker,
   generateCodexHooks,
   generateCodexHookConfig,
   generateCursorHooks,
@@ -105,6 +108,51 @@ describe('hook-adapters', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  describe('hook ownership markers', () => {
+    it('keeps the unscoped marker for a top-level compile', () => {
+      expect(formatHookOwnershipMarker('protect')).toBe('# promptscript-generated:protect');
+      expect(parseHookOwnershipMarker('echo hi # promptscript-generated:protect')).toEqual({
+        hookId: 'protect',
+      });
+    });
+
+    it('encodes build names so prefix-similar and special names stay distinct', () => {
+      expect(formatHookOwnershipMarker('lint', 'app')).toBe(
+        '# promptscript-generated:build:app:lint'
+      );
+      expect(formatHookOwnershipMarker('lint', 'app-web')).toBe(
+        '# promptscript-generated:build:app-web:lint'
+      );
+      expect(formatHookOwnershipMarker('lint', 'my build')).toBe(
+        '# promptscript-generated:build:my%20build:lint'
+      );
+      expect(
+        parseHookOwnershipMarker('echo hi # promptscript-generated:build:my%20build:lint')
+      ).toEqual({ hookId: 'lint', buildName: 'my build' });
+      expect(
+        hookMarkerBelongsToBuild('echo hi # promptscript-generated:build:app:lint', 'app')
+      ).toBe(true);
+      expect(
+        hookMarkerBelongsToBuild('echo hi # promptscript-generated:build:app-web:lint', 'app')
+      ).toBe(false);
+      expect(hookMarkerBelongsToBuild('echo hi # promptscript-generated:lint', 'app')).toBe(false);
+      expect(hookMarkerBelongsToBuild('echo hi # promptscript-generated:lint')).toBe(true);
+    });
+
+    it('writes a scoped marker when a build name is given', () => {
+      const hooks = extractHooks(
+        makeHooksBlock({
+          check: { event: 'pre-tool-use', command: ['echo', 'ok'] },
+        })
+      );
+      const entry = (
+        generateClaudeHooks(hooks, 'app web')['PreToolUse'] as Record<string, unknown>[]
+      )[0]!;
+      const command = (entry['hooks'] as Record<string, unknown>[])[0]!['command'] as string;
+      expect(command).toBe('echo ok # promptscript-generated:build:app%20web:check');
+    });
   });
 
   describe('extractHooks', () => {

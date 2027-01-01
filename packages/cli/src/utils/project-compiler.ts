@@ -26,6 +26,8 @@ export interface ProjectCompilerOptions {
   skillContent?: string;
   /** How skill files are told apart and reported, see {@link resolveUniversalDir} */
   skillHooks?: NonNullable<Parameters<typeof resolveUniversalDir>[1]>;
+  /** Build profile that owns generated hook markers */
+  buildName?: string;
 }
 
 /**
@@ -62,5 +64,6 @@ export function createProjectCompiler(
     skillContent: options.skillContent,
     markers: config.output?.markers,
     verbatimMarkdown: config.formatting?.postFormat === false,
+    ...(options.buildName !== undefined ? { buildName: options.buildName } : {}),
   });
 }

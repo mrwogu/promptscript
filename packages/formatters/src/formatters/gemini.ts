@@ -129,7 +129,7 @@ export class GeminiFormatter extends MarkdownInstructionFormatter {
     }
 
     const hooks = extractHooks(hooksBlock);
-    const geminiHooks = generateGeminiHooks(hooks);
+    const geminiHooks = generateGeminiHooks(hooks, options?.buildName);
     const warnings = getHookCompatibilityWarnings(hooks, 'gemini').map((warning) => ({
       ...warning,
       location: hooksBlock.loc,

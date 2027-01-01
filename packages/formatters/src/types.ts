@@ -86,6 +86,13 @@ export interface FormatOptions {
    * it only to them, after rewriting every file so no machine path remains.
    */
   provenance?: ProvenanceTrace;
+
+  /**
+   * Build profile that owns generated hook markers. Omitted for a top-level compile.
+   *
+   * @internal
+   */
+  buildName?: string;
 }
 
 /**

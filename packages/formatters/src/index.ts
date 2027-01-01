@@ -172,6 +172,10 @@ export {
 } from './target-capability-consistency.js';
 export {
   extractHooks,
+  formatHookOwnershipMarker,
+  parseHookOwnershipMarker,
+  hookMarkerBelongsToBuild,
+  HOOK_OWNERSHIP_COMMAND_PATTERN,
   generateClaudeHooks,
   generateCodexHooks,
   generateCursorHooks,
@@ -191,6 +195,7 @@ export {
 } from './hook-adapters.js';
 export type {
   HookDefinition,
+  HookOwnership,
   HookScriptDefinition,
   HookTarget,
   HookTargetOverride,

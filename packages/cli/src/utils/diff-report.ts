@@ -140,6 +140,8 @@ export interface BuildCompilationDiffOptions {
   overwrite?: boolean;
   /** Settings files which another build of the config can write too */
   sharedSettings?: ReadonlySet<string>;
+  /** Build profile whose hooks this run may replace or remove */
+  buildName?: string;
 }
 
 interface MarkerMetadata {
@@ -294,7 +296,8 @@ export function getPlannedContent(
   existingContent: string | undefined,
   header?: string,
   overwrite = false,
-  isShared = false
+  isShared = false,
+  buildName?: string
 ): { content: string; safelyWritable: boolean } {
   if (existingContent === undefined) {
     return { content: output.content, safelyWritable: true };
@@ -303,14 +306,15 @@ export function getPlannedContent(
   const existingHookOutputOwned = isPromptScriptOwnedHookOutput(output.path, existingContent);
   const migratedCodexContent = overwrite
     ? undefined
-    : migrateCodexConfig(output.path, existingContent, output.content);
-  const mergedHookContent = replacesHookOutput(output, existingContent, isShared)
+    : migrateCodexConfig(output.path, existingContent, output.content, buildName);
+  const mergedHookContent = replacesHookOutput(output, existingContent, isShared, buildName)
     ? undefined
     : (mergePromptScriptHookOutput(
         output.path,
         withoutInjectedHeader(output.path, existingContent, header),
         output.content,
-        isShared
+        isShared,
+        buildName
       ) ?? migratedCodexContent);
 
   return {
@@ -553,7 +557,8 @@ export async function buildCompilationDiff(
         existingContent,
         options.header,
         options.overwrite,
-        options.sharedSettings?.has(output.path)
+        options.sharedSettings?.has(output.path),
+        options.buildName
       );
       const modeDrift = isExecutableBitDrift(output.mode, outputPath);
       const modeChanged = modeDrift && !output.modeAdvisory;
@@ -623,6 +628,7 @@ export async function buildCompilationDiff(
         options.keptFiles ?? []
       ),
       header: options.header,
+      buildName: options.buildName,
     });
     for (const removedPath of cleanup.removed) {
       // A file can disappear between the read-only cleanup scan and report.
@@ -654,8 +660,9 @@ export async function buildCompilationDiff(
       const prunedHooks =
         removePromptScriptOwnedHooks(
           rewrittenPath,
-          withoutInjectedHeader(rewrittenPath, existingContent, options.header)
-        ) ?? removeObsoleteCodexContent(rewrittenPath, existingContent);
+          withoutInjectedHeader(rewrittenPath, existingContent, options.header),
+          options.buildName
+        ) ?? removeObsoleteCodexContent(rewrittenPath, existingContent, options.buildName);
       if (!prunedHooks || prunedHooks.empty) continue;
 
       const marker = parseMarkerMetadata(existingContent);

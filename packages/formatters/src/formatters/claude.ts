@@ -454,7 +454,7 @@ export class ClaudeFormatter extends BaseFormatter {
     if (hooksBlock) {
       const hooks = extractHooks(hooksBlock);
       if (hooks.length > 0) {
-        settings['hooks'] = generateClaudeHooks(hooks);
+        settings['hooks'] = generateClaudeHooks(hooks, options?.buildName);
       }
     }
 

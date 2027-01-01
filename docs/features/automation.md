@@ -124,9 +124,11 @@ different terminal tool name.
 
 Every native adapter adds a trailing
 `# promptscript-generated:<hook-id>` shell comment to generated commands.
-PromptScript uses this marker to replace or remove only its entries when a
-native JSON hook file also contains user settings or hooks. Unmarked entries
-and top-level user settings remain untouched.
+A named build writes `# promptscript-generated:build:<build>:<hook-id>` so
+two builds that share a settings file keep each other's hooks. PromptScript
+uses this marker to replace or remove only the entries of the active compile
+when a native JSON hook file also contains user settings or hooks. Unmarked
+entries and top-level user settings remain untouched.
 
 VS Code Agent Hooks are separate from GitHub Copilot CLI and cloud-agent hooks.
 PromptScript emits the VS Code file only when a hook contains a `vscode`

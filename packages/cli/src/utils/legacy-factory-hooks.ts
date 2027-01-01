@@ -204,7 +204,7 @@ function hasOnlyOwnedLegacyFactoryHooks(value: unknown): boolean {
         found: true,
         valid:
           isPromptScriptHookCommand(object['command']) ||
-          /# promptscript-generated:[A-Za-z0-9._-]+\s*$/.test(object['command']),
+          /# promptscript-generated:(?:build:[^:\s]+:)?[A-Za-z0-9._-]+\s*$/.test(object['command']),
       };
     }
     return scan(Object.values(object));
@@ -555,7 +555,7 @@ function isGeneratedCommandObject(value: unknown): boolean {
   return (
     typeof object?.['command'] === 'string' &&
     isCommandObject(object) &&
-    /# promptscript-generated:[A-Za-z0-9._-]+\s*$/.test(object['command'])
+    /# promptscript-generated:(?:build:[^:\s]+:)?[A-Za-z0-9._-]+\s*$/.test(object['command'])
   );
 }
 

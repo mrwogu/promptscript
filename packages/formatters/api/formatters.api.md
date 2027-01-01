@@ -982,8 +982,13 @@ export type ForgecodeVersion = 'simple' | 'multifile' | 'full';
 // @public
 export function format(ast: ProgramInput, options?: StandaloneFormatOptions): FormatterOutput;
 
+// @internal
+export function formatHookOwnershipMarker(hookId: string, buildName?: string): string;
+
 // @public
 export interface FormatOptions {
+    // @internal
+    buildName?: string;
     convention?: OutputConvention | string;
     models?: ModelsConfig;
     outputPath?: string;
@@ -1115,37 +1120,37 @@ export class GeminiFormatter extends MarkdownInstructionFormatter {
 export type GeminiVersion = 'simple' | 'multifile' | 'full';
 
 // @internal
-export function generateClaudeHooks(hooks: HookDefinition[]): Record<string, unknown>;
+export function generateClaudeHooks(hooks: HookDefinition[], buildName?: string): Record<string, unknown>;
 
 // @internal
-export function generateCodexHooks(hooks: HookDefinition[]): string;
+export function generateCodexHooks(hooks: HookDefinition[], buildName?: string): string;
 
 // @internal
-export function generateCursorHooks(hooks: HookDefinition[]): Record<string, unknown>;
+export function generateCursorHooks(hooks: HookDefinition[], buildName?: string): Record<string, unknown>;
 
 // @internal
-export function generateFactoryHooks(hooks: HookDefinition[]): Record<string, unknown[]>;
+export function generateFactoryHooks(hooks: HookDefinition[], buildName?: string): Record<string, unknown[]>;
 
 // @public
 export function generateFeatureMatrixReport(): string;
 
 // @internal
-export function generateGeminiHooks(hooks: HookDefinition[]): Record<string, unknown[]>;
+export function generateGeminiHooks(hooks: HookDefinition[], buildName?: string): Record<string, unknown[]>;
 
 // @internal
-export function generateGitHubHooks(hooks: HookDefinition[]): Record<string, unknown[]>;
+export function generateGitHubHooks(hooks: HookDefinition[], buildName?: string): Record<string, unknown[]>;
 
 // @internal
-export function generateGrokHooks(hooks: HookDefinition[]): Record<string, unknown[]>;
+export function generateGrokHooks(hooks: HookDefinition[], buildName?: string): Record<string, unknown[]>;
 
 // @internal
 export function generateOpenCodePlugin(hooks: HookDefinition[]): string | null;
 
 // @internal
-export function generateVSCodeHooks(hooks: HookDefinition[]): Record<string, unknown[]>;
+export function generateVSCodeHooks(hooks: HookDefinition[], buildName?: string): Record<string, unknown[]>;
 
 // @internal
-export function generateWindsurfHooks(hooks: HookDefinition[]): Record<string, unknown[]>;
+export function generateWindsurfHooks(hooks: HookDefinition[], buildName?: string): Record<string, unknown[]>;
 
 // @public
 export function getAllSections(formatter: FormatterName): SectionSpec[];
@@ -1336,6 +1341,9 @@ export const HermesFormatter: {
 export type HermesVersion = 'simple' | 'multifile' | 'full';
 
 // @internal
+export const HOOK_OWNERSHIP_COMMAND_PATTERN: RegExp;
+
+// @internal
 export interface HookDefinition {
     command?: string[];
     continueOnFailure?: boolean;
@@ -1348,6 +1356,15 @@ export interface HookDefinition {
     statusMessage?: string;
     targets?: Partial<Record<HookTarget, HookTargetOverride>>;
     timeoutMs?: number;
+}
+
+// @internal
+export function hookMarkerBelongsToBuild(command: string, buildName?: string): boolean;
+
+// @internal
+export interface HookOwnership {
+    buildName?: string;
+    hookId: string;
 }
 
 // @internal (undocumented)
@@ -1830,6 +1847,9 @@ export interface ParityReport {
     // (undocumented)
     presentSections: string[];
 }
+
+// @internal
+export function parseHookOwnershipMarker(command: string): HookOwnership | undefined;
 
 // @internal
 export function parsePath(path: string): string[];

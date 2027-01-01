@@ -345,7 +345,7 @@ export class GitHubFormatter extends BaseFormatter {
             location: hooksBlock.loc,
           }))
         : [];
-    const hooksFiles = version === 'simple' ? [] : this.generateHooksFiles(ast);
+    const hooksFiles = version === 'simple' ? [] : this.generateHooksFiles(ast, options);
     if (hooksFiles.length === 0) {
       return {
         ...output,
@@ -518,13 +518,13 @@ export class GitHubFormatter extends BaseFormatter {
   /**
    * Generate repository hooks shared by Copilot CLI and cloud agent.
    */
-  private generateHooksFiles(ast: Program): FormatterOutput[] {
+  private generateHooksFiles(ast: Program, options?: FormatOptions): FormatterOutput[] {
     const hooksBlock = ast.blocks.find((block) => block.name === 'hooks');
     if (!hooksBlock) return [];
 
     const hooks = extractHooks(hooksBlock);
     const files: FormatterOutput[] = [];
-    const githubHooks = generateGitHubHooks(hooks);
+    const githubHooks = generateGitHubHooks(hooks, options?.buildName);
     if (Object.keys(githubHooks).length > 0) {
       files.push({
         path: '.github/hooks/promptscript.json',
@@ -534,7 +534,7 @@ export class GitHubFormatter extends BaseFormatter {
 
     const hasVscodeOverride = hooks.some((hook) => hook.targets?.['vscode'] !== undefined);
     if (hasVscodeOverride) {
-      const vscodeHooks = generateVSCodeHooks(hooks);
+      const vscodeHooks = generateVSCodeHooks(hooks, options?.buildName);
       if (Object.keys(vscodeHooks).length > 0) {
         files.push({
           path: '.github/hooks/promptscript-vscode.json',

@@ -14,6 +14,7 @@ import {
   mergePromptScriptCodexConfig,
   mergePromptScriptHookOutput,
   migrateCodexConfig,
+  replacesHookOutput,
   removeObsoleteCodexContent,
   removePromptScriptOwnedCodexHooks,
   removePromptScriptOwnedHooks,
@@ -486,6 +487,93 @@ describe('cleanupManagedOutputs', () => {
         ],
       },
     });
+  });
+
+  it('should keep another build’s hooks when this build writes settings without hooks', () => {
+    const other = {
+      matcher: '.*',
+      hooks: [
+        {
+          type: 'command',
+          command: 'echo other # promptscript-generated:build:a:other',
+        },
+      ],
+    };
+    const merged = mergePromptScriptHookOutput(
+      '.claude/settings.json',
+      JSON.stringify({ hooks: { PreToolUse: [other] } }),
+      '{"model":"sonnet"}',
+      true,
+      'b'
+    );
+
+    expect(JSON.parse(merged!)).toEqual({
+      model: 'sonnet',
+      hooks: { PreToolUse: [other] },
+    });
+  });
+
+  it('should replace only this build’s hooks and keep the other build', () => {
+    const buildA = {
+      matcher: '.*',
+      hooks: [{ type: 'command', command: 'echo a # promptscript-generated:build:a:hook-a' }],
+    };
+    const staleB = {
+      matcher: '.*',
+      hooks: [{ type: 'command', command: 'echo old # promptscript-generated:build:b:old' }],
+    };
+    const nextB = {
+      matcher: 'Edit',
+      hooks: [{ type: 'command', command: 'echo b # promptscript-generated:build:b:hook-b' }],
+    };
+    const user = { matcher: 'Write', hooks: [{ type: 'command', command: 'mine.sh' }] };
+
+    const merged = mergePromptScriptHookOutput(
+      '.claude/settings.json',
+      JSON.stringify({ hooks: { PreToolUse: [buildA, staleB, user] } }),
+      JSON.stringify({ hooks: { PreToolUse: [nextB] } }),
+      true,
+      'b'
+    );
+
+    expect(JSON.parse(merged!)).toEqual({
+      hooks: { PreToolUse: [buildA, nextB, user] },
+    });
+    expect(
+      replacesHookOutput(
+        {
+          path: '.claude/settings.json',
+          content: JSON.stringify({ hooks: { PreToolUse: [nextB] } }),
+        },
+        JSON.stringify({ hooks: { PreToolUse: [buildA, nextB] } }),
+        true,
+        'b'
+      )
+    ).toBe(false);
+  });
+
+  it('should keep legacy unscoped hooks when a named build is cleaned up', () => {
+    const legacy = {
+      matcher: '.*',
+      hooks: [{ type: 'command', command: 'echo legacy # promptscript-generated:legacy' }],
+    };
+    const owned = {
+      matcher: '.*',
+      hooks: [{ type: 'command', command: 'echo b # promptscript-generated:build:b:hook-b' }],
+    };
+    const pruned = removePromptScriptOwnedHooks(
+      '.claude/settings.json',
+      JSON.stringify({ hooks: { PreToolUse: [legacy, owned] } }),
+      'b'
+    );
+
+    expect(JSON.parse(pruned!.content)).toEqual({ hooks: { PreToolUse: [legacy] } });
+    expect(
+      removePromptScriptOwnedHooks(
+        '.claude/settings.json',
+        JSON.stringify({ hooks: { PreToolUse: [legacy] } })
+      )?.empty
+    ).toBe(true);
   });
 
   it('should merge Factory settings without generated hooks and keep existing hooks', () => {

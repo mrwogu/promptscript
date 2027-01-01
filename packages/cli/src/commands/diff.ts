@@ -159,12 +159,14 @@ async function compareOutput(
     header,
     overwrite,
     isShared,
+    build,
     ...comparison
   }: OutputComparison & {
     isOwnedContent: (content: string) => boolean;
     header?: string;
     overwrite?: boolean;
     isShared?: boolean;
+    build?: string;
   }
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
@@ -185,7 +187,8 @@ async function compareOutput(
     existingContent,
     header,
     overwrite,
-    isShared
+    isShared,
+    build
   ).content;
 
   const isOwned = (): boolean => isOwnedContent(existingContent);
@@ -375,6 +378,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       prettier: prettierOptions,
       skillContent,
       skillHooks: skills.hooks,
+      ...(options.build !== undefined ? { buildName: options.build } : {}),
     });
 
     const entryPath = resolveProjectPath(
@@ -581,6 +585,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         recorded: manifest?.files,
         ...withKeptFiles(cleanupRecords(manifest, scope, keepsManifest), installedSkills.files),
         header: config.output?.header,
+        buildName: options.build,
       });
       return [...cleanup.removed, ...staleFiles.map((path) => resolve(outputRoot, path))];
     };
@@ -640,6 +645,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         header: config.output?.header,
         overwrite: config.output?.overwrite,
         sharedSettings,
+        buildName: options.build,
         projectRoot,
         outputRoot,
         entryPath,
@@ -720,6 +726,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         header: config.output?.header,
         overwrite: config.output?.overwrite,
         isShared: sharedSettings.has(output.path),
+        build: options.build,
       });
       if (hasChanges) {
         hasDiff = true;

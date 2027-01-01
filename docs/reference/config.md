@@ -971,11 +971,11 @@ The hooks which PromptScript wrote into a settings file (their command ends with
 `# promptscript-generated:<name>`) go when you remove them from `@hooks`. Your own hooks
 stay. Compile names the hooks which it takes out of a file: `Removed hooks from <file>: <names>`.
 
-When another build of the config, or its top-level `targets`, can write the same settings file, the
-hooks in it can be from there. So a build with `settings` and without `@hooks` keeps them. Remove
-an old one by hand when no build has it any more. Two cases still lose the hooks of the other
-build: a build which has other `@hooks` replaces them, and a build which writes no settings file
-at all removes them.
+When another build of the config, or its top-level `targets`, can write the same settings file,
+each compile writes its own hooks with a marker that names the build
+(`# promptscript-generated:build:<build>:<name>`). Compile then replaces or removes only the
+hooks of the active build, and leaves the other builds, a top-level compile, and your own hooks
+in place. A top-level compile still uses the unscoped `# promptscript-generated:<name>` marker.
 
 Compile does not see a second config file, or another project, which writes the same settings file.
 Its hooks go too then. Use one config with `builds`, or give each config its own folder.

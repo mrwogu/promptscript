@@ -200,7 +200,7 @@ export class GrokFormatter extends BaseFormatter {
     const warnings = this.claudeFormatter.agentTimeoutWarnings(ast, options);
     if (hooksBlock) {
       const hooks = extractHooks(hooksBlock);
-      const grokHooks = generateGrokHooks(hooks);
+      const grokHooks = generateGrokHooks(hooks, options?.buildName);
       if (Object.keys(grokHooks).length > 0) {
         additionalFiles.push({
           path: '.grok/hooks/promptscript.json',
