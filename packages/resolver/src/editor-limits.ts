@@ -230,7 +230,8 @@ export async function readBytesToHash(path: string): Promise<Buffer> {
 }
 
 /**
- * What one call of an editor makes only once, such as the hash of a vendored copy.
+ * What one call of an editor makes only once, such as the hash of a vendored copy. A file which
+ * changes after it is seen only in the next call after `invalidate`.
  *
  * @param key - Names the thing and its path. The same key has to give the same type
  */

@@ -4,9 +4,9 @@
 
 **Managing prompts can be easy. Build, compile and ship them like code.**
 
-One source for Claude Code, GitHub Copilot, Cursor, and 47 more tools. Define instructions,
-skills, agents, MCP servers, hooks, and policies once, inherit them like code, and compile native
-files for every tool.
+Share rules, skills, and agents across repositories. Check them before an agent reads them. Test,
+approve, and release the prompts of your applications. All in Git, with native files for Claude Code,
+GitHub Copilot, Cursor, and 47 more tools.
 
 [![npm version](https://img.shields.io/npm/v/@promptscript/cli.svg)](https://www.npmjs.com/package/@promptscript/cli)
 [![Node.js 22.22+](https://img.shields.io/badge/Node.js-22.22%2B-5FA04E?logo=nodedotjs&logoColor=white)](https://getpromptscript.dev/getting-started/#installation)
@@ -30,6 +30,19 @@ define instructions, project standards, restrictions, skills, agents, MCP server
 workflows, while `promptscript.yaml` configures targets and the policies for skill extensions and prompts.
 PromptScript compiles them into the native files each AI tool already reads, including `CLAUDE.md`,
 `.github/copilot-instructions.md`, `.cursor/rules`, and output for 47 more targets.
+
+What you get:
+
+- **Rules and skills you reuse** - inherit a shared base, extend a skill without a fork, and send an
+  entry [only to the tools you name](https://getpromptscript.dev/reference/language/#entries-for-some-targets).
+- **Checks before an agent reads them** - a scan for prompt injection, policies, and one strict
+  command for CI.
+- **Prompts for your applications** - typed inputs, evals, approvals, and
+  [releases](https://getpromptscript.dev/guides/releases/) as Git changes you review.
+- **Help while you write** - errors and suggestions in
+  [VS Code](https://getpromptscript.dev/guides/vscode/), and a skill which teaches your AI agent the
+  language.
+- **Native files for 50 coding agents** - each tool gets the format it already reads.
 
 Every AI coding tool uses its own file names, formats, and paths. Teams using several tools end up
 maintaining several copies of the same rules. Those copies drift, and a change made for one tool may
@@ -126,7 +139,25 @@ scoped to the output directory, and a compiled binary re-executes itself.
 Telemetry reports `runtime: deno` and is disabled with `DO_NOT_TRACK=1`.
 Node.js 22.22+ remains fully supported with unchanged behavior.
 
-## 60-Second Quick Start
+## Quick Start
+
+### You Already Have Instruction Files
+
+```bash
+prs migrate --static --dry-run   # show what would be written
+prs migrate --static
+prs validate --strict
+prs compile --dry-run            # name the files of yours which it would replace
+```
+
+It reads `CLAUDE.md`, `AGENTS.md`, GitHub Copilot and Cursor rules, and whole projects of
+[Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/) and
+[rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/), with their skills, subagents, MCP
+servers, and targets. Your old files stay as they are, and `prs compile` does not replace a file of yours
+without your yes or `--force`. The [migration guide](https://getpromptscript.dev/guides/migration/)
+shows how to compare the old and the new files.
+
+### You Start a New Project
 
 ```bash
 prs init
@@ -138,7 +169,23 @@ prs compile
 `prs init` detects the project stack and installed AI tools, then creates a clean
 `promptscript.yaml` and `.promptscript/project.prs`. Detected targets are preselected, while other
 targets remain explicit choices. For automation, use `prs init --yes --targets claude factory`.
-Pass `--no-hooks` to skip hook installation or `--dry-run` to preview all writes.
+Hooks are installed by default. Use `--no-hooks` to skip hook installation or `--dry-run` to
+preview all writes.
+
+### Let Your Agent Write It
+
+Both ways add the `promptscript` skill for tools which read skills. In a project which has a
+`promptscript.yaml` already, `prs migrate --static` does not add it, but `prs compile` writes it. Ask in
+plain words, for example in Claude Code:
+
+```text
+/promptscript move the test rules from CLAUDE.md into a guard for *.spec.ts files
+```
+
+The agent writes the `.prs` source, and `prs validate --strict` checks it like code from a teammate.
+`prs migrate --llm` prepares a prompt for the whole migration.
+
+### What Compile Writes
 
 Compile writes these files for the platform below, among others:
 
@@ -160,9 +207,9 @@ GEMINI.md
 When a target cannot express something, compile leaves it out, in most cases with a warning.
 `.promptscript-generated.json` lists the generated files, commit it with them.
 
-Coming from 1.x? 2.0 has breaking changes. Read the
-[upgrade guide](https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/) first, and see
-[what is new](https://getpromptscript.dev/guides/whats-new-2-0/).
+Coming from 2.0? See [what is new in 2.1](https://getpromptscript.dev/guides/whats-new-2-1/). Coming
+from 1.x? 2.0 has breaking changes. Read the
+[upgrade guide](https://getpromptscript.dev/guides/upgrade-1-29-to-2-0/) first.
 
 ## Define the Platform
 
@@ -393,6 +440,29 @@ Remote imports are recorded in `promptscript.lock` with commit and SHA-256 integ
 - Inspect skill provenance with `prs inspect <skill>`.
 - Build reproducibly with version pins, lockfile integrity, and vendor mode.
 
+### Limit an Entry to Some Tools
+
+With `onlyFor` an entry goes only to the targets you name. It needs syntax `1.8.0`:
+
+```promptscript
+@meta {
+  id: "checkout-service"
+  syntax: "1.8.0"
+}
+
+@guards {
+  api-tests: {
+    applyTo: ["src/api/**"]
+    onlyFor: ["claude", "github"]
+    content: "Write a contract test for each new route."
+  }
+}
+```
+
+It works for guards, skills, agents, shortcuts, commands, MCP servers, and hooks. Some tools read the
+files of another tool, and then `prs compile` warns. See
+[Entries for Some Targets](https://getpromptscript.dev/reference/language/#entries-for-some-targets).
+
 ### Configuration Layers
 
 Settings merge in this order, highest first:
@@ -471,10 +541,6 @@ prs migrate --static --dry-run
 prs migrate --static
 prs migrate --llm
 ```
-
-`prs migrate` also reads a whole [Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/) or
-[rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/) project, with its skills, subagents, MCP
-servers and targets.
 
 Static migration deterministically imports detected instruction files. AI-assisted migration
 generates a migration prompt and installs the PromptScript skill. Existing source instructions
@@ -635,13 +701,18 @@ docker run --rm -v "$(pwd):/workspace" ghcr.io/mrwogu/promptscript:latest compil
 
 ## Editor Support
 
-Install the
-[PromptScript VS Code extension](https://marketplace.visualstudio.com/items?itemName=promptscript.promptscript-language)
-for syntax highlighting, bracket matching, code folding, and file icons.
+The [PromptScript extension](https://marketplace.visualstudio.com/items?itemName=promptscript.promptscript-language)
+for VS Code shows errors while you type, suggests blocks, fields, and values, formats like `prs fmt`,
+and lists the outline of a file. Go to definition opens a local import, and hover explains a block or
+a field. In a workspace which you trust it also reports an import whose file does not exist, and tells
+which file sets a value. The extension starts no program of your project and does not use the network. On vscode.dev
+you get the highlighting only. See the [VS Code guide](https://getpromptscript.dev/guides/vscode/).
 
 ## Documentation
 
 - [Getting Started](https://getpromptscript.dev/getting-started/)
+- [What Is New in 2.1](https://getpromptscript.dev/guides/whats-new-2-1/)
+- [VS Code Extension](https://getpromptscript.dev/guides/vscode/)
 - [Agent Platform](https://getpromptscript.dev/features/)
 - [Language Reference](https://getpromptscript.dev/reference/language/)
 - [Configuration Reference](https://getpromptscript.dev/reference/config/)

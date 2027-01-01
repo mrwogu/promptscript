@@ -8,9 +8,10 @@ import {
   type EditorParseResult,
   type OffsetRange,
 } from '@promptscript/parser';
-import { MarkupKind, type Hover, type Position } from 'vscode-languageserver';
+import { MarkupContent, MarkupKind, type Hover, type Position } from 'vscode-languageserver';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
 import { isBodyField, targetAround, type Target } from './navigation.js';
+import { whoSetText, type WhoSet } from './who-set.js';
 
 interface Word extends OffsetRange {
   readonly name: string;
@@ -86,6 +87,18 @@ function textOf(source: string, result: EditorParseResult, word: Word) {
   if (target?.agentPath && target.parts[0] !== 'agents' && !target.isInBody) return undefined;
   const directive = EDITOR_CATALOGUE.find((item) => item.name === name);
   return directive && describe(directive);
+}
+
+/** Adds the place which sets a value to the text of the catalogue, when there is one. */
+export function withWhoSet(document: TextDocument, hover: Hover | null, found: WhoSet): Hover {
+  const known = hover && MarkupContent.is(hover.contents) ? [hover.contents.value] : [];
+  return {
+    contents: {
+      kind: MarkupKind.Markdown,
+      value: [...known, whoSetText(found)].join('\n\n---\n\n'),
+    },
+    range: { start: document.positionAt(found.start), end: document.positionAt(found.end) },
+  };
 }
 
 /** The short text of the directive, block or known field under the cursor. */

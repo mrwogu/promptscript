@@ -26,8 +26,8 @@ const shared = {
   metafile: true,
 };
 /**
- * The server needs only the path checks of the resolver, but the same files import Git and
- * child processes. In the bundle these are functions which throw, so it can not start a program.
+ * The server and its worker resolve without Git, but the same files import Git and child
+ * processes. In the bundle these are functions which throw, so it can not start a program.
  */
 const withoutPrograms = {
   name: 'without-programs',
@@ -48,7 +48,10 @@ const withoutPrograms = {
 const builds = await Promise.all([
   build({
     ...shared,
-    entryPoints: { server: 'packages/language-server/src/main.ts' },
+    entryPoints: {
+      server: 'packages/language-server/src/main.ts',
+      'project-worker': 'packages/language-server/src/project-worker.ts',
+    },
     // Only here: the server has its own process, the extension host is shared
     inject: ['apps/vscode/node18.mjs'],
     plugins: [withoutPrograms],
