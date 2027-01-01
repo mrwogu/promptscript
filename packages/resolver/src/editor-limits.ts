@@ -10,8 +10,13 @@ import { MAX_SMALL_FILE_BYTES, readUpTo } from './regular-file.js';
 
 /** The limits for one call of an editor resolver. */
 export const EDITOR_LIMITS = {
-  /** How often a file is resolved. A file which is used in two places counts two times. */
+  /** How many files are resolved */
   files: 500,
+  /**
+   * How often the result of a file is used again, with all files below it. It costs much less than
+   * to resolve the file, but each use makes the result larger.
+   */
+  uses: 5000,
   /** How deep imports go. The history of each value is copied once for each level. */
   depth: 50,
   /** The time of one call. It is looked at between two files, so one file can still take longer. */
@@ -39,6 +44,8 @@ export interface ResolvedCost {
 interface EditorWork {
   readonly end: number;
   files: number;
+  /** The files whose result was used again */
+  uses: number;
   /** The deepest file below the one which is resolved at each depth */
   readonly deepest: number[];
   bytes: number;
@@ -70,6 +77,7 @@ export function runWithEditorLimits<T>(run: () => Promise<T>): Promise<T> {
   const work: EditorWork = {
     end: performance.now() + EDITOR_LIMITS.milliseconds,
     files: 0,
+    uses: 0,
     deepest: [],
     bytes: 0,
     skills: new Set(),
@@ -113,26 +121,35 @@ export function checkEditorTime(): void {
 export function countResolvedFile(depth: number): () => ResolvedCost {
   const work = currentWork.getStore();
   if (!work) return () => ({ files: 0, levels: 0 });
-  const before = work.files;
+  const before = work.files + work.uses;
   work.deepest[depth] = depth;
-  countFiles(work, depth, { files: 1, levels: 0 });
-  return () => ({ files: work.files - before, levels: work.deepest[depth]! - depth });
+  checkEditorTime();
+  work.files++;
+  assertFileCount(work);
+  noteDepth(work, depth, depth);
+  return () => ({
+    files: work.files + work.uses - before,
+    levels: work.deepest[depth]! - depth,
+  });
 }
 
 /**
  * Count a file whose stored result is used again, with all files below it. Else a few files which
  * import each other many times could make a very large result. Does nothing for `prs`.
  */
-export function countReusedFile(depth: number, cost: ResolvedCost): void {
+export function countReusedFile(depth: number, { files, levels }: ResolvedCost): void {
   const work = currentWork.getStore();
-  if (work) countFiles(work, depth, cost);
+  if (!work) return;
+  checkEditorTime();
+  work.uses += files;
+  if (work.uses > EDITOR_LIMITS.uses) {
+    stop(work, `files which are used again more than ${EDITOR_LIMITS.uses} times`);
+  }
+  noteDepth(work, depth, depth + levels);
 }
 
-function countFiles(work: EditorWork, depth: number, { files, levels }: ResolvedCost): void {
-  checkEditorTime();
-  work.files += files;
-  assertFileCount(work);
-  const deepest = depth + levels;
+/** Keep how deep the files below each waiting file go. */
+function noteDepth(work: EditorWork, depth: number, deepest: number): void {
   if (deepest >= EDITOR_LIMITS.depth) {
     stop(work, `imports which are more than ${EDITOR_LIMITS.depth} files deep`);
   }
@@ -152,7 +169,7 @@ export function countFoundSkill(path: string): void {
 
 function assertFileCount(work: EditorWork): void {
   if (work.files + work.skills.size > EDITOR_LIMITS.files) {
-    stop(work, `more than ${EDITOR_LIMITS.files} files to resolve, counted for each use`);
+    stop(work, `more than ${EDITOR_LIMITS.files} files to resolve`);
   }
 }
 

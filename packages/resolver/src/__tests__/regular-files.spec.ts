@@ -1,5 +1,15 @@
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -236,6 +246,19 @@ describe('regular file reader', () => {
 
   it('refuses a folder', async () => {
     await expect(readBoundedRegularFile(root, 3, 'File')).rejects.toThrow('not a regular file');
+  });
+
+  it('refuses a file which becomes another thing after the first check', async () => {
+    const file = join(root, 'small');
+    await writeFile(file, 'abc');
+    const handle = await open(file);
+    const stat = vi.spyOn(Object.getPrototypeOf(handle) as typeof handle, 'stat');
+    await handle.close();
+    stat.mockResolvedValue(await lstat(root));
+
+    const read = readBoundedRegularFile(file, 3, 'File').finally(() => stat.mockRestore());
+
+    await expect(read).rejects.toThrow('not a regular file');
   });
 
   it.skipIf(process.platform === 'win32')('reads a text only from a regular file', async () => {

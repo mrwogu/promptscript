@@ -63,7 +63,7 @@ describe('the limits for the bytes of an editor', () => {
   });
 
   it('should not limit prs', async () => {
-    lowerLimits({ totalBytes: 1, fileBytes: 1, hashedBytes: 1, files: 1 });
+    lowerLimits({ totalBytes: 1, fileBytes: 1, hashedBytes: 1, files: 1, uses: 1 });
     countReusedFile(0, { files: 5, levels: 0 });
 
     const contents = await Promise.all([readSourceBytes(files[0]!), readBytesToHash(files[0]!)]);
