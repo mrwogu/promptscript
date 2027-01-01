@@ -3846,7 +3846,8 @@ export class Resolver {
     try {
       return await runWithEditorLimits(() => this.compareReferenceHashes(lockfile));
     } catch (error) {
-      return [wrapResolveError(error, error instanceof Error ? error.message : String(error))];
+      // Only a limit gets here, which is a ResolveError
+      return [wrapResolveError(error, String(error))];
     }
   }
 
