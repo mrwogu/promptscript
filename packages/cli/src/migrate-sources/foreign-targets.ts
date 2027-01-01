@@ -167,11 +167,7 @@ const SHARED_SKILLS = '.agents/skills';
 
 /** What a person reads in a skill. The other keys can differ in a copy of the same skill. */
 function skillText(content: string): string {
-  const { description, content: body } = parseSkillMd(
-    content.replaceAll('\r\n', '\n'),
-    undefined,
-    () => undefined
-  );
+  const { description, content: body } = parseSkillMd(content.replaceAll('\r\n', '\n'));
   return `${description?.trim()}\n${body.trim()}`;
 }
 
