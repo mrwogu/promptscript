@@ -333,6 +333,74 @@ describe('a changed skill in a manifest of an earlier release', () => {
   });
 });
 
+describe('a recovered folder which lost its SKILL.md', () => {
+  const resources = { 'data/d.txt': 'D\n', 'other.txt': 'O\n' };
+
+  it.each<[string, string, string]>([
+    ['an added resource', 'notes.txt', 'Mine.\n'],
+    ['a changed resource', 'data/d.txt', 'Mine.\n'],
+  ])('stays with %s, also with --force', async (_, changed, content) => {
+    const copy = await createProject({ claudeOnly: true, resources });
+    await move(copy);
+    await rm(`${copy}/SKILL.md`);
+    await write(`${copy}/${changed}`, content);
+
+    expect(await compile()).toBeUndefined();
+    expect(await compile({ force: true })).toBeUndefined();
+    expect(await compile({ force: true })).toBeUndefined();
+
+    expect(await read(`${copy}/${changed}`)).toBe(content);
+    expect(await read(`${copy}/other.txt`)).toBe('O\n');
+    expect(existsSync(`${copy}/data/d.txt`)).toBe(true);
+  });
+
+  // A junction on Windows needs an absolute target, as in the link specs
+  it.skipIf(process.platform === 'win32')('drops the record below a nested link', async () => {
+    const copy = await createProject({ claudeOnly: true, resources });
+    await move(copy);
+    await rm(`${copy}/SKILL.md`);
+    await rename(`${copy}/data`, 'moved-data');
+    await symlink('../../../moved-data', `${copy}/data`);
+
+    expect(await compile()).toBeUndefined();
+    printed();
+
+    const { files } = await manifest();
+    expect(files[`${copy}/data/d.txt`]).toBeUndefined();
+    expect(files[`${copy}/other.txt`]).toMatchObject({ recovered: true });
+    await diffCommand({ check: true, pager: false });
+    expect(process.exitCode, printed()).toBeUndefined();
+    expect(await read('moved-data/d.txt')).toBe('D\n');
+  });
+});
+
+describe('the mode of a recovered script', () => {
+  const RUN = 'scripts/run.sh';
+  const withScript = `---\nname: alpha\ndescription: Alpha skill\nscripts:\n  - ${RUN}\n---\n\nText.\n`;
+
+  it.skipIf(process.platform === 'win32')('is accepted by both checks', async () => {
+    const copy = await createProject({ claudeOnly: true });
+    await write(`${SOURCE}/SKILL.md`, withScript);
+    await write(`${SOURCE}/${RUN}`, '#!/bin/sh\n');
+    await expectSettled();
+    await move(copy);
+    await write(`${SOURCE}/SKILL.md`, withScript);
+    await write(`${SOURCE}/${RUN}`, '#!/bin/sh\n');
+    await chmod(`${SOURCE}/${RUN}`, 0o755);
+
+    expect(await compile()).toBeUndefined();
+
+    expect(printed()).toContain('Kept the mode of');
+    expect(await compile({ check: true })).toBeUndefined();
+    printed();
+    await diffCommand({ check: true, pager: false });
+    expect(process.exitCode, printed()).toBeUndefined();
+    await diffCommand({ check: true, format: 'json' });
+    expect(process.exitCode, printed()).toBeUndefined();
+    expect(statSync(`${copy}/${RUN}`).mode & 0o111).toBe(0);
+  });
+});
+
 describe('a source which moved to another place', () => {
   it('is the recorded one, so the next edit is written', async () => {
     const copy = await createProject({ claudeOnly: true });

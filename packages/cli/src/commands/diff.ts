@@ -24,6 +24,7 @@ import {
   ambiguousSkillRemovalWarning,
   cleanupRecords,
   withKeptFiles,
+  findRecoveredFiles,
   findStaleManifestFiles,
   isRecordedFor,
   keepsGeneratedManifest,
@@ -634,6 +635,13 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const linkWarning =
       changedLinks.length > 0 ? describeChangedLinkedSkills(changedLinks) : undefined;
 
+    const recovered =
+      manifest &&
+      (await findRecoveredFiles(
+        manifest,
+        { read: skills.read, inline: skills.inline(), from: skills.from },
+        outputRoot
+      ));
     const check = options.check === true;
     const sharedSettings = getSharedSettings(config, options.build);
     const markerDrift = new Set<string>();
@@ -642,6 +650,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
         staleFiles,
         linkedSkills,
+        recovered,
         keptFiles: installedSkills.files,
         dropsRecords,
         partial,

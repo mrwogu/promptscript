@@ -1492,8 +1492,10 @@ when the file changed in the meantime. `output.overwrite: true` keeps it too and
 question about one file, "All" does not reach such a file, which is asked about on its own.
 `--force` is your yes for one run: it overwrites and removes these files. A directory in which
 you added, removed or changed a file is your own skill, so nothing removes its files, also not
-`--force`. A `--force` run which writes a skill of the same name there still overwrites the files
-of that skill. The record stays when you remove only the `SKILL.md`.
+`--force`. There is one exception: when you removed only the `SKILL.md` and the other files are
+unchanged, a yes at the question or `--force` still removes the rest. A `--force` run which writes a skill of the same name there still overwrites the files
+of that skill. The records of the other files stay
+until then.
 When a `.prs` file or a registry also has the skill, `prs compile` reports a conflict instead
 and keeps the directory.
 `--force` writes the other content to `SKILL.md` and leaves the other files.

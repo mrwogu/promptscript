@@ -15,7 +15,7 @@ import {
 import { CONFIG_FILES } from '../config/loader.js';
 import { crlfToLf, isCodexConfigPath, isHookOutputPath } from './managed-output-cleanup.js';
 import { withoutInsertedMarker } from './output-plan.js';
-import { isInLinkTarget, isMarkedOutput, type LinkedSkills } from './linked-skills.js';
+import { isBelowLink, isInLinkTarget, isMarkedOutput, type LinkedSkills } from './linked-skills.js';
 
 /** File name of the generated files manifest, written in the output directory. */
 export const GENERATED_MANIFEST_FILE = '.promptscript-generated.json';
@@ -821,10 +821,13 @@ async function findUneditedCopies(
 async function isUneditedSkill(
   { files }: GeneratedManifest,
   skillFile: string,
-  outputRoot: string
+  outputRoot: string,
+  removed?: string
 ): Promise<boolean> {
   const folder = folderOf(skillFile);
-  const listed = Object.entries(files).filter(([path]) => path.startsWith(folder));
+  const listed = Object.entries(files).filter(
+    ([path]) => path.startsWith(folder) && path !== removed
+  );
   try {
     if (!(await hasUnchangedFolderNames(skillFile, outputRoot))) return false;
     // The names must be the same too: a disk which ignores case also finds a renamed file
@@ -1250,8 +1253,8 @@ async function protectAmbiguousSkillCopies(
 
 /**
  * A folder with one more, one less or one changed file is the skill of the user, so neither a
- * yes nor --force removes a part of it. Without its SKILL.md only resources are left, which
- * go after the question.
+ * yes nor --force removes a part of it. When only its SKILL.md is gone, the unchanged
+ * resources go after the question.
  *
  * @returns The folders which are as compile left them
  */
@@ -1419,8 +1422,8 @@ async function isUntouched(
   skillFile: string,
   outputRoot: string
 ): Promise<boolean> {
-  if (!(await isFileOnDisk(resolve(outputRoot, skillFile)))) return true;
-  return isUneditedSkill(manifest, skillFile, outputRoot);
+  const isThere = await isFileOnDisk(resolve(outputRoot, skillFile));
+  return isUneditedSkill(manifest, skillFile, outputRoot, isThere ? undefined : skillFile);
 }
 
 /** Whether a manifest path is a SKILL.md in a universal skills directory. */
@@ -1647,7 +1650,10 @@ async function holdRecoveredRecords(
         // A planned file which the run kept is still the file of the user
         if (!outputs?.has(path) && written.some((folder) => path.startsWith(folder))) {
           if (previous.files[path]?.recovered) delete files[path];
-        } else if (await isKeptFolder(folderFor(path), outputRoot)) {
+        } else if (
+          !isBelowLink(outputRoot, path) &&
+          (await isKeptFolder(folderFor(path), outputRoot))
+        ) {
           files[path] = entry;
         }
       })
