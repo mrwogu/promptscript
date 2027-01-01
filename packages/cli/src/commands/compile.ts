@@ -1991,9 +1991,13 @@ async function compileCommandWithResult(
     }
     const markerMode = config.output?.markers ?? 'timestamp';
     skills.warnKept();
-    const layOut = (output: FormatterOutput, planned: string): Promise<string> =>
+    const layOut = (
+      output: FormatterOutput,
+      planned: string,
+      hasHeader?: boolean
+    ): Promise<string> =>
       layOutAsPlanned(output, planned, {
-        header: config.output?.header,
+        header: hasHeader ? undefined : config.output?.header,
         projectRoot,
         logger,
         postFormat: config.formatting?.postFormat,
