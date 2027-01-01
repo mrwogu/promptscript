@@ -7,6 +7,7 @@
 import { bindParams } from '@promptscript/core';
 import type { Block } from '@promptscript/core';
 import { CanonicalProgram } from '@promptscript/core';
+import { FilledText } from '@promptscript/core';
 import { GuardRequiresOptions } from '@promptscript/core';
 import { IMPORT_MARKER_PREFIX } from '@promptscript/core';
 import { interpolateAST } from '@promptscript/core';
@@ -130,6 +131,7 @@ export interface CompositeRegistryOptions {
 export interface CompositionOptions {
     currentFile: string;
     depth?: number;
+    filled?: FilledText;
     hasTargetLists?: boolean;
     projectRoot?: string;
     resolutionStack?: Set<string>;
@@ -279,6 +281,9 @@ export function getOriginalBlockName(blockName: string): string | undefined;
 export function getSkillFrontmatterLocations(parsed: ParsedSkillMd): SkillFrontmatterLocations | undefined;
 
 // @public
+export function getVendoredRepositoryPath(manifest: VendorManifest | null, repoUrl: string): string;
+
+// @public
 export function getVendorRepositoryRelativePath(repoUrl: string): string;
 
 // @public
@@ -426,6 +431,15 @@ export interface HttpRegistryOptions {
 
 export { IMPORT_MARKER_PREFIX }
 
+// @public
+export class ImportTargets {
+    // @internal (undocumented)
+    add(path: WrittenImport, target: string): void;
+    // @internal
+    include(targets: ImportTargets | undefined): void;
+    targetOf(path: WrittenImport): string | undefined;
+}
+
 export { interpolateAST }
 
 export { interpolateContent }
@@ -451,6 +465,9 @@ export function isInsideCachePath(filePath: string, cachePath: string): boolean;
 
 // @public
 export function isKnownGitHost(host: string): boolean;
+
+// @internal
+export function isReachedInRepository(path: string, projectRoot: string): boolean;
 
 // @public (undocumented)
 export function isRealPathInside(filePath: string, cachePath: string): Promise<boolean>;
@@ -506,6 +523,8 @@ export interface NativeSkillOptions {
     deferTemplates?: boolean;
     deferWarnings?: boolean;
     discoverUndeclared?: boolean;
+    // @internal
+    filled?: FilledText;
     isCopyOfSource?: (skillMdPath: string, content: string) => boolean;
     isGeneratedCopy?: (skillMdPath: string, content: string) => boolean;
     isReadAgain?: boolean;
@@ -601,7 +620,7 @@ export function parseRegistryMarker(marker: string): {
 } | null;
 
 // @internal
-export function parseSkillMd(content: string, sourceFile?: string): ParsedSkillMd;
+export function parseSkillMd(content: string, sourceFile?: string, onIgnored?: (warning: string) => void): ParsedSkillMd;
 
 // @public
 export function parseVersionedPath(path: string): ParsedVersionedPath;
@@ -697,6 +716,7 @@ export interface ResolvedAST {
     contributions?: ProvenanceTrace;
     dependencies?: string[];
     errors: ResolveError[];
+    imports?: ImportTargets;
     origins?: OriginRecord;
     provenance: ProvenanceTrace;
     sources: string[];
@@ -758,6 +778,7 @@ export interface ResolverOptions extends LoaderOptions {
     };
     skills?: NativeSkillOptions;
     skillTargets?: Record<string, string>;
+    unsavedText?: (path: string) => string | undefined;
     vendorDir?: string;
 }
 
@@ -822,6 +843,7 @@ export interface SkillFrontmatterLocations {
 interface SkillInterpolation {
     composedIn?: string;
     deferred?: boolean;
+    filled?: FilledText;
     skill?: string;
 }
 
@@ -953,5 +975,13 @@ export function waitForCheckout(checkout: string, timeout: number): Promise<void
 
 // @public
 export function warnFallbackUsed(url: string, fallbackUrl: string): void;
+
+// @public
+export interface WrittenImport {
+    // (undocumented)
+    readonly loc: Readonly<Pick<SourceLocation, 'file' | 'line' | 'column'>>;
+    // (undocumented)
+    readonly raw: string;
+}
 
 ```

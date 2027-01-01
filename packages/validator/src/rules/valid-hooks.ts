@@ -5,9 +5,12 @@ import {
   isPortablePathSegment,
   isTargetListField,
   KNOWN_TARGETS,
+  plainWord,
+  quoteShown,
   type SourceLocation,
   type Value,
 } from '@promptscript/core';
+import { aboutValue } from './placeholder.js';
 
 /** Portable hook events (PascalCase superset per architecture decision). */
 const VALID_HOOK_EVENTS = new Set([
@@ -137,8 +140,10 @@ export const validHooks: ValidationRule = {
           severity: 'error',
         });
       } else if (!VALID_HOOK_EVENTS.has(event)) {
+        const word = plainWord(event);
         ctx.report({
-          message: `Hook "${hookId}": invalid event "${event}"`,
+          ...aboutValue(event),
+          message: `Hook "${hookId}": invalid event${quoteShown(word)}`,
           location: hooksBlock.loc,
           suggestion: `Valid events: ${[...VALID_HOOK_EVENTS].join(', ')}`,
           severity: 'error',
@@ -474,7 +479,13 @@ function validateScript(
   }
 
   const path = script['path'];
-  if (typeof path !== 'string' || !isPortableHookScriptPath(path)) {
+  if (path === undefined) {
+    report({
+      message: `${subject}: missing required script field "path"`,
+      location,
+      severity: 'error',
+    });
+  } else if (typeof path !== 'string' || !isPortableHookScriptPath(path)) {
     report({
       message: `${subject}: script path must be a safe file under ".promptscript/scripts/"`,
       location,
@@ -483,7 +494,13 @@ function validateScript(
   }
 
   const interpreter = script['interpreter'];
-  if (typeof interpreter !== 'string' || !isPortableHookInterpreter(interpreter)) {
+  if (interpreter === undefined) {
+    report({
+      message: `${subject}: missing required script field "interpreter"`,
+      location,
+      severity: 'error',
+    });
+  } else if (typeof interpreter !== 'string' || !isPortableHookInterpreter(interpreter)) {
     report({
       message: `${subject}: script interpreter is required and must be portable`,
       location,

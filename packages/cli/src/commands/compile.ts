@@ -75,6 +75,7 @@ import {
   GENERATED_MANIFEST_FILE,
   parseGeneratedManifest,
   readRecords,
+  type StaleManifestFiles,
   recordsOf,
   cleanupRecords,
   renderGeneratedManifest,
@@ -97,16 +98,24 @@ import {
   type LegacyFactoryMigrationPlan,
 } from '../utils/legacy-factory-hooks.js';
 import { loadBundledSkillContent } from '../utils/bundled-skill.js';
-import {
-  formatEditedStaleHint,
-  formatKeptFilesHint,
-  isPromptScriptOwnedOutput,
-} from '../utils/output-ownership.js';
+import { formatEditedStaleHint, formatKeptFilesHint } from '../utils/output-ownership.js';
 import {
   finalizeOutputPlan,
   layOutAsPlanned,
+  replaceOverlongWarnings,
   withoutInjectedHeader,
 } from '../utils/output-plan.js';
+import {
+  describeChangedLinkedSkills,
+  describeFileBelowLink,
+  describeLinkedSkills,
+  findChangedLinkedSkills,
+  findLinkedSkills,
+  isBelowLink,
+  isInLinkedSkill,
+  isMarkedOutput,
+  type LinkedSkills,
+} from '../utils/linked-skills.js';
 import { describeKeptSkill, keepSkillSources } from '../utils/installed-skills.js';
 import {
   collectSkillBaseDirs,
@@ -115,7 +124,12 @@ import {
   unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
 import { describeProtectedUserFile } from '../utils/global-output-safety.js';
-import { getBuildProfile, getBuildProfiles, getSharedSettings } from '../utils/build-profile.js';
+import {
+  getBuildProfile,
+  getBuildProfiles,
+  getOutputFolders,
+  getSharedSettings,
+} from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { validatorTargets } from '../utils/validator-config.js';
 import {
@@ -301,6 +315,8 @@ interface WriteResult {
   modeOnly: string[];
   created: string[];
   skipped: string[];
+  /** Files of skill folders which are links to the same skill in another folder */
+  linked: FormatterOutput[];
   unchanged: string[];
   /** Unchanged files which this run was writing when another run got there first */
   accepted: Map<string, string>;
@@ -759,13 +775,21 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
   const drift: string[] = [];
   // No target is in the scope of a partial run, so it keeps every entry it did not write.
   const covered = options.partial ? { ...scope, targets: new Set<string>() } : scope;
-  const stale = await findStaleManifestFiles(
+  const found = await findStaleManifestFiles(
     previous,
     new Set(outputs.keys()),
     outputRoot,
     covered,
     options.sources
   );
+  // The files below a link belong to another place, so their records go
+  const belowLink = [...found.edited, ...found.unchanged].filter((path) =>
+    isBelowLink(outputRoot, path)
+  );
+  for (const path of belowLink) {
+    ConsoleOutput.info(describeFileBelowLink(resolve(outputRoot, path)));
+  }
+  const stale = withoutFilesBelowLinks(found, outputRoot);
   const removal = await removeStaleGeneratedFiles(withRecordedHashes(previous, stale.unchanged), {
     outputRoot,
     dryRun,
@@ -825,17 +849,36 @@ async function applyManifest(options: ManifestSyncOptions): Promise<ManifestSync
   };
 }
 
+/** The stale files which a run can judge: none where a folder became a link. */
+function withoutFilesBelowLinks(stale: StaleManifestFiles, outputRoot: string): StaleManifestFiles {
+  const own = (paths: readonly string[] = []): string[] =>
+    paths.filter((path) => !isBelowLink(outputRoot, path));
+  return {
+    unchanged: own(stale.unchanged),
+    edited: own(stale.edited),
+    // With a name behind it, as the folder itself can be the link
+    skillFolders: (stale.skillFolders ?? []).filter(
+      (folder) => !isBelowLink(outputRoot, `${folder}SKILL.md`)
+    ),
+    goneSkillFiles: own(stale.goneSkillFiles),
+    orphaned: (stale.orphaned ?? []).filter(
+      (folder) => !isBelowLink(outputRoot, `${folder}/SKILL.md`)
+    ),
+  };
+}
+
 /** Say what `--check` found and what helps. Returns whether all files are up to date. */
 function reportCheck(
   drift: readonly string[],
   keptFiles: readonly string[],
   skillFolders: readonly string[],
+  changedLinks: readonly string[],
   { conflicts, unprovable }: WriteResult
 ): boolean {
   const outdated = new Set(drift);
   // The cleanup of a managed directory removes a file which differs only in CRLF line endings
   const kept = keptFiles.filter((path) => !outdated.has(path));
-  if (outdated.size === 0 && kept.length === 0) {
+  if (outdated.size === 0 && kept.length === 0 && changedLinks.length === 0) {
     ConsoleOutput.success('Generated files are up to date');
     return true;
   }
@@ -858,6 +901,7 @@ function reportCheck(
         skillFolders.join(', ')
     );
   }
+  if (changedLinks.length > 0) ConsoleOutput.error(describeChangedLinkedSkills(changedLinks));
   process.exitCode = 1;
   return false;
 }
@@ -878,6 +922,8 @@ interface WriteOwnership {
   grokWithoutVersion?: boolean;
   /** Settings files which another build of the config can write too */
   sharedSettings?: ReadonlySet<string>;
+  /** Skill folders which are links, nothing is written there */
+  linkedSkills?: LinkedSkills;
   /** Shared by the builds of one --check --all-builds run */
   sharedCheck?: SharedBuildCheck;
   /** Manifest scope of this run */
@@ -1050,6 +1096,7 @@ function createWriteResult(): WriteResult {
     modeOnly: [],
     created: [],
     skipped: [],
+    linked: [],
     unchanged: [],
     accepted: new Map(),
     conflicts: [],
@@ -1079,7 +1126,14 @@ async function writeOutputs(
   const targetErrors: string[] = [];
   // `outputs` is produced from the finalized plan, so it already carries every
   // planned path and its write settings.
-  const plannedOutputs = [...outputs.values()];
+  // A linked skill folder is left out before the checks, so nothing below can write there.
+  const linkedSkills = ownership.linkedSkills ?? new Map<string, string>();
+  const plannedOutputs = [...outputs.values()].filter((output) => {
+    if (!isInLinkedSkill(output.path, linkedSkills)) return true;
+    result.linked.push(output);
+    return false;
+  });
+  for (const line of describeLinkedSkills(linkedSkills)) ConsoleOutput.info(line);
   const skillResources = collectSkillResourcePaths(outputs.keys());
   const sameContent = (output: FormatterOutput, existing: string, desired: string): boolean =>
     isSameOutput(output, existing, desired, {
@@ -1141,7 +1195,8 @@ async function writeOutputs(
     outputRoot,
     ownership.manifest,
     ownership.keepsManifest,
-    config.output
+    config.output,
+    linkedSkills
   );
   const escaping = plannedOutputs
     .flatMap((output) => [
@@ -1337,10 +1392,12 @@ async function writeOutputs(
     if (isCodexConfigPath(output.path) && desiredContent !== output.content) {
       result.merged.push(outputPath);
     }
-    if (output.path.endsWith('/SKILL.md') && existingContent !== undefined) {
-      if (isPromptScriptOwnedOutput(output.path, existingContent)) {
-        result.markedBefore.push(outputPath);
-      }
+    if (
+      output.path.endsWith('/SKILL.md') &&
+      existingContent !== undefined &&
+      isMarkedOutput(output.path, existingContent, linkedSkills)
+    ) {
+      result.markedBefore.push(outputPath);
     }
 
     // A file is up to date when it differs from the new output only by the
@@ -1613,6 +1670,38 @@ function printWarnings(warnings: CompileResult['warnings']): void {
   }
 }
 
+/** Report shared files on disk that match none of the other recorded builds. */
+async function verifySharedBuildChecks(
+  sharedCheck: SharedBuildCheck,
+  markers: MarkerMode | undefined
+): Promise<boolean> {
+  const unverified = new Set<string>();
+  for (const { path, others } of sharedCheck.pending) {
+    const outputs = sharedCheck.outputs.get(path) ?? [];
+    const existing = await readFileOrUndefined(path);
+    const verified =
+      existing !== undefined &&
+      outputs.some(
+        ({ build, output, content }) =>
+          others.has(build) &&
+          (isSameOutput(output, existing, content, {
+            markers,
+            resource: false,
+          }) ||
+            (!existing.includes('\0') &&
+              isSameOutput(output, withLf(existing), withLf(content), {
+                markers,
+                resource: false,
+              })))
+      );
+    if (!verified) unverified.add(path);
+  }
+  for (const path of unverified) {
+    ConsoleOutput.error('Generated file does not match any shared build: ' + path);
+  }
+  return unverified.size === 0;
+}
+
 /**
  * Compile all named build profiles in deterministic key order.
  * Each profile is compiled independently with its own entry, output, and targets.
@@ -1667,32 +1756,8 @@ async function compileAllBuilds(options: CompileOptions, services: CliServices):
     }
   }
 
-  if (sharedCheck) {
-    const unverified = new Set<string>();
-    for (const { path, others } of sharedCheck.pending) {
-      const outputs = sharedCheck.outputs.get(path) ?? [];
-      const existing = await readFileOrUndefined(path);
-      const verified =
-        existing !== undefined &&
-        outputs.some(
-          ({ build, output, content }) =>
-            others.has(build) &&
-            (isSameOutput(output, existing, content, {
-              markers: config.output?.markers,
-              resource: false,
-            }) ||
-              (!existing.includes('\0') &&
-                isSameOutput(output, withLf(existing), withLf(content), {
-                  markers: config.output?.markers,
-                  resource: false,
-                })))
-        );
-      if (!verified) unverified.add(path);
-    }
-    for (const path of unverified) {
-      ConsoleOutput.error('Generated file does not match any shared build: ' + path);
-    }
-    if (unverified.size > 0) failed++;
+  if (sharedCheck && !(await verifySharedBuildChecks(sharedCheck, config.output?.markers))) {
+    failed++;
   }
 
   logger.verbose(`Compiled ${succeeded} build profile(s), ${failed} failed`);
@@ -1970,6 +2035,11 @@ async function compileCommandWithResult(
       additionalOutputPaths: legacyMigration ? ['.factory/hooks.json'] : [],
       postFormat: config.formatting?.postFormat,
     });
+    result.warnings = replaceOverlongWarnings(
+      result.warnings,
+      result.outputPlan,
+      finalized.outputPlan
+    );
     let effectiveOutputs = finalized.outputs;
     if (legacyMigration?.settingsFolded) {
       // The migration rewrites settings.json with the generated keys already merged.
@@ -2004,18 +2074,19 @@ async function compileCommandWithResult(
     }
     const markerMode = config.output?.markers ?? 'timestamp';
     skills.warnKept();
+    const layOut = (output: FormatterOutput, planned: string): Promise<string> =>
+      layOutAsPlanned(output, planned, {
+        header: config.output?.header,
+        projectRoot,
+        logger,
+        postFormat: config.formatting?.postFormat,
+      });
     const keptSkills = await keepSkillSources(effectiveOutputs, {
       outputRoot: effectiveOptions.output,
       read: skills.read,
       from: skills.from,
       appended: skills.appended(),
-      format: (output, planned) =>
-        layOutAsPlanned(output, planned, {
-          header: config.output?.header,
-          projectRoot,
-          logger,
-          postFormat: config.formatting?.postFormat,
-        }),
+      format: layOut,
     });
     for (const path of keptSkills) {
       const file = resolve(effectiveOptions.output, path);
@@ -2047,7 +2118,11 @@ async function compileCommandWithResult(
         // Only what this run wrote or left unchanged can be listed. A resource compile
         // plans more than it writes, and the rest can hold files of the user.
         outputs,
-        skipped: new Set([...writeResult.skipped, ...writeResult.merged]),
+        skipped: new Set([
+          ...writeResult.skipped,
+          ...writeResult.linked.map(({ path }) => resolve(effectiveOptions.output, path)),
+          ...writeResult.merged,
+        ]),
         written: contentWritten,
         markedBefore: new Set(writeResult.markedBefore),
         ownLineEndings: new Set(writeResult.ownLineEndings),
@@ -2072,7 +2147,38 @@ async function compileCommandWithResult(
       };
     };
     if (useManifest) recordWritten = () => recordWrittenFiles(manifestRun());
+    const findRemovals = async (): Promise<string[]> => {
+      if (resourceKinds.size > 0) return [];
+      const cleanup = await cleanupManagedOutputs(new Map(finalized.outputs), {
+        outputRoot: effectiveOptions.output,
+        dryRun: true,
+        omittedDirectories: result.outputPlan?.omittedManagedDirectories,
+        recorded: previousManifest?.files,
+        ...cleanupRecords(previousManifest, scope, useManifest),
+        header: config.output?.header,
+      });
+      if (!useManifest) return cleanup.removed;
+      const { sources } = manifestRun();
+      const planned = new Set(effectiveOutputs.keys());
+      const root = effectiveOptions.output;
+      const stale = await findStaleManifestFiles(previousManifest, planned, root, scope, sources);
+      const files = withRecordedHashes(previousManifest, stale.unchanged);
+      const removal = await removeStaleGeneratedFiles(files, { outputRoot: root, dryRun: true });
+      return [...cleanup.removed, ...removal.removed];
+    };
+    const linkedSkills = await findLinkedSkills(effectiveOutputs, {
+      plan: finalized.outputPlan,
+      skillBaseDirs: collectSkillBaseDirs(targets),
+      outputFolders: getOutputFolders(config, projectRoot),
+      selected: { build: options.build, target: selectedTarget },
+      targets: targets.map(({ name }) => name),
+      outputRoot: effectiveOptions.output,
+      manifest: previousManifest,
+      read: skills.read,
+      findRemovals,
+    });
     const ownership: WriteOwnership = {
+      linkedSkills,
       markers: markerMode,
       ...(sharedCheck && useManifest ? { sharedCheck, scope } : {}),
       keepsManifest: useManifest,
@@ -2098,6 +2204,17 @@ async function compileCommandWithResult(
       ownership,
       writeResult
     );
+    const changedLinks = await findChangedLinkedSkills(writeResult.linked, linkedSkills, {
+      outputRoot: effectiveOptions.output,
+      named: keptSkills,
+      // Nothing was written, so the files of this run are not there yet
+      ...(effectiveOptions.dryRun ? { planned: effectiveOutputs } : {}),
+      format: layOut,
+    });
+    // With --check it is an error at the end
+    if (changedLinks.length > 0 && !check) {
+      ConsoleOutput.warning(describeChangedLinkedSkills(changedLinks));
+    }
     const isSettingsSelected =
       resourceKinds.size === 0 ||
       resourceKinds.has(classifyOutputResource('claude', CLAUDE_SETTINGS_PATH));
@@ -2163,6 +2280,10 @@ async function compileCommandWithResult(
         return !entry || entry.isGone;
       });
       for (const editedPath of unlisted) {
+        if (isBelowLink(effectiveOptions.output, relative(effectiveOptions.output, editedPath))) {
+          ConsoleOutput.info(describeFileBelowLink(editedPath));
+          continue;
+        }
         ConsoleOutput.warning(
           `Kept ${editedPath}: it was edited after PromptScript wrote it. ` +
             'Delete it by hand if it is not needed.'
@@ -2211,7 +2332,7 @@ async function compileCommandWithResult(
     }
     if (check) {
       spinner.stop();
-      return reportCheck(drift, kept, skillFolders, writeResult);
+      return reportCheck(drift, kept, skillFolders, changedLinks, writeResult);
     }
     // Report the outcome only after every output and cleanup step completed,
     // so a write-phase or cleanup failure never follows a success line.

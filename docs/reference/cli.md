@@ -443,7 +443,9 @@ two targets that resolve to the same path are reconciled once instead of racing 
   targets share, and last a file with less content (`hermes`, and `cursor` with
   `version: agents-md`). Between two of the same kind the last one in `targets` wins.
 - Codex reads only the first 32 KiB of its file. With `version: multifile` and `full` the `codex` target
-  cuts a longer one there, with `simple` it does not. Next to another target the whole file of that one
+  cuts a longer one there, with `simple` it does not. The CLI and browser compiler cut after path
+  tokens, markers, `output.header`, and Prettier; programmatic callers of `Compiler.compile()` receive
+  the uncut text and can call `truncateOverlongPlan()` from `@promptscript/core` afterward. Next to another target the whole file of that one
   is used, and `PS4002` says that Codex does not read all of it. It can come with `codex` alone too.
   Make the text shorter. Another `output` of `codex` only ends the collision, Codex does not read the
   rest there either.
@@ -491,6 +493,13 @@ all files with `output.markers: static` or `none` are compared byte for byte,
 apart from CRLF line endings: a file that differs only in them counts as up to
 date with every marker mode. A normal `prs compile` can still rewrite such a
 file.
+
+With `--check --all-builds`, there is an exception for a file that several builds
+share: the check accepts a different marker source or target (and, in timestamp
+mode, a different generation time) if the manifest records that those builds
+write the file and the file on disk matches the output of another selected build
+recorded there. The content of the file must otherwise be unchanged. This
+exception applies to `timestamp` and `static` marker modes.
 
 A skill resource listed in `scripts:` that lost or gained its executable bit is
 out of date too, and `prs compile` restores the source executable bit. Only the executable bit counts:
@@ -683,7 +692,9 @@ code, such as `PS1000`. `cause` is absent on errors that do not wrap another Pro
 An error and a warning have a `suggestion` when the rule knows how to fix it.
 A location has `file`, `line`, `column` and, on some warnings,
 `offset`. A parse error without a position reports `-1` for `line` and `column`. Paths are as the
-compiler reports them, usually absolute. With several files, `errors` and `warnings` hold the
+compiler reports them, usually absolute. An import which cannot be read has the location of the import.
+In a file of a registry, its `file` is the name of the registry and the path in it, such as
+`@acme/base.prs`. With several files, `errors` and `warnings` hold the
 results of all of them in file order.
 `--fix` cannot be combined with `--format json`: the command prints an error to stderr and exits 1.
 
@@ -745,7 +756,10 @@ reported the same way, and so is a directory that cannot be read during a walk (
 rest of the walk continues), a named path that is not a regular file, and a read-only
 file, which is never rewritten. Files are written atomically (temporary file, then rename,
 keeping the original mode), and the printed output is parsed again before writing;
-if it does not parse the file is left untouched and reported as failed. Other files
+if it does not parse the file is left untouched and reported as failed. A file
+is also left untouched when the printed text does not hold everything you wrote,
+for example a `@meta` field which stands twice or a number too long to be kept as it
+is. The message names the field, the number or the comment and its line and column. Other files
 are still processed. The last line summarizes how many files were formatted (or would
 change with `--check`), how many were unchanged and how many failed.
 
@@ -2431,6 +2445,12 @@ Sync fails if any locked commit cannot be downloaded. After syncing, compilation
 
 A `file://` registry without a host is stored under `file/<name>-<hash>`. Its lockfile key is an
 absolute path, so the vendored copy is only used where that same URL is configured.
+
+A repository which is not `host/owner/repo`, such as `gitlab.com/group/team/base`, is stored under
+`_nested/<name>-<hash>`. So it can't lie inside the copy of another repository. Version 2.0.2 and older
+stored it under `gitlab.com/group/team/base`. Such a copy still works, and the next `prs vendor sync`
+moves it. An older version can't read the `_nested` folder, so after that sync the whole team needs
+the new version.
 
 Commit the directory with `git add --force .promptscript/vendor`, see [Committing the Vendor Directory](../guides/registry.md#committing-the-vendor-directory). Sync also writes a `.gitattributes` there, so that Git does not change line endings.
 

@@ -1,6 +1,9 @@
 import type { ValidationRule } from '../types.js';
 import {
   isKnownTarget,
+  plainName,
+  plainWord,
+  quoteShown,
   splitToolList,
   textField,
   toolListItem,
@@ -8,6 +11,7 @@ import {
   isParserNode,
 } from '@promptscript/core';
 import { blockEntries } from './skill-fields.js';
+import { aboutValue } from './placeholder.js';
 
 function isPlainObject(value: Value): value is Record<string, Value> {
   return (
@@ -46,14 +50,27 @@ function isName(name: string | undefined): name is string {
   return name !== undefined && name !== '' && !UNBOUND.test(name);
 }
 
-/** The text of the first item that names several tools, quoted and shortened. */
-function itemWithSeveralNames(value: Value): string | undefined {
+/** The longest item which a message repeats by its text. */
+const MAX_SHOWN_ITEM_LENGTH = 60;
+
+/**
+ * The first item that names several tools, by its text when that is short and has only plain
+ * names, otherwise by its position.
+ */
+function itemWithSeveralNames(value: Value): { shown: string; text: string } | undefined {
   if (!Array.isArray(value)) return undefined;
-  const text = value
-    .map((item) => textField(item) ?? '')
-    .find((item) => splitToolList(item).length > 1 && toolListItem(item) === undefined);
-  if (text === undefined) return undefined;
-  return JSON.stringify(text.length > 60 ? `${text.slice(0, 57)}...` : text);
+  const texts = value.map((item) => textField(item) ?? '');
+  const index = texts.findIndex(
+    (item) => splitToolList(item).length > 1 && toolListItem(item) === undefined
+  );
+  if (index < 0) return undefined;
+  const text = texts[index]!;
+  const names = splitToolList(text);
+  const isShown =
+    text.length <= MAX_SHOWN_ITEM_LENGTH &&
+    names.length <= 3 &&
+    names.every((name) => plainName(name) !== undefined);
+  return { shown: isShown ? JSON.stringify(text) : `${index + 1}`, text };
 }
 
 /**
@@ -81,19 +98,26 @@ function agentScopes(
   return scopes;
 }
 
+type Report = (message: string, suggestion?: string, about?: ReturnType<typeof aboutValue>) => void;
+
 /** Report a field that has to hold one of the valid values. */
 function checkChoice(
   label: string,
   value: Value | undefined,
   valid: ReadonlySet<string>,
-  report: (message: string, suggestion?: string) => void
+  report: Report
 ): void {
   if (value === undefined) return;
   const text = textField(value);
   if (text === undefined) {
     report(`${label} must be a string`);
   } else if (!valid.has(text)) {
-    report(`invalid ${label} "${text}"`, `Valid values: ${[...valid].join(', ')}`);
+    const word = plainWord(text);
+    report(
+      `invalid ${label}${quoteShown(word)}`,
+      `Valid values: ${[...valid].join(', ')}`,
+      aboutValue(text)
+    );
   }
 }
 
@@ -111,7 +135,7 @@ function checkToolLists(
   target: string | undefined,
   prefix: string,
   fields: Record<string, Value>,
-  report: (message: string, suggestion?: string) => void
+  report: Report
 ): void {
   for (const field of TOOL_FIELDS) {
     const value = fields[field];
@@ -120,8 +144,9 @@ function checkToolLists(
     report(
       item === undefined
         ? `${prefix}${field} must name its tools`
-        : `${prefix}${field} item ${item} must name one tool`,
-      'Write a list such as ["Read", "Grep"], or leave the field out.'
+        : `${prefix}${field} item ${item.shown} must name one tool`,
+      'Write a list such as ["Read", "Grep"], or leave the field out.',
+      aboutValue(item?.text)
     );
   }
   const tools = fields['tools'];
@@ -134,10 +159,7 @@ function checkToolLists(
 }
 
 /** Check the fields that an override may also set. */
-function checkScopedFields(
-  agent: Record<string, Value>,
-  report: (message: string, suggestion?: string) => void
-): void {
+function checkScopedFields(agent: Record<string, Value>, report: Report): void {
   for (const [target, fields] of agentScopes(agent)) {
     const prefix = target === undefined ? '' : `targets.${target}.`;
     const levels = reasoningLevels(target);
@@ -181,8 +203,9 @@ export const validAgentConfig: ValidationRule = {
 
       const agent = agentValue as Record<string, Value>;
 
-      checkScopedFields(agent, (message, suggestion) =>
+      checkScopedFields(agent, (message, suggestion, about) =>
         ctx.report({
+          ...about,
           message: `Agent "${agentName}": ${message}`,
           location: agentsBlock.loc,
           suggestion,
@@ -199,12 +222,15 @@ export const validAgentConfig: ValidationRule = {
             location: agentsBlock.loc,
             severity: 'error',
           });
-        } else if (
-          nicknameCandidates.length === 0 ||
-          nicknameCandidates.some((item) => textField(item)?.trim() === '')
-        ) {
+        } else if (nicknameCandidates.length === 0) {
           ctx.report({
             message: `Agent "${agentName}": nicknameCandidates must not be empty`,
+            location: agentsBlock.loc,
+            severity: 'error',
+          });
+        } else if (nicknameCandidates.some((item) => textField(item)?.trim() === '')) {
+          ctx.report({
+            message: `Agent "${agentName}": nicknameCandidates can not hold an empty name`,
             location: agentsBlock.loc,
             severity: 'error',
           });
@@ -221,8 +247,10 @@ export const validAgentConfig: ValidationRule = {
               break;
             }
             if (seen.has(candidate)) {
+              const word = plainWord(candidate);
               ctx.report({
-                message: `Agent "${agentName}": duplicate nicknameCandidate "${candidate}"`,
+                ...aboutValue(candidate),
+                message: `Agent "${agentName}": duplicate nicknameCandidate${quoteShown(word)}`,
                 location: agentsBlock.loc,
                 severity: 'error',
               });

@@ -207,8 +207,7 @@ describe('getModelCompatibilityWarnings', () => {
       {
         code: 'PS4004',
         ruleName: 'model-compatibility',
-        message:
-          'Agent "reviewer": model "opus\\ntools: Bash" has a line break or control character, so it is omitted.',
+        message: 'Agent "reviewer": model has a line break or control character, so it is omitted.',
         suggestion: 'Write the model name on one line, without control characters.',
         location: createLoc(1),
       },
