@@ -11,6 +11,7 @@ export * from './canonical-json.js';
 export * from './sha256.js';
 export * from './runtime-slots.js';
 export * from './path-tokens.js';
+export * from './glob-parts.js';
 export * from './tool-list.js';
 export * from './source-registry.js';
 export * from './dedent-text.js';
@@ -34,3 +35,4 @@ export {
   replacedText,
 } from './source-location.js';
 export { describeYamlError } from './yaml-reason.js';
+export { plainName, plainWord, quoteShown, valueKind } from './shown-value.js';
