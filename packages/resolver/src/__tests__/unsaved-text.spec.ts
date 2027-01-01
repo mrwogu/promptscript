@@ -1,7 +1,15 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RegistryCache } from '../registry-cache.js';
 import { Resolver } from '../resolver.js';
@@ -90,6 +98,34 @@ describe('the unsaved text of an editor', () => {
     expect(output).not.toContain('OLD-');
   });
 
+  it('should not ask for a copy of a registry which a link of the project leads to', async () => {
+    const cacheDir = join(project, 'Cache');
+    const copy = await cacheCopy(cacheDir, ACME, context('COPY'));
+    symlinkSync(dirname(copy), join(project, 'linked'), 'junction');
+    write({ 'project/project.prs': `${META}\n@use ./linked/a\n` });
+
+    const { errors, output } = await resolve(createResolver({ cacheDir }));
+
+    expect(errors).toBe('');
+    expect(output).toContain('COPY');
+    expect(asked).toEqual([entry]);
+  });
+
+  it('should not ask for a copy of a registry which is written with other letters', async (test) => {
+    const cacheDir = join(project, 'Cache');
+    const copy = await cacheCopy(cacheDir, ACME, context('COPY'));
+    const other = relative(project, copy).replace('Cache', 'cache').split(sep).join('/');
+    // Only some disks find a file with other letters
+    test.skip(!existsSync(join(project, other)));
+    write({ 'project/project.prs': `${META}\n@use ./${other}\n` });
+
+    const { errors, output } = await resolve(createResolver({ cacheDir }));
+
+    expect(errors).toBe('');
+    expect(output).toContain('COPY');
+    expect(asked).toEqual([entry]);
+  });
+
   it('should keep the text of the disk for a file without an unsaved text', async () => {
     write({ 'project/project.prs': context('ON-DISK') });
 
@@ -97,6 +133,38 @@ describe('the unsaved text of an editor', () => {
 
     expect(asked).toContain(entry);
     expect(output).toContain('ON-DISK');
+  });
+
+  it.each([
+    ['a changed text', (resolver: Resolver, path: string): void => resolver.invalidate([path])],
+    ['a cleared cache', (resolver: Resolver): void => resolver.clearCache()],
+  ])('should not keep a result which began before %s', async (_name, change) => {
+    const imported = join(project, 'a.prs');
+    write({ 'project/project.prs': `${META}\n@use ./a\n`, 'project/a.prs': context('ON-DISK') });
+    unsaved.set(imported, `${META}\n@use ./b\n@context { a: "OLD" }`);
+    write({ 'project/b.prs': context('B') });
+    let isChanged = false;
+    const resolver = createResolver({
+      unsavedText: (path) => {
+        // The old text of `a.prs` is read already
+        if (path.endsWith('b.prs') && !isChanged) {
+          isChanged = true;
+          unsaved.set(imported, context('NEW'));
+          change(resolver, imported);
+        }
+        return unsaved.get(path);
+      },
+    });
+
+    const first = await resolve(resolver);
+    const second = await resolve(resolver);
+
+    expect(first.output).toContain('OLD');
+    expect(second.output).toContain('NEW');
+    expect(second.output).not.toContain('OLD');
+    const { imports } = await resolver.resolve(entry);
+    const place = { raw: './b', loc: { file: imported, line: 2, column: 6 } };
+    expect(imports?.targetOf(place)).toBeUndefined();
   });
 
   it('should take an empty unsaved text as a text', async () => {

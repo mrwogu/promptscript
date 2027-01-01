@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { FileNotFoundError } from '@promptscript/core';
 import { redactRepoUrl, redactUrl } from './git-url-utils.js';
 import { isMissingFile, LinkRefusedError, mayReadPath } from './repository-files.js';
+import { readSourceText } from './editor-limits.js';
 
 /**
  * Registry interface for fetching PromptScript files.
@@ -43,7 +44,7 @@ export interface Registry {
  */
 export async function readRegistryFile(path: string): Promise<string> {
   try {
-    return await fs.readFile(path, 'utf-8');
+    return await readSourceText(path);
   } catch (error) {
     throw isMissingFile(error) ? new FileNotFoundError(path) : error;
   }

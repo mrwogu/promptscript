@@ -1,5 +1,5 @@
 import type { Dirent } from 'node:fs';
-import { readFile, readdir, access, lstat, realpath } from 'node:fs/promises';
+import { readdir, access, lstat, realpath } from 'node:fs/promises';
 import { basename, resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import {
   isAlias,
@@ -105,11 +105,19 @@ import {
   hasGitSegment,
   isRepositoryTarget,
   LinkRefusedError,
+  mayLookAt,
   mayReadPath,
   projectRefusal,
   readableTarget,
   isMissingFile,
 } from './repository-files.js';
+import {
+  checkEditorTime,
+  countFoundSkill,
+  EditorLimitError,
+  isEditorWork,
+  readSourceText,
+} from './editor-limits.js';
 import {
   MAX_SMALL_FILE_BYTES,
   NotReadableFileError,
@@ -1986,7 +1994,7 @@ export async function discoverSkillResources(
         break;
       }
 
-      const content = await readFile(fullPath, 'utf-8');
+      const content = await readSourceText(fullPath);
 
       // Reject binary files: null bytes are a strong indicator of binary content
       if (content.includes('\0')) {
@@ -2073,6 +2081,11 @@ export async function resolveSkillReferences(
 
     const fullPath = resolve(basePath, normalizedRef);
 
+    if (!mayLookAt(fullPath, basePath)) {
+      throw new ResolveError(`Reference path escapes skill directory: ${normalizedRef}`, {
+        ...resourceLocation,
+      });
+    }
     let referenceStat;
     try {
       referenceStat = await lstat(fullPath);
@@ -2106,7 +2119,7 @@ export async function resolveSkillReferences(
 
     let content: string;
     try {
-      content = await readFile(fullPath, 'utf-8');
+      content = await readSourceText(fullPath);
     } catch {
       throw new ResolveError(`Reference file not found: ${normalizedRef}`, {
         ...resourceLocation,
@@ -2215,6 +2228,11 @@ export async function resolveSkillScripts(
     }
     seenBasenames.add(basenameStr);
 
+    if (!mayLookAt(fullPath, basePath)) {
+      throw new ResolveError(`Script path escapes skill directory: ${normalizedScriptPath}`, {
+        ...resourceLocation,
+      });
+    }
     let stat;
     try {
       stat = await lstat(fullPath);
@@ -2247,7 +2265,7 @@ export async function resolveSkillScripts(
 
     let content: string;
     try {
-      content = await readFile(fullPath, 'utf-8');
+      content = await readSourceText(fullPath);
     } catch {
       throw new ResolveError(`Script file not found: ${normalizedScriptPath}`, {
         ...resourceLocation,
@@ -2401,6 +2419,7 @@ async function resolveUniversalDiscoveryDir(
 
   const root = universalRoot(localPath, options.projectRoot);
   const candidate = resolve(root, ...segments, contentDir);
+  if (isClosedToEditor(candidate, options.registryProjectRoot)) return null;
 
   try {
     const [realRoot, realCandidate] = await Promise.all([realpath(root), realpath(candidate)]);
@@ -2419,15 +2438,20 @@ async function resolveUniversalDiscoveryDir(
  * the original definition.
  *
  * @param filePath - Absolute path to a candidate source file
- * @param isGeneratedCopy - Recognizes generated files without a marker
+ * @param options - `isGeneratedCopy` recognizes generated files without a marker
  * @returns True when the file is PromptScript output
  */
 async function isGeneratedOutput(
   filePath: string,
-  isGeneratedCopy: NativeSkillOptions['isGeneratedCopy']
+  { isGeneratedCopy, registryProjectRoot }: NativeSkillOptions
 ): Promise<boolean> {
+  if (isClosedToEditor(filePath, registryProjectRoot)) return false;
   try {
-    return isGeneratedSkill(filePath, await readRegularText(filePath), isGeneratedCopy);
+    return isGeneratedSkill(
+      filePath,
+      await readSourceText(filePath, readRegularText),
+      isGeneratedCopy
+    );
   } catch {
     return false;
   }
@@ -2441,13 +2465,33 @@ function isGeneratedSkill(
   return isGeneratedByPromptScript(content) || isGeneratedCopy?.(filePath, content) === true;
 }
 
+/**
+ * Whether an editor may not even look into a file, since a link takes it out of the project. The
+ * file stays a source then, and its reader reports the link.
+ */
+function isClosedToEditor(filePath: string, projectRoot: string | undefined): boolean {
+  return isEditorWork() && projectRefusal(filePath, undefined, projectRoot) !== undefined;
+}
+
+/** Whether there is a SKILL.md. For an editor a link out of the project is one, see above. */
+async function hasSkillFile(path: string, options: NativeSkillOptions): Promise<boolean> {
+  return isClosedToEditor(path, options.registryProjectRoot) || (await fileExists(path));
+}
+
+/** `hasSkillFile` for a file which can be one of the registry, whose links have the same rule. */
+async function hasSkillFileOf(path: string, pass: NativeSkillPass): Promise<boolean> {
+  const { registryPath, options } = pass;
+  const isClosed = isEditorWork() && !mayReadPath(path, registryPath, options.registryProjectRoot);
+  return isClosed || (await hasSkillFile(path, options));
+}
+
 /** Whether a discovered SKILL.md is a copy of another source. */
 async function isCopy(
   filePath: string,
-  isCopyOfSource: NativeSkillOptions['isCopyOfSource']
+  { isCopyOfSource, registryProjectRoot }: NativeSkillOptions
 ): Promise<boolean> {
-  if (!isCopyOfSource) return false;
-  const content = await readRegularText(filePath).catch(() => undefined);
+  if (!isCopyOfSource || isClosedToEditor(filePath, registryProjectRoot)) return false;
+  const content = await readSourceText(filePath, readRegularText).catch(() => undefined);
   return content !== undefined && isCopyOfSource(filePath, content);
 }
 
@@ -2488,8 +2532,9 @@ async function skillSubdirectories(dir: string): Promise<string[]> {
  */
 async function discoverSkillDirs(
   basePath: string,
-  isGeneratedCopy: NativeSkillOptions['isGeneratedCopy']
+  options: NativeSkillOptions
 ): Promise<Map<string, string>> {
+  if (isEditorWork()) assertProjectRead(basePath, options.registryProjectRoot);
   const result = new Map<string, string>();
 
   // BFS: process all entries at each depth level before going deeper
@@ -2499,12 +2544,16 @@ async function discoverSkillDirs(
     const { dir, depth } = queue.shift()!;
 
     for (const name of await skillSubdirectories(dir)) {
+      checkEditorTime();
       const subDir = resolve(dir, name);
       const skillMd = resolve(subDir, 'SKILL.md');
       const isSkill =
-        (await fileExists(skillMd)) && !(await isGeneratedOutput(skillMd, isGeneratedCopy));
+        (await hasSkillFile(skillMd, options)) && !(await isGeneratedOutput(skillMd, options));
       // Shallower skills win — only set if not already discovered
-      if (isSkill && !result.has(name)) result.set(name, subDir);
+      if (isSkill && !result.has(name)) {
+        countFoundSkill(skillMd);
+        result.set(name, subDir);
+      }
 
       // Queue subdirectories for later processing (but not too deep)
       if (depth < 3) {
@@ -3368,7 +3417,7 @@ async function refillImportedSkill(
 ): Promise<LoadedSkill | undefined> {
   const file = recordedFile(skill);
   if (!file || !(await fileExists(file.path))) return undefined;
-  const raw = await readFile(file.path, 'utf-8');
+  const raw = await readSourceText(file.path);
   const source = { path: file.path, raw, parsed: parseSkillMd(raw, file.path, alreadyWarned) };
   return fillFromFile(skill, source, options, { takesBody: file.hasBody });
 }
@@ -3964,7 +4013,7 @@ async function frontmatterSource(
 ): Promise<SkillFile | undefined> {
   const file = parsed.rawFrontmatter === undefined ? recordedFile(skill)?.path : undefined;
   if (file === undefined || file === path || !(await fileExists(file))) return undefined;
-  const raw = await readFile(file, 'utf-8');
+  const raw = await readSourceText(file);
   return { path: file, raw, parsed: parseSkillMd(raw, file, alreadyWarned) };
 }
 
@@ -4234,7 +4283,7 @@ export async function findUndeclaredSkillNames(
   const directories = [resolve(localPath, 'skills'), ...(universal ? [universal] : [])];
   const names: string[] = [];
   for (const directory of directories) {
-    const found = await discoverSkillDirs(directory, options.isGeneratedCopy);
+    const found = await discoverSkillDirs(directory, options);
     names.push(...found.keys());
   }
   return new Set(names);
@@ -4260,8 +4309,9 @@ function composedPlace(skillsBlock: Block | undefined): string {
 /** Undefined for a file which cannot be read, so the skill stays as it is. */
 async function readSkillFile(skillMdPath: string, logger: Logger): Promise<string | undefined> {
   try {
-    return await readFile(skillMdPath, 'utf-8');
-  } catch {
+    return await readSourceText(skillMdPath);
+  } catch (error) {
+    if (error instanceof EditorLimitError) throw error;
     logger.verbose(`Failed to read skill file: ${skillMdPath}`);
     return undefined;
   }
@@ -4331,11 +4381,11 @@ async function findSkillFolders(
     ? await resolveUniversalDiscoveryDir(localPath, options, 'skills')
     : null;
   for (const dir of [resolve(localPath, 'skills'), ...(universalDir ? [universalDir] : [])]) {
-    for (const [skillName, skillDir] of await discoverSkillDirs(dir, options.isGeneratedCopy)) {
+    for (const [skillName, skillDir] of await discoverSkillDirs(dir, options)) {
       if (found.has(skillName)) continue;
       found.set(skillName, skillDir);
       const skillMd = resolve(skillDir, 'SKILL.md');
-      if (dir === universalDir && (await isCopy(skillMd, options.isCopyOfSource))) {
+      if (dir === universalDir && (await isCopy(skillMd, options))) {
         copies.set(skillName, skillMd);
       } else {
         sources.set(skillName, skillDir);
@@ -4375,8 +4425,8 @@ async function findSharedResources(
 ): Promise<SkillResource[]> {
   if (!localPath) return [];
   const sharedDir = resolve(localPath, 'shared');
-  if (!(await fileExists(sharedDir))) return [];
   assertProjectRead(sharedDir, projectRoot, registryPath);
+  if (!(await fileExists(sharedDir))) return [];
   try {
     const resources = await discoverSkillResources(
       sharedDir,
@@ -4404,14 +4454,14 @@ async function projectSkillFile(
   if (discoveredDir) return resolve(discoveredDir, 'SKILL.md');
 
   const localCandidate = localPath ? resolve(localPath, 'skills', skillName, 'SKILL.md') : null;
-  if (localCandidate && (await fileExists(localCandidate))) return localCandidate;
+  if (localCandidate && (await hasSkillFile(localCandidate, options))) return localCandidate;
 
   if (!folders.universalDir || folders.copies.has(skillName)) return null;
   const universalCandidate = resolve(folders.universalDir, skillName, 'SKILL.md');
   // A generated file is no source, so it must not hide the registry.
   const isSource =
-    (await fileExists(universalCandidate)) &&
-    !(await isGeneratedOutput(universalCandidate, options.isGeneratedCopy));
+    (await hasSkillFile(universalCandidate, options)) &&
+    !(await isGeneratedOutput(universalCandidate, options));
   return isSource ? universalCandidate : null;
 }
 
@@ -4478,7 +4528,7 @@ async function placeOfSkillFile(
   const other = native ?? registryCandidate;
   // The copy is the last source left, unless the file writes the skill itself.
   const copy = isUnwritten(skill) ? pass.folders.copies.get(skillName) : undefined;
-  return place(copy && !(await fileExists(other)) ? copy : other, false);
+  return place(copy && !(await hasSkillFileOf(other, pass)) ? copy : other, false);
 }
 
 /** A SKILL.md which was read for a skill. */
@@ -4716,8 +4766,9 @@ async function importedBodies(
     ? resolve(pass.registryPath, '@skills', skillName, 'SKILL.md')
     : null;
   const source = nativeSkillFile(skill) ?? fallback;
-  if (source === null || source === path || !(await fileExists(source))) return [];
+  if (source === null || source === path) return [];
   if (!mayReadPath(source, pass.registryPath, pass.options.registryProjectRoot)) return [];
+  if (!(await fileExists(source))) return [];
   const rawContent = await readSkillFile(source, pass.logger);
   if (rawContent === undefined) return [];
   try {
@@ -4846,15 +4897,16 @@ async function traceSkillResources(
   skill: Record<string, Value>,
   files: readonly SkillResource[],
   path: string,
-  { localPath, folders }: NativeSkillPass
+  pass: NativeSkillPass
 ): Promise<Record<string, Value>> {
+  const { localPath, folders } = pass;
   if (!isInLocalSkills(path, localPath, folders.universalDir)) return skill;
   const before = new Map(files.map((file) => [file.relativePath, file.content]));
   const after = new Map(
     readResourceValues(skill['resources']).map((file) => [file.relativePath, file.content])
   );
   // The files which a `.prs` file lists are copied later, so a same one in the folder is not new
-  const listed = new Map(await listedInPrs(declared));
+  const listed = new Map(await listedInPrs(declared, pass));
   const changed = [...new Set([...before.keys(), ...after.keys()])].filter((name) => {
     if (!before.has(name) && name.startsWith('@shared/')) return false;
     return !isSameText(before.get(name) ?? listed.get(name), after.get(name));
@@ -4876,14 +4928,19 @@ async function traceSkillResources(
 }
 
 /** The files which the `references` of a skill name, before they are copied to the output. */
-async function listedInPrs(skill: Record<string, Value>): Promise<[string, string][]> {
+async function listedInPrs(
+  skill: Record<string, Value>,
+  { registryPath, options }: NativeSkillPass
+): Promise<[string, string][]> {
   const listed: [string, string][] = [];
   for (const [reference, sources] of skillReferenceFiles(skill, '')) {
     const name = normalizeSafeRelativePath(reference);
     for (const source of sources.filter((file) => isAbsolute(file))) {
       if (name === undefined) continue;
+      const file = resolve(dirname(source), name);
+      if (isEditorWork() && !mayReadPath(file, registryPath, options.registryProjectRoot)) continue;
       try {
-        listed.push([name, await readRegularText(resolve(dirname(source), name))]);
+        listed.push([name, await readSourceText(file, readRegularText)]);
       } catch {
         // The resolver reports a listed file which it cannot read
       }
@@ -5030,7 +5087,7 @@ async function originalImportedFrontmatter(
   if (importedPath === undefined || importedPath === by || !(await fileExists(importedPath))) {
     return undefined;
   }
-  const parsed = parseSkillMd(await readFile(importedPath, 'utf-8'), importedPath, alreadyWarned);
+  const parsed = parseSkillMd(await readSourceText(importedPath), importedPath, alreadyWarned);
   return {
     frontmatter: frontmatterValues(parsed.rawFrontmatter),
     ...(parsed.params !== undefined && { params: parsed.params }),
@@ -5155,7 +5212,7 @@ async function findSkillFile(
   pass: NativeSkillPass
 ): Promise<{ place: SkillFilePlace; rawContent: string } | undefined> {
   const place = await placeOfSkillFile(skillName, skill, pass);
-  if (!place || !(await fileExists(place.path))) return undefined;
+  if (!place || !(await hasSkillFileOf(place.path, pass))) return undefined;
   if (!mayReadPath(place.path, pass.registryPath, pass.options.registryProjectRoot)) {
     assertProjectRead(place.path, pass.options.registryProjectRoot, pass.registryPath);
     throw new ResolveError(
@@ -5754,6 +5811,7 @@ async function discoverCommandFiles(
   assertRead: (path: string) => void,
   logger: Logger = noopLogger
 ): Promise<Record<string, Value>> {
+  if (isEditorWork()) assertRead(dir);
   const commands: Record<string, Value> = {};
   try {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -5773,7 +5831,7 @@ async function discoverCommandFiles(
           continue;
         }
 
-        const content = await readFile(fullPath, 'utf-8');
+        const content = await readSourceText(fullPath);
         if (content.includes('\0')) {
           logger.verbose(`Skipping binary command file: ${entry.name}`);
           continue;
@@ -6037,6 +6095,7 @@ async function discoverAgentFiles(
   assertRead: (path: string) => void,
   logger: Logger = noopLogger
 ): Promise<Record<string, { value: Value; source: string }>> {
+  if (isEditorWork()) assertRead(dir);
   const agents: Record<string, { value: Value; source: string }> = {};
   try {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -6055,7 +6114,7 @@ async function discoverAgentFiles(
           continue;
         }
 
-        const fileContent = await readFile(fullPath, 'utf-8');
+        const fileContent = await readSourceText(fullPath);
         if (fileContent.includes('\0')) {
           logger.verbose(`Skipping binary agent file: ${entry.name}`);
           continue;
