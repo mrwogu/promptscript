@@ -1,6 +1,6 @@
-import { Worker } from 'node:worker_threads';
+import { MessageChannel, Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { WorkerHost, type WorkerLike } from './worker-host.js';
+import { answerJobs, WorkerHost, type WorkerLike } from './worker-host.js';
 
 /** A real worker. The text of a job says what it does. */
 const SOURCE = `
@@ -18,6 +18,28 @@ const SOURCE = `
     else parentPort.postMessage({ id, result: jobs });
   });
 `;
+
+describe('the answers of the worker', () => {
+  it.each([
+    ['a result', async () => 1, { id: 7, result: 1 }],
+    ['an error', () => Promise.reject(new Error('wrong')), { id: 7, error: 'wrong' }],
+    ['another reason', () => Promise.reject('text'), { id: 7, error: 'text' }],
+    [
+      'a result which can not be sent',
+      async () => () => 1,
+      { id: 7, error: expect.stringContaining('could not be cloned') },
+    ],
+  ])('should tell the host about %s', async (_name, run: () => Promise<unknown>, expected) => {
+    const { port1: host, port2: worker } = new MessageChannel();
+    answerJobs(worker, run);
+
+    const answer = new Promise((receive) => host.once('message', receive));
+    host.postMessage({ id: 7, job: 'x' });
+
+    expect(await answer).toEqual(expected);
+    host.close();
+  });
+});
 
 describe('the host of the worker', { timeout: 60_000 }, () => {
   const hosts: WorkerHost<string, number>[] = [];

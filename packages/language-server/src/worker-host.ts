@@ -30,6 +30,26 @@ export type JobAnswer<Result> =
   | { readonly id: number; readonly result: Result }
   | { readonly id: number; readonly error: string };
 
+/** The part of the port to the host which a worker uses. */
+export interface HostPort {
+  postMessage(message: unknown): void;
+  on(event: 'message', listener: (message: unknown) => void): unknown;
+}
+
+/** Answer each job of the host. This runs in the worker. */
+export function answerJobs<Job, Result>(port: HostPort, run: (job: Job) => Promise<Result>): void {
+  port.on('message', (message) => {
+    const { id, job } = message as JobMessage<Job>;
+    run(job)
+      .then((result) => port.postMessage({ id, result } satisfies JobAnswer<Result>))
+      // Also for a result which can not be sent, so the host never waits for an answer
+      .catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : String(error);
+        port.postMessage({ id, error: reason } satisfies JobAnswer<Result>);
+      });
+  });
+}
+
 interface Entry<Job, Result> {
   readonly id: number;
   readonly key: string;

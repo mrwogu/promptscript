@@ -42,14 +42,12 @@ export async function activate(context: ExtensionContext): Promise<void> {
   };
 
   client = new LanguageClient('promptscript', 'PromptScript', serverOptions, clientOptions);
-  // A new server knows only the open files, so the findings of the old one go
   context.subscriptions.push(
+    // A new server knows only the open files, so the findings of the old one go
     client.onDidChangeState(({ newState }) => {
       if (newState === State.Stopped) client?.diagnostics?.clear();
-    })
-  );
-  // The server resolves projects only in a workspace which the user trusts
-  context.subscriptions.push(
+    }),
+    // The server resolves projects only in a workspace which the user trusts
     workspace.onDidGrantWorkspaceTrust(() => {
       // A server which does not run now gets the trust when it starts
       client?.sendNotification('promptscript/trusted').catch(() => undefined);

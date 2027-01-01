@@ -38,14 +38,14 @@ export function realPathIn(workspace: string, path: string): string | undefined 
   }
 }
 
-/** The config of a folder: its real path, `refused` for one which may not be read. */
-function configIn(workspace: string, folder: string): string | 'refused' | undefined {
+/** The config of a folder: its real path, or null for one which may not be read. */
+function configIn(workspace: string, folder: string): string | null | undefined {
   const path = CONFIG_FILES.map((name) => join(folder, name)).find((file) =>
     lstatSync(file, { throwIfNoEntry: false })
   );
   if (path === undefined) return undefined;
   const real = realPathIn(workspace, path);
-  return real !== undefined && statSync(real).isFile() ? real : 'refused';
+  return real !== undefined && statSync(real).isFile() ? real : null;
 }
 
 /**
@@ -79,7 +79,7 @@ export function projectPlaceOf(
     // The config of a vendored copy belongs to another project
     const configFile = isVendored(realOf(folder)) ? undefined : configIn(workspace, folder);
     // `prs` takes this config, so one further up is not the right one
-    if (configFile === 'refused') return undefined;
+    if (configFile === null) return undefined;
     if (configFile) {
       const root = portableRealpathSync(folder);
       return { root, configFile, workspace: portableRealpathSync(workspace) };
