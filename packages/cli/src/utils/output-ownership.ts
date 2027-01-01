@@ -2,6 +2,7 @@ import {
   hasMarkerHeader,
   isMarkedTomlPath,
   isUneditedGeneratedFile,
+  COMMENT_MARKER_SOURCE,
   MARKER_SOURCE,
   MARKER_STAMP,
 } from '@promptscript/core';
@@ -27,7 +28,7 @@ const FIRST_KEY_MARKER = new RegExp(
 // The oldest releases wrote it below the frontmatter
 const BODY_MARKER = new RegExp(
   String.raw`^(?:---\n(?:(?!---\n)[^\n]*\n)*---\n\n*)?<!-- PromptScript ` +
-    `${MARKER_STAMP}${MARKER_SOURCE} - do not edit -->(?:\n|$)`
+    `${MARKER_STAMP}${COMMENT_MARKER_SOURCE} - do not edit -->(?:\n|$)`
 );
 
 /** Whether a SKILL.md has the whole marker in a place where compile writes it. */

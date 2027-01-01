@@ -272,6 +272,25 @@ describe('the files of imports', () => {
       expect(second.imports?.targetOf(place)).toBeUndefined();
     });
 
+    it('should not get the files of a resolution which started before the change', async () => {
+      write({ 'project/project.prs': text, 'project/a.prs': META, 'project/b.prs': META });
+      const changed = `${META}\n@use ./b\n`;
+      let second: Promise<ResolvedAST> | undefined;
+      const verbose = (message: string): void => {
+        if (second || message !== `Parsing ${join(project, 'a.prs')}`) return;
+        writeFileSync(entry, changed);
+        resolver.invalidate([entry]);
+        second = resolver.resolve(entry);
+      };
+      const resolver = createResolver({ logger: { ...noopLogger, verbose } });
+
+      await resolver.resolve(entry);
+
+      const imports = (await second)?.imports;
+      expect(imports?.targetOf(importIn(entry, text))).toBeUndefined();
+      expect(imports?.targetOf(importIn(entry, changed))).toBe(join(project, 'b.prs'));
+    });
+
     it('should keep all files when the cache is cleared while it resolves', async () => {
       const both = `${text}@use ./b\n`;
       write({ 'project/project.prs': both, 'project/a.prs': META, 'project/b.prs': META });
@@ -283,8 +302,10 @@ describe('the files of imports', () => {
 
       const second = await resolver.resolve(entry);
 
-      expect(second).toBe(first);
-      expect(second.imports?.targetOf(importIn(entry, both))).toBe(join(project, 'a.prs'));
+      const targets = [first, second].map(({ imports }) =>
+        imports?.targetOf(importIn(entry, both))
+      );
+      expect(targets).toEqual([join(project, 'a.prs'), join(project, 'a.prs')]);
     });
 
     it('should drop the files of a composed file which nobody uses any more', async () => {

@@ -70,7 +70,10 @@ describe('the limits of an agent', () => {
 
     async function written(): Promise<string[]> {
       const files = await readdir('.', { recursive: true });
-      return files.filter((path) => /^\.(claude|codex|cursor).*some\./.test(path)).sort();
+      return files
+        .map((path) => path.replaceAll('\\', '/'))
+        .filter((path) => /^\.(claude|codex|cursor).*some\./.test(path))
+        .sort();
     }
 
     async function ruler(): Promise<void> {

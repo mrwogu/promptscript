@@ -429,6 +429,33 @@ describe.skipIf(process.platform === 'win32')('executeWritePlan with file modes'
     expect(await modeOf('run.sh')).toBe(0o755);
   });
 
+  it('keeps a mode which somebody else has set since the write', async () => {
+    await writeFile('run.sh', script);
+    await chmod('run.sh', 0o755);
+    const services = createDefaultServices();
+    const { rename } = services.fs;
+    const failing: typeof rename = async (from, to) => {
+      if (to === 'second.md') {
+        await chmod('run.sh', 0o600);
+        throw new Error('disk full');
+      }
+      await rename!(from, to);
+    };
+
+    const run = executeWritePlan(
+      [
+        { path: 'run.sh', content: Buffer.from('new') },
+        { path: 'second.md', content: 'new' },
+      ],
+      { ...services, fs: { ...services.fs, rename: failing } },
+      { force: true }
+    );
+
+    await expect(run).rejects.toThrow('disk full');
+    expect(await readFile('run.sh')).toEqual(script);
+    expect(await modeOf('run.sh')).toBe(0o600);
+  });
+
   it('restores the bytes of a text in another encoding after a failed write', async () => {
     const text = Buffer.from([0x43, 0x61, 0x66, 0xe9]);
     await writeFile('first.md', text);

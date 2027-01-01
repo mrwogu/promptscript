@@ -52,6 +52,9 @@ export function assertLinksStayInRepository(repository: string, registry?: strin
 export function assertRepositoryAddress(url: string): void;
 
 // @internal
+export function assertVerifiedResolution(options: object): void;
+
+// @internal
 export function assertWriteStaysInProject(path: string, projectRoot: string): void;
 
 export { bindParams }
@@ -153,6 +156,9 @@ export type ContentType = 'prs' | 'skill' | 'raw';
 
 // @public
 export function createCompositeRegistry(registries: Registry[]): CompositeRegistry;
+
+// @public
+export function createEditorResolver(options: ResolverOptions): Resolver;
 
 // @public
 export function createFileSystemRegistry(rootPath: string, projectRoot?: string): FileSystemRegistry;
@@ -437,6 +443,8 @@ export class ImportTargets {
     add(path: WrittenImport, target: string): void;
     // @internal
     include(targets: ImportTargets | undefined): void;
+    // @internal
+    refused?: string;
     targetOf(path: WrittenImport): string | undefined;
 }
 
@@ -490,7 +498,7 @@ export interface LoaderOptions {
     registryPath: string;
 }
 
-// @public (undocumented)
+// @public
 export function loadVendorManifest(vendorDir: string): Promise<VendorManifest | null>;
 
 // @public
@@ -723,6 +731,7 @@ export interface ResolvedAST {
     origins?: OriginRecord;
     provenance: ProvenanceTrace;
     sources: string[];
+    unverified?: readonly string[];
 }
 
 // @public
@@ -791,8 +800,11 @@ export function resolveSkillComposition(ast: Program, options: CompositionOption
 // @public (undocumented)
 export const resolveUses: typeof resolveUseImport;
 
-// @public (undocumented)
-export function resolveVendoredRepository(vendorDir: string, repoUrl: string, expectedVersion: string, expectedCommit: string | null): Promise<string | null>;
+// @public
+export function resolveVendoredRepository(vendorDir: string, repoUrl: string, expectedVersion: string, expectedCommit: string | null, input?: {
+    withoutGit?: boolean;
+    onRead?: () => void;
+}): Promise<string | null>;
 
 // @public
 export function resolveWindowsGit(pathValue: string | undefined, exists?: (path: string) => boolean): string | undefined;

@@ -15,10 +15,16 @@ prs migrate --static --dry-run
 prs migrate --static
 prs validate --strict
 
-# Remove the files which Ruler wrote, then write the new ones
+# First import your own text from the files which Ruler wrote, see below
+# Then remove these files and write the new ones
 ruler revert
 prs compile
 ```
+
+Look for [own text in the files which Ruler wrote](#own-text-in-a-file-of-ruler) before `ruler revert`,
+because it removes them or puts an older copy back. Commit your work too. Git has no copy of a file which
+it ignores or does not track, and the block of Ruler in `.gitignore` can hide these files. Copy them to a
+folder outside of the project first.
 
 Without `ruler revert` the old output is still there, and `prs compile` does not replace files which
 it did not write unless you agree or pass `--force`. Copied skills and subagents can stay after a
@@ -45,9 +51,24 @@ folder. A warning names the new files with such a text. Look at them first, and 
 | `[agents.<name>] output_path`                    | `output` of the target                                                 |
 
 Ruler starts each file which it writes with a comment such as `<!-- Source: .ruler/a.md -->`. Such a
-file is not imported, also not from an `output_path` inside of `.ruler/`, and a warning names it. When
-you have added own text to it, run `prs import <file>` after the migration and add `@use ./imported` to
-`.promptscript/project.prs`. Files in `.ruler/` which the command does not read are named too.
+file is not imported, also not from an `output_path` inside of `.ruler/`, and a warning names it. Files in
+`.ruler/` which the command does not read are named too.
+
+### Own Text in a File of Ruler
+
+When you have added own text to a file which Ruler wrote, run `prs import` for it after the migration.
+Import it before you compile, because `ruler revert` or `prs compile --force` replaces the file:
+
+```bash
+prs import CLAUDE.md
+```
+
+Then add `@use ./imported` to your entry file. This is `.promptscript/project.prs`, unless
+`promptscript.yaml` has another one in `input.entry` or in the `entry` of a build. With more than one
+entry file add it to each one which needs the text, with a path relative to that file. For a second file
+use another folder, for example `prs import AGENTS.md --output .promptscript/agents-md`.
+
+The rules of Ruler in this file are there twice then, so remove them from the imported `.prs` file.
 
 ### In a Project with a Config
 
@@ -172,7 +193,10 @@ installed. This has nothing to do with Ruler:
   an output path stops the compile with `PS1003`.
 
 When the other tool should go on managing these skills, add `universalDir: false` to
-`promptscript.yaml`. PromptScript then leaves them alone.
+`promptscript.yaml`. PromptScript then does not read them. It still writes to this folder for targets
+such as Codex, so a skill of yours with the same name can replace the installed one with
+`prs compile --force`. Rename one of the two before you compile, or leave the skill out of the target
+with [`includeSkills`](../reference/config.md#targets), a list of the skills which it gets.
 
 ## Nested .ruler Folders
 

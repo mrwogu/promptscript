@@ -382,7 +382,7 @@ function noteOutputs(foreign: ForeignSource, outputs: readonly MigrationCandidat
   foreign.notes.push(
     `Not imported, because ${foreign.toolName} writes ${paths.length > 1 ? 'them' : 'it'}: ` +
       `${paths.join(', ')}. When there is own text of yours too, run "prs import ${paths[0]}" after the ` +
-      'migration and add "@use ./imported" to your .promptscript/project.prs.'
+      'migration and before you compile, and add "@use ./imported" to your entry file.'
   );
 }
 

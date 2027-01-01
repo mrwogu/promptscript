@@ -1,3 +1,4 @@
+import { isContainerUser } from './container-user.js';
 import { hasShortPassword } from './short-password.js';
 
 /** Names of secrets. A word such as `licenseKey` counts by its end, and `author` is no `auth`. */
@@ -77,15 +78,16 @@ function hasLiteralPassword(login: string): boolean {
 }
 
 /** `curl -u name:password`, also as `-su` or `--user` */
-const LOGIN_OPTION = /(?<!\S)(?:-[a-z]{0,20}u|--(?:proxy-)?user)[ =]?(\S+)/gi;
+const LOGIN_OPTION = /(?<!\S)(?:-[a-z]{0,20}u|--(?:proxy-)?user)(?:\s+|=)?(\S+)/gi;
 
 /** Whether an option has a login with a literal password. */
 function hasLoginOption(text: string): boolean {
-  return [...text.matchAll(LOGIN_OPTION)].some(([, value]) => {
+  return [...text.matchAll(LOGIN_OPTION)].some(({ 0: option, 1: value, index }) => {
     // A `;` can stand after a word of a shell
     const login = value!.replace(/[;&|]{1,2}$/, '');
-    // Two numbers are the user and group of a container
-    return !login.includes('://') && !/^\d+:\d+$/.test(login) && hasLiteralPassword(login);
+    if (login.includes('://') || !hasLiteralPassword(login)) return false;
+    // Two numbers can be the user and group of a container, and in other places they are a login
+    return !(/^\d+:\d+$/.test(login) && isContainerUser(option, text.slice(0, index)));
   });
 }
 

@@ -161,14 +161,19 @@ interface SavedFile {
   mode: number | undefined;
 }
 
-/** Put a file back as it was. The new one can have come with other rights. */
+/**
+ * Put a file back as it was. The new one can have come with other rights, so these go back too,
+ * unless somebody else has changed them since then.
+ */
 async function restore(
   path: string,
   { bytes, mode }: SavedFile,
+  writtenMode: number | undefined,
   services: CliServices
 ): Promise<void> {
   await services.fs.writeFile(path, bytes, 'utf-8');
-  if (mode !== undefined) await services.fs.chmod?.(path, mode);
+  if (mode === undefined || writtenMode === undefined) return;
+  if ((await modeOf(path, services)) === writtenMode) await services.fs.chmod?.(path, mode);
 }
 
 /** Stops when somebody else has written to the file, so that this text is not lost. */
@@ -235,6 +240,7 @@ export async function executeWritePlan(
 
   const tempPaths: string[] = [];
   const committed: PlannedFile[] = [];
+  const writtenModes = new Map<string, number | undefined>();
 
   try {
     for (const [index, write] of pendingWrites.entries()) {
@@ -262,6 +268,7 @@ export async function executeWritePlan(
         }
         const current = await readCurrent(write, services);
         assertUnchanged(write.path, current, originals.get(write.path));
+        writtenModes.set(write.path, await modeOf(tempPath, services));
         await services.fs.rename(tempPath, write.path);
         committed.push(write);
       }
@@ -300,7 +307,7 @@ export async function executeWritePlan(
       const original = saved.get(path);
       if (original !== undefined) {
         try {
-          await restore(path, original, services);
+          await restore(path, original, writtenModes.get(path), services);
         } catch (rollbackError) {
           rollbackErrors.push(
             new Error(

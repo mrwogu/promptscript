@@ -74,7 +74,7 @@ describe('what the import of a rulesync project never makes wider', () => {
     const entries = await readdir(dir, { recursive: true, withFileTypes: true });
     const files = entries
       .filter((entry) => entry.isFile())
-      .map((entry) => join(entry.parentPath, entry.name))
+      .map((entry) => join(entry.parentPath, entry.name).replaceAll('\\', '/'))
       .filter((file) => !file.startsWith('.rulesync/'));
     return (await Promise.all(files.map(read))).join('\n');
   }

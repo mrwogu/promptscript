@@ -81,7 +81,7 @@ async function outputText(): Promise<string> {
   const own = /^(?:\.promptscript|\.ruler|\.rulesync)(?:\/|$)/;
   const paths = files
     .filter((file) => file.isFile())
-    .map((file) => join(file.parentPath, file.name))
+    .map((file) => join(file.parentPath, file.name).replaceAll('\\', '/'))
     .filter((path) => !own.test(path) && !path.startsWith('promptscript.yaml'));
   return (await Promise.all(paths.map((path) => readFile(path, 'utf-8')))).join('\n');
 }

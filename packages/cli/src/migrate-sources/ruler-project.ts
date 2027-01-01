@@ -705,8 +705,9 @@ async function noteNested(
 
 async function nextStepsOf(services: CliServices): Promise<string[]> {
   const steps = [
-    'Files of Ruler stay as they are. Run "ruler revert" before the first prs compile, so that ' +
-      'no old output is left, and delete .ruler/ when the compiled files are right.',
+    'Files of Ruler stay as they are. Import your own text from them first. Then run "ruler ' +
+      'revert" before the first prs compile, so that no old output is left, and ' +
+      'delete .ruler/ when the compiled files are right.',
   ];
   steps.push(...(await ignoreSteps('Ruler', IGNORE_MARKER, services)));
   return steps;
