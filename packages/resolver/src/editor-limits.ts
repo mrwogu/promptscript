@@ -20,6 +20,8 @@ export const EDITOR_LIMITS = {
   fileBytes: MAX_SMALL_FILE_BYTES,
   /** The size of all files which are read, in bytes */
   totalBytes: 20 * 1024 * 1024,
+  /** The size of all files of vendored copies, in bytes. They are read only for the hash */
+  hashedBytes: 100 * 1024 * 1024,
 } as const;
 
 /** A file which `prs` reads and an editor does not, or a call which had too much to do. */
@@ -36,8 +38,10 @@ interface EditorWork {
   readonly skills: Set<string>;
   /** The files which were read, in this order */
   readonly read: string[];
-  /** The files of vendored copies which are counted. Each import compares their hash again */
-  readonly hashed: Set<string>;
+  /** The bytes of vendored copies */
+  hashedBytes: number;
+  /** The hash of each vendored copy. Many imports can use the same one */
+  readonly hashes: Map<string, Promise<string>>;
 }
 
 const currentWork = new AsyncLocalStorage<EditorWork>();
@@ -59,7 +63,8 @@ export function runWithEditorLimits<T>(run: () => Promise<T>): Promise<T> {
     bytes: 0,
     skills: new Set(),
     read: [],
-    hashed: new Set(),
+    hashedBytes: 0,
+    hashes: new Map(),
   };
   return currentWork.run(work, async () => {
     try {
@@ -161,17 +166,28 @@ export async function readSourceBytes(path: string): Promise<Buffer> {
 }
 
 /**
- * Read a file of a vendored copy for its hash. For an editor the file has to be a regular one. It
- * can be larger than a file which is resolved, and counts once among all bytes.
+ * Read a file of a vendored copy for its hash. For an editor the file has to be a regular one, and
+ * all such files have a limit of their own.
  */
 export async function readBytesToHash(path: string): Promise<Buffer> {
   const work = currentWork.getStore();
   if (!work) return readFile(path);
   return readRegularFile(path, (size) => {
-    if (work.hashed.has(path)) return;
-    work.hashed.add(path);
-    countBytes(work, size);
+    work.hashedBytes += size;
+    if (work.hashedBytes > EDITOR_LIMITS.hashedBytes) {
+      stop(work, `more than ${EDITOR_LIMITS.hashedBytes} bytes in vendored copies`);
+    }
   });
+}
+
+/** The hash of a vendored copy, which one call of an editor makes only once. */
+export function hashOnce(folder: string, hash: () => Promise<string>): Promise<string> {
+  const hashes = currentWork.getStore()?.hashes;
+  const known = hashes?.get(folder);
+  if (known) return known;
+  const made = hash();
+  hashes?.set(folder, made);
+  return made;
 }
 
 /** The files which this call has read so far. Empty for `prs`. */

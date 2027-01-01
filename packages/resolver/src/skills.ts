@@ -105,6 +105,7 @@ import {
   hasGitSegment,
   isRepositoryTarget,
   LinkRefusedError,
+  mayLookAt,
   mayReadPath,
   projectRefusal,
   readableTarget,
@@ -2080,6 +2081,11 @@ export async function resolveSkillReferences(
 
     const fullPath = resolve(basePath, normalizedRef);
 
+    if (!mayLookAt(fullPath, basePath)) {
+      throw new ResolveError(`Reference path escapes skill directory: ${normalizedRef}`, {
+        ...resourceLocation,
+      });
+    }
     let referenceStat;
     try {
       referenceStat = await lstat(fullPath);
@@ -2222,6 +2228,11 @@ export async function resolveSkillScripts(
     }
     seenBasenames.add(basenameStr);
 
+    if (!mayLookAt(fullPath, basePath)) {
+      throw new ResolveError(`Script path escapes skill directory: ${normalizedScriptPath}`, {
+        ...resourceLocation,
+      });
+    }
     let stat;
     try {
       stat = await lstat(fullPath);
@@ -2465,6 +2476,13 @@ function isClosedToEditor(filePath: string, projectRoot: string | undefined): bo
 /** Whether there is a SKILL.md. For an editor a link out of the project is one, see above. */
 async function hasSkillFile(path: string, options: NativeSkillOptions): Promise<boolean> {
   return isClosedToEditor(path, options.registryProjectRoot) || (await fileExists(path));
+}
+
+/** `hasSkillFile` for a file which can be one of the registry, whose links have the same rule. */
+async function hasSkillFileOf(path: string, pass: NativeSkillPass): Promise<boolean> {
+  const { registryPath, options } = pass;
+  const isClosed = isEditorWork() && !mayReadPath(path, registryPath, options.registryProjectRoot);
+  return isClosed || (await hasSkillFile(path, options));
 }
 
 /** Whether a discovered SKILL.md is a copy of another source. */
@@ -4510,7 +4528,7 @@ async function placeOfSkillFile(
   const other = native ?? registryCandidate;
   // The copy is the last source left, unless the file writes the skill itself.
   const copy = isUnwritten(skill) ? pass.folders.copies.get(skillName) : undefined;
-  return place(copy && !(await hasSkillFile(other, pass.options)) ? copy : other, false);
+  return place(copy && !(await hasSkillFileOf(other, pass)) ? copy : other, false);
 }
 
 /** A SKILL.md which was read for a skill. */
@@ -4748,8 +4766,9 @@ async function importedBodies(
     ? resolve(pass.registryPath, '@skills', skillName, 'SKILL.md')
     : null;
   const source = nativeSkillFile(skill) ?? fallback;
-  if (source === null || source === path || !(await fileExists(source))) return [];
+  if (source === null || source === path) return [];
   if (!mayReadPath(source, pass.registryPath, pass.options.registryProjectRoot)) return [];
+  if (!(await fileExists(source))) return [];
   const rawContent = await readSkillFile(source, pass.logger);
   if (rawContent === undefined) return [];
   try {
@@ -5026,7 +5045,7 @@ async function findSkillFile(
   pass: NativeSkillPass
 ): Promise<{ place: SkillFilePlace; rawContent: string } | undefined> {
   const place = await placeOfSkillFile(skillName, skill, pass);
-  if (!place || !(await hasSkillFile(place.path, pass.options))) return undefined;
+  if (!place || !(await hasSkillFileOf(place.path, pass))) return undefined;
   if (!mayReadPath(place.path, pass.registryPath, pass.options.registryProjectRoot)) {
     assertProjectRead(place.path, pass.options.registryProjectRoot, pass.registryPath);
     throw new ResolveError(

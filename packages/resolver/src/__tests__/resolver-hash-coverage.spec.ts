@@ -241,6 +241,31 @@ describe('Resolver.verifyReferenceHashes', () => {
     expect(errors).toEqual([]);
   });
 
+  it.each([
+    ['a..b', 'parent directory traversal'],
+    ['/abs', 'absolute paths are not allowed'],
+  ])('refuses the version %s also with a configured root', async (version, message) => {
+    const repoUrl = 'https://github.com/org/default-registry.git';
+    await fs.writeFile(join(testCacheDir, 'guide.md'), 'x');
+    const customResolver = new Resolver({
+      registryPath: testCacheDir,
+      localPath: testCacheDir,
+      cacheDir: testCacheDir,
+      referenceRoots: { [repoUrl]: [testCacheDir] },
+    });
+    const hash = hashContent(Buffer.from('x'));
+
+    const errors = await customResolver.verifyReferenceHashes({
+      version: 1,
+      dependencies: {},
+      references: {
+        [`${repoUrl}\0guide.md\0${version}`]: { hash, lockedAt: '2026-01-01T00:00:00Z' },
+      },
+    });
+
+    expect(errors.map((error) => error.message)).toEqual([expect.stringContaining(message)]);
+  });
+
   it('reports entries that cannot be verified', async () => {
     const lockfile: Lockfile = {
       version: 1,

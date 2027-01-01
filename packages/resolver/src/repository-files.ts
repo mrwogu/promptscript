@@ -22,6 +22,20 @@ export class LinkRefusedError extends ResolveError {
   }
 }
 
+/**
+ * Whether there is a file or folder, which can be a link.
+ *
+ * @param follows - Whether a link counts only when its target is there. An editor does not look.
+ */
+export function hasEntry(path: string, follows = !isEditorWork()): boolean {
+  if (follows) return existsSync(path);
+  try {
+    return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 /** Whether an error of the file system says that there is no such file. */
 export function isMissingFile(error: unknown): boolean {
   const code = error instanceof Error && 'code' in error ? error.code : undefined;
@@ -50,7 +64,7 @@ export function hasGitSegment(path: string): boolean {
  * name in another folder, or in a vendored copy, is one of the repository.
  */
 export function cacheFilesIn(directory: string): string[] {
-  if (!existsSync(resolve(directory, '.git'))) return [];
+  if (!hasEntry(resolve(directory, '.git'))) return [];
   return readdirSync(directory)
     .filter((name) => name === CACHE_METADATA_FILE || isGitCacheFile(name))
     .map((name) => resolve(directory, name));
@@ -91,13 +105,13 @@ export function mayReadPath(path: string, registry: string, projectRoot?: string
  * the project, or else the project. A repository in the home folder does not count for a
  * project below it, since it would open all files of the user.
  */
-function projectBoundary(project: string): string {
-  return ownRepositoryOf(project) ?? project;
+function projectBoundary(project: string, follows?: boolean): string {
+  return ownRepositoryOf(project, follows) ?? project;
 }
 
 /** The Git repository which holds a folder, unless it is the one of the home folder. */
-function ownRepositoryOf(folder: string): string | undefined {
-  const repository = checkoutOf(folder, undefined);
+function ownRepositoryOf(folder: string, follows?: boolean): string | undefined {
+  const repository = checkoutOf(folder, undefined, follows);
   return repository === realOf(homedir()) ? undefined : repository;
 }
 
@@ -115,7 +129,7 @@ export async function readableTarget(path: string, roots: readonly string[]): Pr
     path,
     `Link not allowed: ${path} leads outside its repository. Replace the link with a file.`
   );
-  if (![folder, ...roots].some((root) => mayLookAt(path, root))) throw refused;
+  if (!mayLookAt(path, folder, ...roots)) throw refused;
   const target = await realpath(path);
   const place = realOf(folder);
   const repository = ownRepositoryOf(place);
@@ -256,7 +270,7 @@ export function isReachedInRepository(path: string, projectRoot: string): boolea
 /** Where the way to a file ends, see `isReachedInRepository`. A missing file can be inside. */
 function endOfWay(path: string, projectRoot: string): 'reached' | 'missing' | 'outside' {
   const real = realOf(projectRoot);
-  const boundary = projectBoundary(real);
+  const boundary = projectBoundary(real, false);
   const folders = [
     { written: resolve(projectRoot), real },
     { written: boundary, real: boundary },
@@ -344,11 +358,11 @@ export function isPlaceInProject(path: string, projectRoot: string): boolean {
 
 /**
  * Whether a path may be looked at: for an editor only one which does not lead out of the
- * repository of the folder. Ask this before each `stat`, `realpath` or read, since those follow a
+ * repository of one of the folders. Ask this before each `stat`, `realpath` or read, since those follow a
  * link and it can lead to another computer. `prs` may look at every path.
  */
-export function mayLookAt(path: string, folder: string): boolean {
-  return !isEditorWork() || isPlaceInProject(path, folder);
+export function mayLookAt(path: string, ...folders: readonly string[]): boolean {
+  return !isEditorWork() || folders.some((folder) => isPlaceInProject(path, folder));
 }
 
 /**
@@ -377,7 +391,7 @@ export function isEditorRegistry(
  */
 export function isClosedToEditor(path: string, registry: string, projectRoot?: string): boolean {
   const folders = [registry, projectRoot].filter((folder) => folder !== undefined);
-  return !folders.some((folder) => mayLookAt(path, folder));
+  return !mayLookAt(path, ...folders);
 }
 
 /**
@@ -406,12 +420,16 @@ function onDiskOf(path: string): string {
  * the folder really is. For a folder inside the project, the repository of the
  * project itself does not count.
  */
-function checkoutOf(folder: string, projectRoot: string | undefined): string | undefined {
+function checkoutOf(
+  folder: string,
+  projectRoot: string | undefined,
+  follows?: boolean
+): string | undefined {
   const start = realOf(folder);
   const project = projectRoot === undefined ? undefined : realOf(projectRoot);
   const stop = project !== undefined && isWithin(project, start) ? project : undefined;
   for (let current = start; current !== stop; current = dirname(current)) {
-    if ([...GIT_FOLDERS].some((name) => existsSync(join(current, name)))) return current;
+    if ([...GIT_FOLDERS].some((name) => hasEntry(join(current, name), follows))) return current;
     if (current === dirname(current)) break;
   }
   return undefined;

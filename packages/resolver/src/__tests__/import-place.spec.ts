@@ -265,6 +265,14 @@ describe('shownPlace', () => {
     expect(placeOf(`/cache/x/${path}`, origins)).toBe('@acme/a.prs');
   });
 
+  it('should take an empty root of YAML for none', () => {
+    const entry = { url: ACME, root: null as unknown as string };
+    const origins = new OriginRecord({ registries: { '@acme': entry } });
+    origins.addRepository('/cache/x', [ACME]);
+
+    expect(placeOf('/cache/x/a.prs', origins)).toBe('@acme/a.prs');
+  });
+
   it('should name a repository of the disk by its folder', () => {
     const origins = new OriginRecord();
     origins.addRepository('/cache/x', ['file:///home/me/rules.git']);

@@ -2,7 +2,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readBytesToHash, readSourceBytes, runWithEditorLimits } from '../editor-limits.js';
+import {
+  hashOnce,
+  readBytesToHash,
+  readSourceBytes,
+  runWithEditorLimits,
+} from '../editor-limits.js';
 import { lowerLimits } from './lower-limits.js';
 
 describe('the limits for the bytes of an editor', () => {
@@ -32,25 +37,32 @@ describe('the limits for the bytes of an editor', () => {
     expect(alloc.mock.calls.map(([size]) => size)).toEqual([SIZE, SIZE, SIZE]);
   });
 
-  it('should count a file once when it is read again for a hash', async () => {
-    lowerLimits({ totalBytes: 2 * SIZE, fileBytes: SIZE / 2 });
-    const [first, second, third] = files as [string, string, string];
+  it('should have a limit of its own for the files which are only hashed', async () => {
+    lowerLimits({ totalBytes: SIZE, fileBytes: SIZE / 2, hashedBytes: 2 * SIZE });
+    const hash = (count: number): Promise<void> =>
+      runWithEditorLimits(async () => {
+        for (const file of files.slice(0, count)) await readBytesToHash(file);
+      });
 
-    const again = await runWithEditorLimits(async () => {
-      await readBytesToHash(first);
-      await readBytesToHash(second);
-      return readBytesToHash(first);
-    });
-    const tooMuch = runWithEditorLimits(async () => {
-      for (const file of [first, second, third]) await readBytesToHash(file);
-    });
+    await expect(hash(2)).resolves.toBeUndefined();
+    await expect(hash(3)).rejects.toThrow('more than 2000 bytes in vendored copies');
+  });
 
-    expect(again.length).toBe(SIZE);
-    await expect(tooMuch).rejects.toThrow('bytes to read');
+  it('should make the hash of a copy once in a call, and each time for prs', async () => {
+    const hash = vi.fn(async () => 'sha256-x');
+    const twice = (): Promise<string[]> =>
+      Promise.all([hashOnce(folder, hash), hashOnce(folder, hash)]);
+
+    await runWithEditorLimits(twice);
+    await runWithEditorLimits(twice);
+    expect(hash).toHaveBeenCalledTimes(2);
+
+    await twice();
+    expect(hash).toHaveBeenCalledTimes(4);
   });
 
   it('should not limit prs', async () => {
-    lowerLimits({ totalBytes: 1, fileBytes: 1 });
+    lowerLimits({ totalBytes: 1, fileBytes: 1, hashedBytes: 1 });
 
     const contents = await Promise.all([readSourceBytes(files[0]!), readBytesToHash(files[0]!)]);
 
