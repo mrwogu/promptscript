@@ -5,7 +5,7 @@ description: Install open-source skills from GitHub repositories and use them wi
 
 # Using npx skills with PromptScript
 
-> **Note:** With PromptScript v1.8+, you can import skills directly using `@use` — no need for `npx skills` or `skills.sh`. See [Markdown Imports](./markdown-imports.md).
+> **Note:** With PromptScript v1.8+, you can import skills directly using `@use` - no need for `npx skills` or `skills.sh`. See [Markdown Imports](./markdown-imports.md).
 
 The [`skills`](https://www.npmjs.com/package/skills) CLI lets you install open-source skills from GitHub repositories directly into your project. PromptScript compiles these skills to all your AI coding agents automatically.
 
@@ -120,7 +120,14 @@ PromptScript checks skills in this order:
 2. `.agents/skills/<name>/` (universal directory)
 3. Registry (lowest priority)
 
-If you prefer to keep `npx skills` defaults and not use `--dir`, everything works out of the box. To disable this behavior:
+If you prefer to keep `npx skills` defaults and not use `--dir`, everything works out of the box. When
+the installer makes `.claude/skills/<name>` a link to the skill in `.agents/skills/`, `prs compile`
+leaves the linked folder as it is, because the tool finds the skill there already. It also writes nothing
+into the folder of the installed skill. Use `--dir .promptscript/skills` for a skill which you want to
+change in your `.prs` file, then each target gets the change. See
+[Skills Installed by Another Tool](local-skills.md#skills-installed-by-another-tool).
+
+To turn off that PromptScript reads `.agents/`:
 
 ```yaml
 # promptscript.yaml

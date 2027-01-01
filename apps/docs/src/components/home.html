@@ -14,7 +14,7 @@
         <a href="getting-started/" class="home-button home-button--primary">Get started</a>
         <a href="#prompt-releases" class="home-button home-button--secondary">See PromptOps</a>
         <a href="/playground/" class="home-text-link">Playground <span>→</span></a>
-        <a href="guides/whats-new-2-0/" class="home-text-link">New in 2.0 <span>→</span></a>
+        <a href="guides/whats-new-2-1/" class="home-text-link">New in 2.1 <span>→</span></a>
       </div>
       <nav class="home-stages" aria-label="What PromptScript covers">
         <a href="guides/inheritance/">Inherit</a>
@@ -202,12 +202,28 @@
       <h2>Less copy-paste. More control.</h2>
     </div>
     <div class="home-capability-grid">
-      <a href="reference/formatters/" class="home-capability">
-        <span class="home-capability__token">consistency</span>
-        <h3>Every agent, same rules</h3>
+      <a href="#prompt-releases" class="home-capability">
+        <span class="home-capability__token">promptops</span>
+        <h3>Prompts in production, run like code</h3>
         <p>
-          Claude Code, Copilot, Cursor, and the rest read the same standards, each in the format it
-          expects.
+          Content-hashed versions, environment labels, sign-offs, evals, and an audit log, all in
+          Git.
+        </p>
+      </a>
+      <a href="guides/skill-composition/" class="home-capability">
+        <span class="home-capability__token">reuse</span>
+        <h3>Skills built like software</h3>
+        <p>
+          Compose skills from phases, pass parameters, define contracts, and share them through a
+          Git registry.
+        </p>
+      </a>
+      <a href="guides/vscode/" class="home-capability">
+        <span class="home-capability__token">editor</span>
+        <h3>Help while you write</h3>
+        <p>
+          The VS Code extension shows errors, suggests blocks and fields, formats, and opens
+          imports. It starts no program of your project and does not use the network.
         </p>
       </a>
       <a href="guides/security/" class="home-capability">
@@ -226,27 +242,12 @@
           keep them in place.
         </p>
       </a>
-      <a href="#prompt-releases" class="home-capability">
-        <span class="home-capability__token">promptops</span>
-        <h3>Prompts in production, run like code</h3>
+      <a href="reference/language/#entries-for-some-targets" class="home-capability">
+        <span class="home-capability__token">tools</span>
+        <h3>Every agent, the right rules</h3>
         <p>
-          Content-hashed versions, environment labels, sign-offs, evals, and an audit log, all in
-          Git.
-        </p>
-      </a>
-      <a href="guides/skill-composition/" class="home-capability">
-        <span class="home-capability__token">reuse</span>
-        <h3>Skills built like software</h3>
-        <p>
-          Compose skills from phases, pass parameters, define contracts, and share them through a
-          Git registry.
-        </p>
-      </a>
-      <a href="guides/import/" class="home-capability">
-        <span class="home-capability__token">adoption</span>
-        <h3>Start from the files you have</h3>
-        <p>
-          <code>prs import</code> converts existing CLAUDE.md, Copilot, Cursor, and AGENTS.md files.
+          Claude Code, Copilot, Cursor, and the rest read the same standards, each in the format it
+          expects. With <code>onlyFor</code> an entry goes only to the tools you name.
         </p>
       </a>
     </div>
@@ -928,12 +929,15 @@ server for our issue tracker</code></pre>
         <p>Detect the stack, choose targets, and generate a validated starting point.</p>
         <strong>Start the tutorial →</strong>
       </a>
-      <a href="guides/import/" class="home-path-card">
+      <a href="getting-started/#quick-start-migrating-existing-projects" class="home-path-card">
         <span>Existing setup</span>
-        <h3>Import what already works</h3>
-        <code>prs import CLAUDE.md</code>
-        <p>Convert current Claude, Copilot, Cursor, AGENTS.md, and other instruction files.</p>
-        <strong>See import options →</strong>
+        <h3>Bring what already works</h3>
+        <code>prs migrate --static</code>
+        <p>
+          Convert your CLAUDE.md, AGENTS.md, Copilot, and Cursor rules, or a whole project of Ruler
+          or rulesync. Your old files stay as they are.
+        </p>
+        <strong>See the four commands →</strong>
       </a>
       <a href="guides/enterprise/" class="home-path-card">
         <span>Organization</span>
@@ -953,7 +957,7 @@ server for our issue tracker</code></pre>
       <h2>Explore PromptScript in your browser</h2>
       <p>
         Edit a real PromptScript source and inspect generated output without changing your local
-        environment.
+        environment. The editor suggests blocks, fields, and values, the same as in VS Code.
       </p>
       <div class="home-proof__actions">
         <a href="/playground/" class="home-button home-button--primary">Open playground</a>

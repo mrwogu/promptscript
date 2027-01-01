@@ -66,12 +66,13 @@ console.log(validation.valid); // true if output parses cleanly
 
 ## Supported Formats
 
-| Format    | Files                                       | Detection |
-| :-------- | :------------------------------------------ | :-------- |
-| `claude`  | `CLAUDE.md`, `claude.md`                    | Filename  |
-| `github`  | `copilot-instructions.md`                   | Filename  |
-| `cursor`  | `.cursorrules`, `.cursor/rules.md`, `*.mdc` | Filename  |
-| `generic` | Any `.md` file                              | Fallback  |
+| Format     | Files                                       | Detection |
+| :--------- | :------------------------------------------ | :-------- |
+| `claude`   | `CLAUDE.md`, `claude.md`                    | Filename  |
+| `github`   | `copilot-instructions.md`                   | Filename  |
+| `cursor`   | `.cursorrules`, `.cursor/rules.md`, `*.mdc` | Filename  |
+| `rulesync` | A rule in `.rulesync/rules/`                | Folder    |
+| `generic`  | Any `.md` file                              | Fallback  |
 
 ## Section Classification
 
@@ -102,7 +103,7 @@ Imports file then parses the generated `.prs` with `@promptscript/parser` to ver
 
 ### `detectFormat(filepath)`
 
-Auto-detects source format from filename.
+Auto-detects the source format from the file name or its folder.
 
 ### `mapSections(sections)`
 
