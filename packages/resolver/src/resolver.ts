@@ -648,11 +648,15 @@ const changeMarker = (cachePath: string): string => join(cachePath, '.git', 'prs
  * Whether an import is a `.prs` file at the root. It is there since the clone, and no change of
  * the folders writes it. With a folder of the same name the import can use files of that one.
  */
-const isRootFile = (cachePath: string, path: string): boolean =>
-  path !== '' &&
-  !path.includes('/') &&
-  existsSync(join(cachePath, path.endsWith('.prs') ? path : `${path}.prs`)) &&
-  !statSync(join(cachePath, path), { throwIfNoEntry: false })?.isDirectory();
+function isRootFile(cachePath: string, path: string): boolean {
+  if (path === '' || path.includes('/')) return false;
+  const file = join(cachePath, path.endsWith('.prs') ? path : `${path}.prs`);
+  return (
+    mayLookAt(file, cachePath) &&
+    existsSync(file) &&
+    !statSync(join(cachePath, path), { throwIfNoEntry: false })?.isDirectory()
+  );
+}
 
 const isInFolder = (path: string, folder: string): boolean =>
   folder === '' || `${path}/`.startsWith(`${folder}/`);
@@ -2166,7 +2170,7 @@ export class Resolver {
                     result.blocks,
                     replaced.blocks,
                     absPath,
-                    (file, path) => existsSync(resolve(dirname(file), path))
+                    (file, path) => this.isListedFile(file, path)
                   ),
                   absPath,
                   [],
@@ -3694,8 +3698,21 @@ export class Resolver {
     return [this.loader.getRegistryPath(), this.loader.getProjectRoot()];
   }
 
+  /**
+   * Whether a file has a path of a list beside it. A link which an editor may not follow is one,
+   * and its reader refuses it.
+   */
+  private isListedFile(listing: string, path: string): boolean {
+    const folder = dirname(listing);
+    const file = resolve(folder, path);
+    return !mayLookAt(file, folder, ...this.skillRoots()) || existsSync(file);
+  }
+
   /** Read a skill file of a directory scan, after a check of where it leads. */
   private async readSkillFile(path: string, mayRead: MayRead): Promise<string> {
+    if (!mayLookAt(path, dirname(path), ...this.skillRoots())) {
+      throw new LinkRefusedError(path, this.loader.refusal(path));
+    }
     if (!existsSync(path)) {
       if (await isLink(path)) {
         this.logger.warn(`Skipped ${path}: the target of the link is missing.`);
@@ -3910,11 +3927,12 @@ export class Resolver {
     const configuredRoots = Object.entries(this.options.referenceRoots ?? {}).find(
       ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
     )?.[1];
-    const configured = configuredRoots?.find((root) => existsSync(root));
-    if (configured !== undefined) return configured;
+    // Before the configured folder is used, since it refuses a version which is no name of a folder
     const cachePaths = sameRepositoryUrls(repoUrl, this.options.registries).map((url) =>
       this.registryCache.getCachePath(url, version)
     );
+    const configured = configuredRoots?.find((root) => existsSync(root));
+    if (configured !== undefined) return configured;
     const commit = lockfile.dependencies[repoUrl]?.commit;
     return (
       (await this.cacheFolderAt(cachePaths, path, commit)) ??

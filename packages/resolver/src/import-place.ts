@@ -55,8 +55,13 @@ export function shownPlace(location: SourceLocation, origins: OriginRecord): Sou
   return { ...location, file: `${repositoryName(addresses[0])}/${path}` };
 }
 
-/** The folder of an alias, with a slash at the end, as paths of the repository start with it. */
-function folderOf(root = ''): string {
+/**
+ * The folder of an alias, with a slash at the end, as paths of the repository start with it.
+ *
+ * @param root - Is null for an empty `root:` in YAML
+ */
+function folderOf(root: string | null | undefined): string {
+  if (!root) return '';
   const folder = trimSlashes(posix.normalize(root));
   return folder === '' || folder === '.' ? '' : `${folder}/`;
 }

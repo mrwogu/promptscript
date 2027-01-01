@@ -16,7 +16,7 @@ import {
 import { lockRepositoryUrl } from './lock-credentials.js';
 import { isRepositoryTarget, mayLookAt } from './repository-files.js';
 import { MAX_SMALL_FILE_BYTES, readBoundedRegularFile } from './regular-file.js';
-import { readBytesToHash } from './editor-limits.js';
+import { hashOnce, readBytesToHash } from './editor-limits.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
@@ -981,7 +981,8 @@ export async function resolveVendoredRepository(
   }
   if (withoutGit) await rejectLinkedMetadata(join(fullPath, VENDOR_GIT_DIR));
   else await verifyVendoredGitRepository(fullPath, entry.commit);
-  if ((await hashVendorRepository(fullPath)) !== entry.integrity) {
+  const integrity = await hashOnce(fullPath, () => hashVendorRepository(fullPath));
+  if (integrity !== entry.integrity) {
     throw new Error(
       `Vendored dependency contents do not match the manifest: ${redactRepoUrl(repoUrl)}`
     );
