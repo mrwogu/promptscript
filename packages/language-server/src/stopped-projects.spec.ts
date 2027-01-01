@@ -25,6 +25,12 @@ describe('the projects which were stopped', () => {
     expect([before, stopped.waitOf('a'), stopped.waitOf('b')]).toEqual([Infinity, 0, 0]);
   });
 
+  it('should wait only for the pause when the project was changed while it ran', () => {
+    stopped.add('a', true);
+
+    expect(stopped.waitOf('a')).toBe(1000);
+  });
+
   it('should wait longer after each stop, up to a limit', () => {
     const waits = Array.from({ length: 7 }, () => {
       stopped.add('a');

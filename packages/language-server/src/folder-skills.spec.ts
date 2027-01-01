@@ -45,4 +45,11 @@ describe('the files to open for an import', () => {
 
     expect(filesOf(root)).toHaveLength(50);
   });
+
+  it('should be the skills in the first folders when there are too many', () => {
+    write('a/SKILL.md', 'z/SKILL.md');
+    for (let index = 0; index < 500; index++) mkdirSync(join(root, `m${index}`));
+
+    expect(filesOf(root)).toEqual([join(root, 'a/SKILL.md')]);
+  });
 });

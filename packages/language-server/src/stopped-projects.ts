@@ -19,10 +19,11 @@ export class StoppedProjects {
 
   constructor(private readonly firstPauseMs = FIRST_PAUSE_MS) {}
 
-  add(root: string): void {
+  /** @param isWanted - Whether the project was changed while it ran */
+  add(root: string, isWanted = false): void {
     const count = (this.stops.get(root)?.count ?? 0) + 1;
     const pause = this.firstPauseMs * 2 ** Math.min(count - 1, MAX_DOUBLINGS);
-    this.stops.set(root, { count, notBefore: Date.now() + pause, isWanted: false });
+    this.stops.set(root, { count, notBefore: Date.now() + pause, isWanted });
   }
 
   /** The project worked, so the next stop is a first one again. */

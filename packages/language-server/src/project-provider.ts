@@ -1,4 +1,4 @@
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type {
   Connection,
@@ -7,7 +7,7 @@ import type {
   TextDocuments,
 } from 'vscode-languageserver';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
-import { canMatter, isProjectFile } from './file-changes.js';
+import { canMatter } from './file-changes.js';
 import { filePathOf } from './local-import.js';
 import type { MachineConfig } from './machine-config.js';
 import type { OpenFileResult, ProjectImport } from './open-file-result.js';
@@ -156,7 +156,7 @@ export function provideProjects(
   const stopped = new StoppedProjects(pauseMs);
   /** The files of the last result of each project, as the client names them */
   const sources = new Map<string, ReadonlySet<string>>();
-  /** The folder of each project, as the client names it */
+  /** The folder of each project with an open file, as the client names it */
   const openedRoots = new Map<string, string>();
   /** The last message of each project, until it works again */
   const told = new Map<string, string>();
@@ -200,11 +200,18 @@ export function provideProjects(
     const texts = new Map(files.map(({ real, text }) => [real, text]));
     const outcome = await host.run(place.root, { place, texts, machine: machine() });
     if (outcome.kind === 'replaced') return;
+    if (outcome.kind === 'stopped') {
+      const { hadNewer } = outcome;
+      stopped.add(place.root, hadNewer);
+      // Starts the pause
+      if (hadNewer) schedule();
+    }
+    // Its config or its folder of the workspace can be gone in the meantime
+    if (!openedRoots.has(place.root)) return;
     if (outcome.kind === 'done') {
       apply(project, outcome.result);
       return;
     }
-    if (outcome.kind === 'stopped') stopped.add(place.root);
     for (const { document } of files) forget(document.uri);
     tell(place.root, messageOf(project, outcome));
   };
@@ -248,10 +255,15 @@ export function provideProjects(
 
   const isFileOf = (path: string, root: string): boolean => {
     const folder = openedRoots.get(root);
-    // A stopped project can have no result yet
-    const isBelow = isProjectFile(path) && folder !== undefined && isInside(folder, path);
+    // The last result does not name a file which was new when the project was stopped
+    const isBelow = folder !== undefined && isInside(folder, path);
     return isBelow || sources.get(root)?.has(path) === true;
   };
+
+  const hasUsedFiles = (folder: string): boolean =>
+    [...sources.values()].some((files) =>
+      [...files].some((file) => file.startsWith(`${folder}${sep}`))
+    );
 
   const filesChanged = (paths: readonly string[]): void => {
     if (paths.length === 0) return;
@@ -272,7 +284,7 @@ export function provideProjects(
     filesChanged(
       changes.flatMap(({ uri, type }) => {
         const path = filePathOf(uri);
-        return path && canMatter(path, type) ? [path] : [];
+        return path && canMatter(path, type, hasUsedFiles) ? [path] : [];
       })
     );
   });

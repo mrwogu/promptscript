@@ -1,8 +1,21 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, parse } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { projectPlaceOf, realPathIn } from './project-place.js';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, lstatSync: vi.fn(fs.lstatSync) };
+});
 
 describe('the project of a file', () => {
   let base: string;
@@ -120,8 +133,20 @@ describe('the project of a file', () => {
 
   it('should end when the workspace is the whole disk', () => {
     write('work/x.prs');
+    const look = vi.mocked(lstatSync);
+    const real = look.getMockImplementation()!;
+    onTestFinished(() => {
+      look.mockImplementation(real);
+    });
+    // The computer can have a config in a folder above the temporary one
+    const hideConfigs = (...given: Parameters<typeof lstatSync>): unknown =>
+      /promptscript(?:rc)?\.ya?ml$/.test(String(given[0])) ? undefined : real(...given);
+    look.mockImplementation(hideConfigs as typeof lstatSync);
 
     expect(rootOf('work/x.prs', [parse(base).root])).toBeUndefined();
+    expect(look).toHaveBeenCalledWith(join(parse(base).root, 'promptscript.yaml'), {
+      throwIfNoEntry: false,
+    });
   });
 
   it('should have no real path for a missing file', () => {

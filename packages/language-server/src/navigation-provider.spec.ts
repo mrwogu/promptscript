@@ -184,17 +184,20 @@ describe('navigation over LSP', () => {
 
   it('has no hover for an import of a text which changed during the wait', async () => {
     await connect();
-    const copy = pathToFileURL(
-      join(root, 'project/.promptscript/vendor/github.com/acme/a/x.prs')
-    ).href;
+    const folder = join(root, 'project/.promptscript/vendor/github.com/acme/a');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'y.prs'), '@identity {\n}\n');
+    const copy = pathToFileURL(join(folder, 'x.prs')).href;
     await open('@use ./y\n', copy);
     const at = { textDocument: { uri: copy }, position: { line: 0, character: 7 } };
+    const before = await client.sendRequest(HoverRequest.type, at);
     beforeFolders = () =>
       client.sendNotification(DidChangeTextDocumentNotification.type, {
         textDocument: { uri: copy, version: 2 },
-        contentChanges: [{ text: '@use ./base as c\n' }],
+        contentChanges: [{ text: '@use ./y as c\n' }],
       });
 
+    expect(JSON.stringify(before)).toContain('Not verified');
     expect(await client.sendRequest(HoverRequest.type, at)).toBeNull();
   });
 

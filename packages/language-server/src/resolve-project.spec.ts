@@ -50,6 +50,23 @@ describe('resolving a project', () => {
     );
   }
 
+  it('should not read the local registry folder in the place of a Git registry', async () => {
+    const text = `${META}@use ./missing\n`;
+
+    const { sources, files } = await resolve(
+      {
+        'promptscript.yaml':
+          'input: { entry: main.prs }\nregistry: { git: { url: https://github.com/a/b } }',
+        'main.prs': `${META}@use @core/base\n`,
+        'registry/@core/base.prs': text,
+      },
+      { 'registry/@core/base.prs': text }
+    );
+
+    expect(sources).not.toContain(join(root, 'registry/@core/base.prs'));
+    expect(files.size).toBe(0);
+  });
+
   it('should read the files of all entries', async () => {
     const result = await resolve({
       'promptscript.yaml': 'builds: { a: { entry: main.prs }, b: { entry: other.prs } }',

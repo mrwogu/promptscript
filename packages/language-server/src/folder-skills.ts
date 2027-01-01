@@ -30,8 +30,8 @@ export function filesOf(target: string): string[] {
   const files: string[] = [];
   const queue = [{ folder: target, depth: 0 }];
   // The list grows while it is read
-  for (const { folder, depth } of queue) {
-    if (files.length >= MAX_FILES || queue.length > MAX_FOLDERS) break;
+  for (const [index, { folder, depth }] of queue.entries()) {
+    if (files.length >= MAX_FILES || index >= MAX_FOLDERS) break;
     const entries = entriesOf(folder);
     const isRoot = depth === 0;
     const found = skillFileIn(entries, 'SKILL.md', ...(isRoot ? [] : [`${basename(folder)}.md`]));

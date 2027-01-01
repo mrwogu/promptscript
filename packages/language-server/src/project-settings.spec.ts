@@ -1,3 +1,4 @@
+import { open, stat } from 'node:fs/promises';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -70,6 +71,10 @@ universalDir: false
     ['builds: { a: { entry: a.prs }, b: {} }', ['a.prs', '.promptscript/project.prs']],
     ['builds: { a: { entry: a.prs }, b: { entry: b.prs, enabled: false } }', ['a.prs']],
     ['builds: { a: { entry: a.prs }, b: { entry: a.prs } }', ['a.prs']],
+    ['input: { entry: "" }', ['.promptscript/project.prs']],
+    ['input: { entry: }', ['.promptscript/project.prs']],
+    ['input: { entry: main.prs }\nbuilds: { a: { entry: "" } }', ['.promptscript/project.prs']],
+    ['input: { entry: value-of-a-variable.prs }', ['value-of-a-variable.prs']],
   ])('should have the entries of: %s', async (config, entries) => {
     expect(await entriesOf(config)).toEqual(entries);
   });
@@ -87,6 +92,24 @@ universalDir: false
     ['a registry out of the workspace', 'registry: { path: ../shared }'],
   ])('should not be complete with %s', async (_name, config) => {
     expect((await read(config)).isComplete).toBe(false);
+  });
+
+  it.each([
+    ['a Git registry', 'registry: { git: { url: https://github.com/a/b }, path: ./registry }'],
+    ['a registry path with a variable', 'registry: { path: "${WHERE}" }'],
+  ])('should not take the local registry folder for %s', async (_name, config) => {
+    mkdirSync(join(root, 'registry'));
+
+    const { registryPath, isComplete } = await read(config);
+
+    expect(registryPath).toContain('no-registry-');
+    expect(isComplete).toBe(false);
+  });
+
+  it('should take the local folder of an HTTP registry, as prs does', async () => {
+    const { registryPath } = await read('registry: { url: https://example.com }');
+
+    expect(registryPath).toBe(join(root, 'registry'));
   });
 
   it('should never have a value of the environment', async () => {
@@ -114,6 +137,25 @@ universalDir: '\${PRS_SPEC_VALUE}'
 
   it('should refuse a config which is too large', async () => {
     await expect(read('#'.repeat(1024 * 1024 + 1))).rejects.toThrow('at most 1 MB');
+    expect((await read('id: a\n'.padEnd(1024 * 1024, '#'))).isComplete).toBe(true);
+  });
+
+  it('should refuse a lockfile which is a folder', async () => {
+    mkdirSync(join(root, 'promptscript.lock'));
+
+    await expect(read('id: a')).rejects.toThrow('regular files');
+  });
+
+  it('should refuse a config which grows over the limit after the look at its size', async () => {
+    writeFileSync(join(root, 'small'), '');
+    const handle = await open(join(root, 'small'));
+    const look = vi.spyOn(Object.getPrototypeOf(handle) as typeof handle, 'stat');
+    await handle.close();
+    look.mockResolvedValue(await stat(join(root, 'small')));
+
+    const result = read('#'.repeat(1024 * 1024 + 1)).finally(() => look.mockRestore());
+
+    await expect(result).rejects.toThrow('at most 1 MB');
   });
 
   it.skipIf(process.platform === 'win32')(
@@ -131,7 +173,6 @@ universalDir: '\${PRS_SPEC_VALUE}'
 
     expect(settings).toMatchObject({
       entries: [join(root, '.promptscript/project.prs')],
-      registryPath: join(root, 'registry'),
       isComplete: false,
     });
   });
