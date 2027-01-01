@@ -68,6 +68,6 @@ describe('glob parts', () => {
     time(1000);
 
     // Eight times the name. A quadratic check takes 64 times as long
-    expect(time(80_000)).toBeLessThan(Math.max(time(10_000), 2) * 30);
+    expect(time(80_000)).toBeLessThan(Math.max(time(10_000), 1.5) * 30);
   });
 });

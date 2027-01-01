@@ -499,7 +499,7 @@ describe('URLs which are normal in the files of a skill', () => {
     time(1000);
 
     // Eight times the text. A quadratic check takes 64 times as long
-    expect(time(16_000)).toBeLessThan(Math.max(time(2000), 2) * 30);
+    expect(time(16_000)).toBeLessThan(Math.max(time(2000), 1.5) * 30);
   });
 
   it('still reports a local address in the instructions', () => {
