@@ -5,9 +5,12 @@ import {
   isPortablePathSegment,
   isTargetListField,
   KNOWN_TARGETS,
+  plainWord,
+  quoteShown,
   type SourceLocation,
   type Value,
 } from '@promptscript/core';
+import { aboutValue } from './placeholder.js';
 
 /** Portable hook events (PascalCase superset per architecture decision). */
 const VALID_HOOK_EVENTS = new Set([
@@ -137,8 +140,10 @@ export const validHooks: ValidationRule = {
           severity: 'error',
         });
       } else if (!VALID_HOOK_EVENTS.has(event)) {
+        const word = plainWord(event);
         ctx.report({
-          message: `Hook "${hookId}": invalid event "${event}"`,
+          ...aboutValue(event),
+          message: `Hook "${hookId}": invalid event${quoteShown(word)}`,
           location: hooksBlock.loc,
           suggestion: `Valid events: ${[...VALID_HOOK_EVENTS].join(', ')}`,
           severity: 'error',

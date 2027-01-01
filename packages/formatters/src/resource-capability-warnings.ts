@@ -19,6 +19,7 @@ import {
   limitKeys,
   MCP_ENV_REFERENCES,
   MCP_FILE_KEYS,
+  quoteToolNames,
   toolNamePart,
   type McpServerDefinition,
 } from './mcp-helpers.js';
@@ -177,10 +178,6 @@ const UNREAD_MCP_FILES: Partial<Record<KnownTarget, string>> = {
   openhands: 'the MCP settings of OpenHands',
 };
 
-function quoteAll(names: readonly string[]): string {
-  return names.map((name) => `"${name}"`).join(', ');
-}
-
 /** Tool lists which the MCP file of a target does not apply. */
 function getFileLimitWarnings(ast: Program, target: KnownTarget): FormatterWarning[] {
   const block = findMcpServersBlock(ast);
@@ -199,7 +196,7 @@ function getFileLimitWarnings(ast: Program, target: KnownTarget): FormatterWarni
       : [];
     const parts = unwritten.map((key) => `"${key}"`);
     if (patterns.length > 0) {
-      parts.push(`the patterns ${quoteAll(patterns)} of "disabledTools"`);
+      parts.push(`the patterns in "disabledTools" (${quoteToolNames(patterns)})`);
     }
     if (parts.length === 0) return [];
     return [

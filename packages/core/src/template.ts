@@ -3,6 +3,7 @@ import { DEFINITION_BASES_KEY, definitionBases, type SkillLayerEntry } from './s
 import { isTextContent } from './utils/merge.js';
 import { findNodeOfType, isNodeOfType } from './utils/content-nodes.js';
 import { valueText } from './utils/plain-value.js';
+import { plainWord } from './utils/shown-value.js';
 import { isPlainObject } from './utils/index.js';
 import { SEALED_BY_KEY, skillSeals } from './skill-seals.js';
 import { FilledText } from './filled-text.js';
@@ -182,7 +183,9 @@ function validateParamType(
 
     case 'enum':
       if (actualType !== 'string' || !expectedType.options.includes(value as string)) {
-        throw new ParamTypeMismatchError(paramName, expected, String(value), { location });
+        const word = typeof value === 'string' ? plainWord(value) : undefined;
+        const actual = word === undefined ? actualType : `"${word}"`;
+        throw new ParamTypeMismatchError(paramName, expected, actual, { location });
       }
       break;
   }
