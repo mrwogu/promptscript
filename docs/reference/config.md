@@ -1485,17 +1485,17 @@ if you do not need it. The same applies to an unedited copy while `@skills` or `
 `.prs` file still names the skill and leaves the body to `SKILL.md`.
 
 Once a compile has seen that the original of such a copy is gone, the manifest marks the files
-of its directory as `recovered`, also in the directory of a target such as `.claude/skills`.
-A compile without `--force` does not overwrite such a file on its own, also when you later write
-a new skill at the old path. At a terminal it asks about each one. It removes it only after you confirm the question, and it asks again
-when the file changed in the meantime. `output.overwrite: true` keeps it too and warns. At the
-question about one file, "All" does not reach such a file, which is asked about on its own.
-`--force` is your yes for one run: it overwrites and removes these files. A directory in which
-you added, removed or changed a file is your own skill, so nothing removes its files, also not
-`--force`. There is one exception: when you removed only the `SKILL.md` and the other files are
-unchanged, a yes at the question or `--force` still removes the rest. A `--force` run which writes a skill of the same name there still overwrites the files
-of that skill. The records of the other files stay
-until then.
+of its directory as `recovered`, also in the directory of a target such as `.claude/skills`. A
+compile without `--force` does not overwrite such a file on its own, also when you later write
+a new skill at the old path. At a terminal it asks about each one. It removes it only after you
+confirm the question, and it asks again when the file changed in the meantime.
+`output.overwrite: true` keeps it too and warns. At the question about one file, "All" does not
+reach such a file, which is asked about on its own. `--force` is your yes for one run: it
+overwrites and removes these files. A directory in which you added, removed or changed a file
+is your own skill, so nothing removes its files, also not `--force`. There is one exception:
+when you removed only the `SKILL.md` and the other files are unchanged, a yes at the question
+or `--force` still removes the rest. A `--force` run which writes a skill of the same name
+there still overwrites the files of that skill. The records of the other files stay until then.
 When a `.prs` file or a registry also has the skill, `prs compile` reports a conflict instead
 and keeps the directory.
 `--force` writes the other content to `SKILL.md` and leaves the other files.

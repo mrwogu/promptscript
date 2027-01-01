@@ -332,13 +332,19 @@ export async function findRecoveredFiles(
   const { files } = await withRecoveredCopies(manifest, outputRoot);
   const root = await realpath(outputRoot).catch(() => outputRoot);
   const view = { ...manifest, files };
-  const derived = Object.entries(files)
+  const copies = Object.entries(files)
     .filter(([path, { movedFrom }]) => {
       if (movedFrom === undefined) return false;
       const chosen = recoveryFromOriginal(path, movedFrom, view, sources, root);
       return chosen !== undefined && chosen !== path;
     })
-    .map(([path]) => folderOf(path));
+    .map(([path]) => path);
+  // A folder with other content than compile left is the skill of the user
+  const folderFor = recoveredFolderOf(files);
+  const unedited = await Promise.all(
+    copies.map((path) => isUneditedSkill(view, `${folderFor(path)}SKILL.md`, outputRoot))
+  );
+  const derived = copies.filter((_, index) => unedited[index]).map(folderOf);
   return new Set(
     Object.entries(files)
       .filter(([path, entry]) => entry.recovered && !derived.some((dir) => path.startsWith(dir)))

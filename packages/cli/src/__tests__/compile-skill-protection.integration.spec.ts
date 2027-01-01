@@ -333,6 +333,28 @@ describe('a changed skill in a manifest of an earlier release', () => {
   });
 });
 
+describe('a moved skill with an extra file beside an edited universal copy', () => {
+  async function moveWithLicense(): Promise<void> {
+    await createProject({ resources: { LICENSE: 'Mine.\n' } });
+    await rm(CLAUDE, { recursive: true });
+    await rename(SOURCE, CLAUDE);
+  }
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['a compile in between', () => compile()],
+    ['one step', async () => undefined],
+  ])('is not overwritten, with %s', async (_, between) => {
+    await moveWithLicense();
+    await between();
+    await write(`${UNIVERSAL}/SKILL.md`, skill('Edited.'));
+
+    await compile();
+
+    expect(await read(`${CLAUDE}/SKILL.md`)).toBe(skill('Text.'));
+    expect(await read(`${CLAUDE}/LICENSE`)).toBe('Mine.\n');
+  });
+});
+
 describe('a recovered folder which lost its SKILL.md', () => {
   const resources = { 'data/d.txt': 'D\n', 'other.txt': 'O\n' };
 
@@ -374,6 +396,21 @@ describe('a recovered folder which lost its SKILL.md', () => {
   });
 });
 
+describe('a folder of a recovered skill which is a file now', () => {
+  it.each([false, true])('does not stop compile, SKILL.md removed: %s', async (removed) => {
+    const copy = await createProject({ claudeOnly: true, resources: { 'data/sub/d.txt': 'D\n' } });
+    await move(copy);
+    if (removed) await rm(`${copy}/SKILL.md`);
+    await rm(`${copy}/data`, { recursive: true });
+    await write(`${copy}/data`, 'Mine.\n');
+
+    expect(await compile()).toBeUndefined();
+    expect(await compile({ force: true })).toBeUndefined();
+
+    expect(await read(`${copy}/data`)).toBe('Mine.\n');
+  });
+});
+
 describe('the mode of a recovered script', () => {
   const RUN = 'scripts/run.sh';
   const withScript = `---\nname: alpha\ndescription: Alpha skill\nscripts:\n  - ${RUN}\n---\n\nText.\n`;
@@ -394,7 +431,9 @@ describe('the mode of a recovered script', () => {
     expect(await compile({ check: true })).toBeUndefined();
     printed();
     await diffCommand({ check: true, pager: false });
-    expect(process.exitCode, printed()).toBeUndefined();
+    const text = printed();
+    expect(process.exitCode, text).toBeUndefined();
+    expect(text).not.toContain('executable bit differs');
     await diffCommand({ check: true, format: 'json' });
     expect(process.exitCode, printed()).toBeUndefined();
     expect(statSync(`${copy}/${RUN}`).mode & 0o111).toBe(0);

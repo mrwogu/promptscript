@@ -487,12 +487,21 @@ function isRealPath(path: string): boolean {
   }
 }
 
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+  } catch (error) {
+    // A folder above is a file now, so nothing is there
+    if ((error as NodeJS.ErrnoException).code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
 /** Whether a folder above an output is a link, so the file belongs to another place. */
 export function isBelowLink(outputRoot: string, path: string): boolean {
   let folder = dirname(path);
   while (folder !== '.' && folder !== dirname(folder)) {
-    const stat = lstatSync(resolve(outputRoot, folder), { throwIfNoEntry: false });
-    if (stat?.isSymbolicLink()) return true;
+    if (isLink(resolve(outputRoot, folder))) return true;
     folder = dirname(folder);
   }
   return false;
