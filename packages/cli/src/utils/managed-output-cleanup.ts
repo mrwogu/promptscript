@@ -274,6 +274,8 @@ export interface ManagedOutputCleanupOptions {
   recordedElsewhere?: readonly string[];
   /** Hashes of the files which this run may remove, by path. An edited one stays. */
   recordedHashes?: Readonly<Record<string, string>>;
+  /** Settings files which another build of the config can write into the same folder. */
+  sharedSettings?: ReadonlySet<string>;
   /** The configured header, which older versions also wrote into JSON hook files */
   header?: string;
 }
@@ -377,6 +379,7 @@ export async function cleanupManagedOutputs(
 
   for (const file of managedFiles) {
     if (desiredFiles.has(file)) continue;
+    if (isSharedSettingsFile(file, outputRoot, options.sharedSettings)) continue;
     await removeManagedFile(
       file,
       outputRoot,
@@ -1495,7 +1498,18 @@ export function replacesHookOutput(
   isShared = false
 ): boolean {
   if (!isPromptScriptOwnedHookOutput(output.path, existingContent)) return false;
-  return !isShared || parseHookOutputObject(output.path, output.content)?.['hooks'] != null;
+  return !isShared;
+}
+
+/** Whether `file` is a settings file that another build of the config can write too. */
+export function isSharedSettingsFile(
+  file: string,
+  outputRoot: string,
+  sharedSettings: ReadonlySet<string> | undefined
+): boolean {
+  if (!sharedSettings || sharedSettings.size === 0) return false;
+  const relativePath = relative(resolve(outputRoot), resolve(file)).replaceAll('\\', '/');
+  return sharedSettings.has(relativePath);
 }
 
 export function isHookOutputPath(path: string): boolean {
@@ -1660,7 +1674,7 @@ export function mergePromptScriptHookOutput(
     JSON.stringify(
       toHookOutputShape(path, {
         ...mergeGeneratedSettings(path, existing, generated),
-        hooks: mergeHookEvents(path, existingHooks ?? {}, generatedHooks),
+        hooks: mergeHookEvents(path, existingHooks ?? {}, generatedHooks, isShared),
       }),
       null,
       2
@@ -2128,7 +2142,8 @@ export function removePromptScriptOwnedHooks(
 function mergeHookEvents(
   path: string,
   existing: Record<string, unknown>,
-  generated: Record<string, unknown>
+  generated: Record<string, unknown>,
+  isShared = false
 ): Record<string, unknown> {
   const merged: Record<string, unknown> = {};
   for (const [event, entries] of Object.entries(existing)) {
@@ -2136,8 +2151,8 @@ function mergeHookEvents(
       merged[event] = entries;
       continue;
     }
-    const unowned = pruneOwnedHookEntries(entries).entries;
-    if (unowned.length > 0) merged[event] = unowned;
+    const kept = isShared ? entries : pruneOwnedHookEntries(entries).entries;
+    if (kept.length > 0) merged[event] = kept;
   }
   for (const [event, entries] of Object.entries(generated)) {
     if (!Array.isArray(entries)) {
@@ -2146,9 +2161,15 @@ function mergeHookEvents(
     }
     const previous = merged[event] ?? [];
     if (!Array.isArray(previous)) throw unmergeable(path, `"hooks.${event}" is not a list`);
-    merged[event] = [...previous, ...entries];
+    merged[event] = appendHookEntries(previous, entries, isShared);
   }
   return merged;
+}
+
+function appendHookEntries(previous: unknown[], entries: unknown[], isShared: boolean): unknown[] {
+  if (!isShared) return [...previous, ...entries];
+  const added = entries.filter((entry) => !previous.some((kept) => isDeepStrictEqual(kept, entry)));
+  return [...previous, ...added];
 }
 
 function isOwnedHookEntry(value: unknown): boolean {

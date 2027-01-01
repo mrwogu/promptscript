@@ -165,9 +165,17 @@ describe('compile after @hooks was removed, with settings in the config', () => 
         const { hooks } = await read();
         await writeFile(join(directory, path), JSON.stringify({ ...own, hooks }));
         const targets = [{ [target]: { version: 'full', ...options, settings: undefined } }];
-        await writeBuilds({ b: { entry: '.promptscript/none.prs', targets } });
+        await writeFile(
+          join(directory, 'promptscript.yaml'),
+          JSON.stringify({
+            id: 'removed-hooks',
+            syntax: '1.6.0',
+            input: { entry: '.promptscript/none.prs' },
+            targets,
+          })
+        );
 
-        expect(await compileTwice({ build: 'b' })).toEqual(saidOnce);
+        expect(await compileTwice()).toEqual(saidOnce);
       });
 
       it('should be there when a second config removes it', async () => {
@@ -201,6 +209,52 @@ describe('compile after @hooks was removed, with settings in the config', () => 
       expect(await read()).toEqual({ ...settings, hooks });
       expect(process.exitCode).toBeUndefined();
     });
+
+    it('should keep the hooks of another build which also has hooks', async () => {
+      await writeFile(
+        join(directory, '.promptscript', 'other.prs'),
+        sourceText(true).replace('  a: {', '  b: {').replace('"hi"', '"bye"')
+      );
+      await writeBuilds({ a: {}, b: { entry: '.promptscript/other.prs' } });
+      await rm(join(directory, path));
+
+      await compileCommand({ cwd: directory, build: 'a' });
+      await compileCommand({ cwd: directory, build: 'b' });
+      const afterBoth = await read();
+      const text = JSON.stringify(afterBoth);
+      expect(text.match(/promptscript-generated:a/g)).toHaveLength(1);
+      expect(text.match(/promptscript-generated:b/g)).toHaveLength(1);
+
+      await compileCommand({ cwd: directory, build: 'a' });
+      await compileCommand({ cwd: directory, allBuilds: true });
+      await compileCommand({ cwd: directory, build: 'b', check: true });
+      process.chdir(directory);
+      await diffCommand({ build: 'b', check: true, pager: false });
+
+      expect(await read()).toEqual(afterBoth);
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it.each([
+      ['with a key of the user', { mine: 'MINE' }],
+      ['with only hooks', {}],
+    ])(
+      'should keep the hooks of another build when it writes no settings file, %s',
+      async (_name, own) => {
+        const { hooks } = await read();
+        await writeFile(join(directory, path), JSON.stringify({ ...own, hooks }));
+        const targets = [{ [target]: { version: 'full', ...options, settings: undefined } }];
+        await writeBuilds({ a: {}, b: { entry: '.promptscript/none.prs', targets } });
+
+        await compileCommand({ cwd: directory, build: 'b' });
+        await compileCommand({ cwd: directory, build: 'b', check: true });
+        process.chdir(directory);
+        await diffCommand({ build: 'b', check: true, pager: false });
+
+        expect(await read()).toEqual({ ...own, hooks });
+        expect(process.exitCode).toBeUndefined();
+      }
+    );
 
     it.each([
       ['has its own folder', { output: 'other' }],

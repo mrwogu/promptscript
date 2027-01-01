@@ -11,6 +11,7 @@ import {
   hasOnlyOwnedHookCommands,
   isHookOutputPath,
   isPromptScriptOwnedHookOutput,
+  isSharedSettingsFile,
   mergePromptScriptCodexConfig,
   mergePromptScriptHookOutput,
   migrateCodexConfig,
@@ -20,6 +21,7 @@ import {
   removeHookOutputIfUnchanged,
   removeIfUnchanged,
   removeStaleGeneratedFiles,
+  replacesHookOutput,
   rewriteHookOutputIfUnchanged,
 } from '../managed-output-cleanup.js';
 import { spawn } from 'node:child_process';
@@ -496,6 +498,52 @@ describe('cleanupManagedOutputs', () => {
     );
 
     expect(JSON.parse(merged!)).toEqual({ model: 'claude-sonnet-4-5', hooks: { Stop: [] } });
+  });
+
+  it('should keep existing owned hooks without duplicating them when sharing a settings file', () => {
+    const hookA = {
+      matcher: 'Edit',
+      hooks: [{ type: 'command', command: 'echo a # promptscript-generated:a' }],
+    };
+    const hookB = {
+      matcher: 'Write',
+      hooks: [{ type: 'command', command: 'echo b # promptscript-generated:b' }],
+    };
+    const existing = JSON.stringify({ hooks: { PostToolUse: [hookA] } });
+    const generated = JSON.stringify({ hooks: { PostToolUse: [hookB] } });
+
+    expect(
+      replacesHookOutput({ path: '.claude/settings.json', content: generated }, existing, true)
+    ).toBe(false);
+    expect(
+      replacesHookOutput({ path: '.claude/settings.json', content: generated }, existing, false)
+    ).toBe(true);
+
+    const merged = mergePromptScriptHookOutput('.claude/settings.json', existing, generated, true)!;
+    expect(JSON.parse(merged)).toEqual({ hooks: { PostToolUse: [hookA, hookB] } });
+    expect(mergePromptScriptHookOutput('.claude/settings.json', merged, generated, true)).toBe(
+      merged
+    );
+    expect(mergePromptScriptHookOutput('.claude/settings.json', merged, existing, true)).toBe(
+      merged
+    );
+    expect(
+      isSharedSettingsFile(
+        join('/repo', '.claude', 'settings.json'),
+        '/repo',
+        new Set(['.claude/settings.json'])
+      )
+    ).toBe(true);
+    expect(
+      isSharedSettingsFile(
+        join('/repo', '.claude', 'settings.json'),
+        '/repo',
+        new Set(['.factory/settings.json'])
+      )
+    ).toBe(false);
+    expect(
+      isSharedSettingsFile(join('/repo', '.claude', 'settings.json'), '/repo', undefined)
+    ).toBe(false);
   });
 
   describe('Factory hooks.json shape (#752)', () => {

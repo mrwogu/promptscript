@@ -9,6 +9,7 @@ import {
   createCompilationDiffErrorReport,
   DIFF_SCHEMA_URL,
   getOutdatedChanges,
+  getPlannedContent,
 } from '../diff-report.js';
 import { hashContent } from '../generated-manifest.js';
 
@@ -1013,5 +1014,28 @@ describe('buildCompilationDiff ownership', () => {
       'CLAUDE.md': 'changed promptscript',
       'mine.md': 'user-owned user',
     });
+  });
+
+  it('keeps owned hooks in planned content when a settings file is shared', () => {
+    const hookA = {
+      matcher: 'Edit',
+      hooks: [{ type: 'command', command: 'echo a # promptscript-generated:a' }],
+    };
+    const hookB = {
+      matcher: 'Write',
+      hooks: [{ type: 'command', command: 'echo b # promptscript-generated:b' }],
+    };
+    const existing = JSON.stringify({ hooks: { PostToolUse: [hookA] } }, null, 2) + '\n';
+    const output: FormatterOutput = {
+      path: '.claude/settings.json',
+      content: JSON.stringify({ hooks: { PostToolUse: [hookB] } }, null, 2) + '\n',
+    };
+
+    const shared = getPlannedContent(output, existing, undefined, false, true);
+    expect(JSON.parse(shared.content)).toEqual({ hooks: { PostToolUse: [hookA, hookB] } });
+    expect(shared.safelyWritable).toBe(true);
+
+    const unshared = getPlannedContent(output, existing, undefined, false, false);
+    expect(JSON.parse(unshared.content)).toEqual({ hooks: { PostToolUse: [hookB] } });
   });
 });

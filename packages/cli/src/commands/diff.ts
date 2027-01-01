@@ -572,6 +572,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     };
 
     // Compile leaves a linked skill folder as it is
+    const sharedSettings = getSharedSettings(config, options.build);
     const findRemovals = async (): Promise<string[]> => {
       if (partial) return [];
       const cleanup = await cleanupManagedOutputs(new Map(finalized.outputs), {
@@ -580,6 +581,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
         recorded: manifest?.files,
         ...withKeptFiles(cleanupRecords(manifest, scope, keepsManifest), installedSkills.files),
+        sharedSettings,
         header: config.output?.header,
       });
       return [...cleanup.removed, ...staleFiles.map((path) => resolve(outputRoot, path))];
@@ -624,7 +626,6 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       changedLinks.length > 0 ? describeChangedLinkedSkills(changedLinks) : undefined;
 
     const check = options.check === true;
-    const sharedSettings = getSharedSettings(config, options.build);
     const markerDrift = new Set<string>();
     const buildReport = (): Promise<CompilationDiffReport> =>
       buildCompilationDiff({

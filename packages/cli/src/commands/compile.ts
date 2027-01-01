@@ -2093,6 +2093,7 @@ async function compileCommandWithResult(
       };
     };
     if (useManifest) recordWritten = () => recordWrittenFiles(manifestRun());
+    const sharedSettings = getSharedSettings(config, options.build, options.output);
     const findRemovals = async (): Promise<string[]> => {
       if (resourceKinds.size > 0) return [];
       const cleanup = await cleanupManagedOutputs(new Map(finalized.outputs), {
@@ -2104,6 +2105,7 @@ async function compileCommandWithResult(
           cleanupRecords(previousManifest, scope, useManifest),
           installedSkills.files
         ),
+        sharedSettings,
         header: config.output?.header,
       });
       if (!useManifest) return cleanup.removed;
@@ -2133,7 +2135,7 @@ async function compileCommandWithResult(
       keepsManifest: useManifest,
       appendedSources: skills.appended(),
       grokWithoutVersion: isGrokWithoutVersion(targets),
-      sharedSettings: getSharedSettings(config, options.build, options.output),
+      sharedSettings,
       ...(previousManifest ? { recorded: previousManifest } : {}),
       ...(previousManifest
         ? {
@@ -2213,6 +2215,7 @@ async function compileCommandWithResult(
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
         recorded: previousManifest?.files,
         ...withKeptFiles(cleanupRecords(records, scope, useManifest), installedSkills.files),
+        sharedSettings,
         header: config.output?.header,
       });
       drift.push(...cleanupResult.removed, ...(cleanupResult.rewritten ?? []));
