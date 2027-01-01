@@ -23,6 +23,7 @@
 
 - [x] **Ruler** - `prs migrate` takes rules, skills, subagents, MCP servers and targets ([guide](docs/guides/migrate-from-ruler.md))
 - [x] **rulesync** - the same, and commands, hooks and permissions ([guide](docs/guides/migrate-from-rulesync.md))
+- [x] **AI-assisted migration** - `prs migrate --llm` writes a prompt, and your AI tool converts the files ([guide](docs/guides/ai-migration-best-practices.md))
 
 ### Entries for Some Targets
 
@@ -53,6 +54,12 @@
 - [x] **Skill dependencies** — `requires` field for declaring skill dependencies, PS016 validation (circular dep detection)
 - [x] **Skill contracts** — `inputs`/`outputs` typed fields (`string`, `number`, `boolean`, `enum`), PS017 validation
 - [x] **Skill Overlay / Extends — Phase 1 (MVP)** — `references` property on skills; skill-aware `@extend` semantics (replace/append/shallow-merge per property); `references` in SKILL.md frontmatter; PS025 (valid-skill-references) and PS026 (safe-reference-content) validator rules; formatter support for directory mode (Claude, GitHub, Factory) and inline mode (Cursor, Antigravity)
+
+### Policies and Videos
+
+- [x] **Forbidden patterns** on prompts through `content-rules`
+- [x] **Mandatory inheritance** from approved bases for skill extensions through `registry-allowlist`
+- [x] **Video walkthroughs** - [YouTube introduction](https://youtu.be/aZBhEFVImHQ)
 
 ### Skill Overlay / Extends - Phase 2
 
@@ -127,12 +134,32 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 - [x] **Releases** - `prs release build`, `promote`, `split`, `rollback` and `status` store bundles under their content hash and record which hash each environment serves, `status --base` checks labels against a base ref, and `status --check-models` flags labels on retired or retiring models ([guide](docs/guides/releases.md))
 - [x] **Approvals and promotion gates** - `prs approve` writes approval records bound to the content hash, and `prs release promote` refuses a prompt version when a `required-approvals` policy at severity `error` finds no record for it (a `warning` is reported, not blocking)
 
+### Evals, Audit Log and Models
+
+**Goal:** Test prompts, follow their changes and keep their models current.
+
+- [x] **Prompt testing framework** ([guide](docs/guides/evals.md))
+  - [x] Define test cases for prompts - eval suites with JSONL, CSV or YAML datasets and assertions
+  - [x] Run against multiple models - `prs eval run` with a replay cache and a cost budget, `prs eval compare` for reports
+  - [x] Run suites against what an environment serves - `prs eval run --label <env>`
+  - [x] Scheduled live check of what an environment serves - drift workflow recipe ([guide](docs/guides/ci.md#scheduled-drift-check))
+  - [x] Score effectiveness with an LLM judge - llm-judge assertions with rubric prompts, majority runs and agreement with human labels
+- [x] **Audit logging** - `prs audit log` reads prompt changes, approvals, promotions, rollbacks and config changes from Git history, with merge-aware events and a check against `HEAD` ([guide](docs/guides/releases.md#audit-log))
+  - [x] Track who changed what and when
+  - [x] Git-native audit trail
+  - [x] Export to SIEM systems (JSON and CEF)
+  - [x] Experiment arms and weights as audit log events (`experiment-started`, `experiment-changed`, `experiment-ended`)
+- [x] **Model catalog** with lifecycle status, successors, and per-target model names (`models` in `promptscript.yaml`)
+- [x] **Supported model set**, with PS041 warnings for deprecated, retired, and out-of-set models
+
 ### Formatting and Configuration Layers
 
 **Goal:** Keep `.prs` files consistent and share configuration across teams.
 
 - [x] **`prs fmt`** - Formats `.prs` files with a canonical printer that keeps blank lines and round-trips the source
 - [x] **Config `extends`** - `promptscript.yaml` can extend a base configuration file, with base policies kept ([reference](docs/reference/config.md))
+- [x] **Monorepo support** - `builds` in `promptscript.yaml` compiles each package, with a shared base through `extends` ([reference](docs/reference/config.md#builds))
+- [x] **Rule settings** - `validation.rules` sets the severity of each rule ([reference](docs/reference/config.md#validation))
 - [x] **System config** - `/etc/promptscript/config.yaml` is read under the user config ([guide](docs/guides/user-config.md))
 
 ---
@@ -243,15 +270,7 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 
 - [ ] **Policy enforcement**
   - Required sections in all projects
-  - [x] Forbidden patterns (regex blacklist) on prompts through `content-rules`
-  - [x] Mandatory inheritance from approved bases for skill extensions through `registry-allowlist`
   - Compliance templates (SOC2, HIPAA, PCI-DSS)
-
-- [x] **Audit logging** - `prs audit log` reads prompt changes, approvals, promotions, rollbacks and config changes from Git history, with merge-aware events and a check against `HEAD` ([guide](docs/guides/releases.md#audit-log))
-  - [x] Track who changed what and when
-  - [x] Git-native audit trail
-  - [x] Export to SIEM systems (JSON and CEF)
-  - [x] Experiment arms and weights as audit log events (`experiment-started`, `experiment-changed`, `experiment-ended`)
 
 ### 8. Security & Compliance
 
@@ -259,7 +278,6 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 
 - [ ] **`prs audit` command**
   - Scan for secrets in prompts
-  - Check for injection vulnerabilities
   - Validate against security policies
 
 - [ ] **Signed packages**
@@ -284,9 +302,7 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
   - Track when compiled outputs get stale
   - Alert on configuration changes
 
-- [ ] **A/B testing framework**
-  - [x] Compare prompt effectiveness offline - `prs eval compare` ([guide](docs/guides/evals.md))
-  - [ ] Track developer satisfaction metrics
+- [ ] **Developer satisfaction metrics** next to `prs eval compare`
 
 ---
 
@@ -316,16 +332,7 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
   - Token budget warnings
   - Context window management
 
-- [x] **Prompt testing framework** ([guide](docs/guides/evals.md))
-  - [x] Define test cases for prompts - eval suites with JSONL, CSV or YAML datasets and assertions
-  - [x] Run against multiple models - `prs eval run` with a replay cache and a cost budget, `prs eval compare` for reports
-  - [x] Run suites against what an environment serves - `prs eval run --label <env>`
-  - [x] Scheduled live check of what an environment serves - drift workflow recipe ([guide](docs/guides/ci.md#scheduled-drift-check))
-  - [x] Score effectiveness with an LLM judge - llm-judge assertions with rubric prompts, majority runs and agreement with human labels
-
 - [ ] **Model version targeting**
-  - [x] Model catalog with lifecycle status, successors, and per-target model names (`models` in `promptscript.yaml`)
-  - [x] Supported model set, with PS041 warnings for deprecated, retired, and out-of-set models
   - [ ] `prs models` commands - list and show catalog models, upgrade model references in `.prs` files
   - [ ] Model-specific guidance rules - emphasis, redundant reasoning prompts, instruction budget
   - [ ] Different outputs per model version (conditional content variants)
@@ -334,9 +341,8 @@ GitHub Copilot, Claude Code, Cursor, Google Antigravity, Factory AI, OpenCode, G
 
 **Goal:** Build a thriving community.
 
-- [x] **Video walkthroughs** — [YouTube introduction](https://youtu.be/aZBhEFVImHQ)
 - [ ] **Interactive tutorials**
-- [ ] **Migration guides** for each tool
+- [ ] **Migration guides** for more tools
 - [ ] **Enterprise case studies**
 - [ ] **Discord community**
 - [ ] **Contribution bounty program**
@@ -353,9 +359,6 @@ _These features are being evaluated based on community interest. Vote with 👍 
 - [ ] **Slack/Teams integration** — Notifications and approvals
 - [ ] **JetBrains plugin** — Full IDE integration
 - [ ] **Neovim plugin** — LSP + Treesitter support
-- [ ] **AI-powered migration** — Use LLMs to convert legacy prompts
-- [ ] **Prompt linting rules** — ESLint-style configurable rules
-- [ ] **Monorepo support** — Per-package configurations with shared base
 - [ ] **GitHub Linguist registration** — `.prs` syntax highlighting on GitHub (requires TextMate grammar + adoption)
 
 ---

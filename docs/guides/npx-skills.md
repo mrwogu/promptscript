@@ -127,7 +127,7 @@ into the folder of the installed skill. Use `--dir .promptscript/skills` for a s
 change in your `.prs` file, then each target gets the change. See
 [Skills Installed by Another Tool](local-skills.md#skills-installed-by-another-tool).
 
-To disable this behavior:
+To turn off that PromptScript reads `.agents/`:
 
 ```yaml
 # promptscript.yaml

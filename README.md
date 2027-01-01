@@ -139,8 +139,9 @@ preview all writes.
 
 ### Let Your Agent Write It
 
-Both ways add the `promptscript` skill for tools which read skills. Ask in plain words, for example in
-Claude Code:
+Both ways add the `promptscript` skill for tools which read skills. In a project which has a
+`promptscript.yaml` already, `prs migrate --static` does not add it, but `prs compile` writes it. Ask in
+plain words, for example in Claude Code:
 
 ```text
 /promptscript move the test rules from CLAUDE.md into a guard for *.spec.ts files
@@ -152,6 +153,7 @@ The agent writes the `.prs` source, and `prs validate --strict` checks it like c
 ### Try It Without Installing
 
 ```bash
+# In a project which has a promptscript.yaml
 docker run --rm -v "$(pwd):/workspace" ghcr.io/mrwogu/promptscript:latest validate --strict
 ```
 

@@ -297,7 +297,9 @@ prs compile --dry-run
 ```
 
 Your old files are not changed by this. `prs migrate` also adds the `promptscript` skill, so you can ask
-your AI tool to sort the imported rules. The dry run of `prs compile` marks each file which
+your AI tool to sort the imported rules. In a project which has a `promptscript.yaml` already,
+`prs migrate --static` does not add it. There `prs compile` writes the skill, unless
+[`includePromptScriptSkill`](reference/config.md#includepromptscriptskill) is `false`. The dry run of `prs compile` marks each file which
 PromptScript did not write as a conflict:
 
 ```text

@@ -21,7 +21,7 @@ validator, and it helps you in each `.prs` file:
 - **Format Document**, which writes the same form as `prs fmt`
 - an outline of the blocks, skills, agents, commands, guards and prompts
 - go to definition for a local `@use` or `@inherit`, and for the names behind `@extend` and
-  `@override`
+  `@override` which are in the same file
 - all references of a name in the file, and a short text when you hover a block or a field
 
 In a workspace which you trust it also looks at the project of the file:
@@ -40,7 +40,7 @@ can try it without installing anything.
 ## An Entry for Some Tools Only
 
 Most rules are for every tool, but some are not. With `onlyFor` you name the targets which get an
-entry. It needs syntax `1.8.0`:
+entry. It needs syntax `1.8.0`, which you write yourself, `prs upgrade` does not set it:
 
 ```promptscript
 @meta {
@@ -72,13 +72,21 @@ entry. It needs syntax `1.8.0`:
 <!-- playground-link-end -->
 
 With the targets `claude` and `github`, `prs compile` writes the skill for Claude Code only, and the
-guard for both:
+guard for both. These are all files of this example:
 
 ```text
 .claude/rules/api-tests.md
+.claude/skills/promptscript/SKILL.md
 .claude/skills/release-notes/SKILL.md
+.github/copilot-instructions.md
 .github/instructions/api-tests.instructions.md
+.github/skills/promptscript/SKILL.md
+.promptscript-generated.json
+CLAUDE.md
 ```
+
+The `promptscript` skill is for your agent, and `.promptscript-generated.json` is the list of the files
+which compile wrote.
 
 It works for guards, skills, agents, shortcuts, commands, MCP servers and hooks. In a `SKILL.md`, agent
 or command file the field is `only-for`. Some tools read the files of another tool, and then compile
@@ -113,7 +121,7 @@ replace them, or `--backup` to keep a copy.
 ## The Scan Reads All Text Files of a Skill
 
 A skill is more than its `SKILL.md`. `prs validate` and `prs compile` scan all its text files up to 1 MB,
-also reference texts and scripts:
+also reference texts and scripts. This is a part of what `prs validate` prints:
 
 ```text
 Errors (1):
@@ -149,7 +157,7 @@ A field without a colon is one error now, at the line of the field:
 
 ```text
 ✗ PS2000: Expected ":" and a value after "applyTo".
-  at .promptscript/project.prs:5:5
+  at /home/me/shop/.promptscript/project.prs:5:5
 ```
 
 The error for an import which leads nowhere has the line of the import, also for a registry and for
@@ -175,17 +183,16 @@ later statement took it away. A registry file has its registry name there, such 
 
 - A list, number or map in the `metadata` of a `SKILL.md` gives a warning with the file, the line and
   the key, and the compile goes on.
-- A `.skillignore` can be a link to a file in the same Git repository.
 - The short `AGENTS.md` which GitHub Copilot gets next to its main file gives no warning any more when
   another target writes its own `AGENTS.md`.
 - A file of yours which only mentions the marker of generated files is not taken for a generated one.
   `prs compile` asks before it replaces the file, or needs `--force`.
 - `prs compile` also does not replace a JSON prompt bundle which you edited without your yes or `--force`.
 - `@context` can have an `architecture` field and a `## Architecture` heading in its text. Both are
-  written for each target.
+  written.
 - The warning about an `AGENTS.md` which is too long for Codex has the size before the cut.
-- A quoted `disable-model-invocation: 'true'` in an imported skill is a text and has no effect when your
-  own `SKILL.md` replaces the skill. Now a warning says so.
+- A quoted `disable-model-invocation: 'true'` or `user-invocable: 'false'` in an imported skill is a text
+  and has no effect when your own `SKILL.md` replaces the skill. Now a warning says so.
 - `prs diff` does not say that all files are up to date when a script has another executable bit.
 - The playground does not write a second colon or brace when the next line has one already.
 
@@ -201,6 +208,9 @@ prs compile --dry-run
 
 Look at these:
 
+- Update the whole team and the CI before a project uses `onlyFor`, also when `prs migrate` writes it. 2.0.x
+  warns about the syntax version and writes such an entry for every target. When a hook has `onlyFor`, its
+  compile stops with `PS034`.
 - The scan can have new findings in the reference texts and scripts of your skills. Read the file first.
   For an imported skill which is fine, [exclude the rule](security.md#files-of-a-skill) for the commit
   which you have read.
@@ -209,11 +219,14 @@ Look at these:
 - Compile no longer writes anything into the folder of an installed skill in `.agents/skills/`: it gets
   no `@shared/` files and no listed references there, and files which 2.0.x has written stay until you
   delete them.
+- When `.skillignore` is a link, its target has to be in the same Git repository. Without a repository it
+  has to be in the same project or registry folder. Another link, or a file which cannot be read, is an
+  error now. 2.0.x went on in these cases.
 - When your project has a hook for `pre-terminal-command` and the target `cursor`, `prs compile` changes
   `.cursor/hooks.json`. The matcher is now `Shell|run_terminal_cmd`, so the hook also runs when Cursor
   calls the tool `Shell`. A matcher of your own stays. Commit the file.
 - Cursor with `version: full` has the reference files of a skill only in the folder of the skill, not in
   `.cursor/rules/project.mdc` too. So `prs compile` can make this file shorter.
-- When you vendor a registry in a nested group, such as `gitlab.com/group/team/base`, the next
-  `prs vendor sync` moves its copy to another folder. An older version cannot read it there, so update
-  the whole team and the CI together.
+- When you vendor a repository whose address has more parts than `host/owner/repo`, such as
+  `gitlab.com/group/team/base`, the next `prs vendor sync` moves its copy to another folder. An older
+  version cannot read it there, so update the whole team and the CI together.

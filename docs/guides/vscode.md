@@ -103,7 +103,7 @@ entry reaches has no project. The results come a moment after you stop typing:
 - in the hover of a field, [who sets its value](#who-sets-a-value)
 
 The extension uses only what is on your computer: the registry folder of the project, vendored files
-and the cache of `prs`. Run `prs install` or `prs compile` first to get a repository into the cache.
+and the cache of `prs`. Run `prs compile` first to get a repository into the cache.
 The editor does not compare such a copy with the commit in the lockfile. The hover of the import then
 says **Not verified**. It says so for each file in the cache folder of `prs` and in
 `.promptscript/vendor`, also when you opened a copy and look at the imports in it. The
