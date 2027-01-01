@@ -1871,7 +1871,7 @@ export const HOOK_CAPABILITIES: {
         readonly documentationUrl: "https://cursor.com/docs/hooks";
         readonly terminal: {
             readonly guarantee: "best-effort";
-            readonly toolNames: readonly ["run_terminal_cmd"];
+            readonly toolNames: readonly ["Shell", "run_terminal_cmd"];
             readonly notes: "Terminal tool names can vary by Cursor execution mode.";
         };
     };
@@ -2497,7 +2497,7 @@ export const HOOK_RUNTIME_CAPABILITIES: {
         readonly documentationUrl: "https://cursor.com/docs/hooks";
         readonly terminal: {
             readonly guarantee: "best-effort";
-            readonly toolNames: readonly ["run_terminal_cmd"];
+            readonly toolNames: readonly ["Shell", "run_terminal_cmd"];
             readonly notes: "Terminal tool names can vary by Cursor execution mode.";
         };
     };
