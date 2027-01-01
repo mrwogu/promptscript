@@ -6,6 +6,7 @@ import { parseTargetEntries, type ParsedTarget } from '../utils/target-config.js
 import type { PlannedFile } from '../utils/write-plan.js';
 import type { ForeignBlock } from './foreign-blocks.js';
 import type { ToolPermissions } from './foreign-permissions.js';
+import type { OldFile } from './old-files.js';
 import {
   canCommandHaveSecret,
   canHaveSecret,
@@ -59,6 +60,8 @@ export function byFullPath(onlyFor: RulePlan['onlyFor'], cwd: string): RulePlan[
 /** What the other project holds beside its rule files, for the targets of the migrated one. */
 export interface ForeignProject {
   toolName: string;
+  /** The folder with the sources, such as `.ruler` */
+  folder: string;
   /** Targets of the other tool, and targets which need a setting to stay without something */
   targets: TargetEntry[];
   /** Rules for what the agent may do, for the claude target */
@@ -70,11 +73,17 @@ export interface ForeignProject {
   /** Whether a file has a list of targets, which counts only from a syntax version on */
   hasTargetLists: boolean;
   blocks: ForeignBlock[];
+  /** Files with rules which the tool has written, and which a compile can leave there */
+  oldFiles: OldFile[];
+  /** What the tool writes for everybody who reads it: `AGENTS.md` or `.agents/skills` */
+  sharedOutputs: SharedOutput[];
   /** What is changed or left out, for the user to read */
   notes: string[];
   /** What to do after the first compile */
   nextSteps: string[];
 }
+
+export type SharedOutput = 'AGENTS.md' | '.agents/skills';
 
 export interface McpServer {
   transport: 'stdio' | 'http' | 'sse';
@@ -139,11 +148,14 @@ export function linkedProject(toolName: string, dir: string): ForeignSource {
     read: () =>
       Promise.resolve({
         toolName,
+        folder: dir,
         targets: [],
         files: [],
         agentLimits: {},
         hasTargetLists: false,
         blocks: [],
+        oldFiles: [],
+        sharedOutputs: [],
         notes: [],
         nextSteps: [],
       }),

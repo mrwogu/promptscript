@@ -23,7 +23,15 @@ prs compile
 Without `ruler revert` the old output is still there, and `prs compile` does not replace files which
 it did not write unless you agree or pass `--force`. Copied skills and subagents can stay after a
 revert, above all in nested folders. Compare them with `git status`, then use
-`prs compile --force`.
+`prs compile --force`. The command also names old rule files which are still in the folder of a tool, for
+example in `.cursor/rules/`. Their text is there twice until you delete them.
+
+When `.agents/skills/` has an installed skill with the same name as one of yours, and a target writes
+there, `prs compile --force` replaces its `SKILL.md` with yours. Rename one of them before when you need
+both.
+
+An agent or a skill can have a text such as "read `.ruler/...`", and this does not work any more without the
+folder. A warning names the new files with such a text. Look at them first, and delete `.ruler/` after that.
 
 ## What Is Taken
 
@@ -101,9 +109,9 @@ is printed as a warning. These are the common ones:
 - **No `default_agents`.** Ruler then writes files for every agent it knows. The targets are the default
   ones of your user config, else the tools whose files are in the project, so check the list in
   `promptscript.yaml`. With none of both the command stops, and you name the targets with `--targets`.
-- **Agents without a target.** PromptScript has no target for AgentsMd, Firebase Studio, Firebender
-  and JetBrains AI Assistant. For a plain `AGENTS.md` choose a target which writes one, for example
-  `codex`.
+- **Agents without a target.** PromptScript has no target for Firebase Studio, Firebender and
+  JetBrains AI Assistant. `agentsmd` is for every tool which reads `AGENTS.md`. A warning says when none
+  of your targets writes this file, then add one which does, for example `codex`.
 - **Skills which are turned off.** With `[skills] enabled = false` they are not copied, and the
   warning names them.
 - **Disabled agents.** An agent with `[agents.<name>] enabled = false`, or one which `default_agents`

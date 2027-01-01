@@ -30,6 +30,7 @@ import { writesKind } from './foreign-targets.js';
 import { targetsWithoutLimits } from './agent-limits.js';
 import { NO_FACTS, type ProjectFacts } from './project-facts.js';
 import { readSkillCopies, skillFolders, takenBy, type TakenNames } from './skill-copies.js';
+import { filesWithMarker } from './old-files.js';
 import { canReadAgent, readSource, UNREADABLE } from './source-files.js';
 
 const RULER_DIR = '.ruler';
@@ -87,6 +88,11 @@ const AGENTS: readonly RulerAgent[] = [
   agent('zed', 'zed', 'zed'),
 ];
 
+/** The agent for every tool which reads AGENTS.md, so there is no single target for it. */
+function isShared({ id }: RulerAgent): boolean {
+  return id === 'agentsmd';
+}
+
 /**
  * Ruler starts a file with a comment that names the first source, for some tools after a YAML
  * header. It reads a root AGENTS.md without this comment as a source.
@@ -131,7 +137,11 @@ export async function readRulerProject(services: CliServices): Promise<ForeignSo
     // Ruler gives every rule to every agent
     planRules: () => RULES_FOR_ALL,
     read: async (names, facts = NO_FACTS) => {
-      const project = await readParts({ files, links }, config, targets, names, facts, watching);
+      const project: ForeignProject = {
+        ...(await readParts({ files, links }, config, targets, names, facts, watching)),
+        oldFiles: await filesWithMarker(isRulerOutput, services),
+        sharedOutputs: ruleFiles.length > 0 && selected.some(isShared) ? ['AGENTS.md'] : [],
+      };
       const known = new Set([...read, ...ruleFiles]);
       project.notes.push(...unreadNotes(files, known, [...notes, ...project.notes]));
       return project;
@@ -172,11 +182,14 @@ async function readParts(
   }));
   return {
     toolName: 'Ruler',
+    folder: RULER_DIR,
     targets: [...ownTargets, ...settings],
     files: [...skills, ...agents.files],
     agentLimits: agents.limits,
     hasTargetLists: false,
     blocks: mcpServersBlock(servers),
+    oldFiles: [],
+    sharedOutputs: [],
     notes,
     nextSteps: await nextStepsOf(services),
   };
@@ -300,7 +313,9 @@ function selectedAgents(config: Table, notes: string[]): RulerAgent[] {
 }
 
 function readTargets(selected: RulerAgent[], config: Table, notes: string[]): TargetEntry[] {
-  const without = selected.filter(({ target }) => target === undefined).map(({ id }) => id);
+  const without = selected
+    .filter((entry) => entry.target === undefined && !isShared(entry))
+    .map(({ id }) => id);
   if (without.length > 0) {
     notes.push(`PromptScript has no target for these Ruler agents: ${without.join(', ')}.`);
   }
@@ -589,29 +604,52 @@ async function readMcpJson(services: CliServices, notes: string[]): Promise<Tabl
 
 /** Settings which are read above, or which only repeat the default of PromptScript. */
 const READ_SETTINGS = new Set(['default_agents', 'agents', 'mcp_servers', 'nested']);
+const DEFAULT_TABLES: Record<string, Table> = {
+  gitignore: { enabled: true, local: false },
+  backup: { enabled: true },
+};
 const READ_AGENT_SETTINGS = new Set(['enabled', 'output_path', 'output_path_instructions']);
 
 function noteSettings(config: Table, notes: string[]): void {
   const left = Object.keys(config).filter(
-    (key) => !READ_SETTINGS.has(key) && !isOnlyEnabled(key, config)
+    (key) =>
+      !READ_SETTINGS.has(key) && !isOnlyEnabled(key, config) && !isDefaultTable(key, config[key])
   );
   for (const { id } of AGENTS) {
     for (const key of Object.keys(agentTable(config, id))) {
-      const isRead = READ_AGENT_SETTINGS.has(key) || (key === 'mcp' && isOnlyOff(config, id));
+      const isRead = READ_AGENT_SETTINGS.has(key) || (key === 'mcp' && isOnlySwitch(config, id));
       if (!isRead) left.push(`agents.${id}.${key}`);
     }
   }
-  if (tableOf(config['agents'])['cleanup_orphaned'] !== undefined)
-    left.push('agents.cleanup_orphaned');
+  const { cleanup_orphaned: cleansUp = false } = tableOf(config['agents']);
+  if (cleansUp !== false) left.push('agents.cleanup_orphaned');
   if (left.length > 0) {
     notes.push(`These settings of ruler.toml were not taken: ${left.join(', ')}.`);
   }
 }
 
 /** The servers of an agent which are turned off have an own note. */
-function isOnlyOff(config: Table, id: string): boolean {
-  const mcp = tableOf(agentTable(config, id)['mcp']);
-  return mcp['enabled'] === false && Object.keys(mcp).length === 1;
+function isOnlySwitch(config: Table, id: string): boolean {
+  return isOnlyKnown(tableOf(agentTable(config, id)['mcp']));
+}
+
+/** Whether a table for servers has nothing but the switch and the usual merge strategy. */
+function isOnlyKnown(mcp: Table): boolean {
+  return Object.entries(mcp).every(
+    ([key, value]) =>
+      (key === 'enabled' && typeof value === 'boolean') ||
+      (key === 'merge_strategy' && value === 'merge')
+  );
+}
+
+/** Whether a table says the same as no table at all. */
+function isDefaultTable(key: string, value: unknown): boolean {
+  if (!isTable(value)) return false;
+  if (key === 'mcp') return isOnlyKnown(value);
+  const usual = DEFAULT_TABLES[key];
+  return (
+    usual !== undefined && Object.entries(value).every(([name, option]) => usual[name] === option)
+  );
 }
 
 /** The on and off switches of skills, subagents and MCP have an own note. */

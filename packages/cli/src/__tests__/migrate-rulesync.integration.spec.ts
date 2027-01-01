@@ -326,7 +326,7 @@ describe('migrate a rulesync project', () => {
     expectWarning('event constructor');
     expectWarning('stop-1', 'only hooks with a command');
     expectWarning('stop-2', 'statusMessage');
-    expectWarning('stop-2', '.rulesync/', 'Move that file');
+    expectWarning('These hooks run a file in .rulesync/: stop-2.', 'with the files it uses');
     expectWarning('Hooks which only some tools have', 'cursor');
     expectWarning('Permissions which only some tools have', 'codexcli');
     expectWarning('permission * "*" was', 'by hand');

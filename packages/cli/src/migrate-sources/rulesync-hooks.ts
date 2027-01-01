@@ -118,6 +118,7 @@ export function readRulesyncHooks(
     );
   }
   const entries: Record<string, ForeignEntry> = {};
+  const moved: string[] = [];
   for (const [event, list] of Object.entries(tableOf(json['hooks']))) {
     const hooks = Array.isArray(list) ? list : [];
     if (!Array.isArray(list)) notes.push(`The hooks of ${event} were not taken: they are no list.`);
@@ -129,10 +130,17 @@ export function readRulesyncHooks(
         `${replaced.join(', ')} has its own hooks for ${event}, so the shared ones are off there.`
       );
     }
-    Object.assign(entries, eventEntries(event, hooks, { source, tools, notes }));
+    Object.assign(entries, eventEntries(event, hooks, { source, tools, notes, moved }));
   }
   if (sections.length > 0) {
     notes.push(`Hooks which only some tools have were not taken: ${sections.join(', ')}.`);
+  }
+  if (moved.length > 0) {
+    notes.push(
+      `These hooks run a file in .rulesync/: ${moved.join(', ')}. Before you delete the folder, move ` +
+        'each file with the files it uses, and change its path in the script of the hook in ' +
+        '.promptscript/scripts/.'
+    );
   }
   if (Object.keys(entries).length === 0) return [];
   noteCursorTimeouts(entries, withoutHooksFor(switches, allTools), notes);
@@ -143,6 +151,8 @@ interface HookContext {
   source: JsonSource;
   tools: RulesyncTools;
   notes: string[];
+  /** Hooks whose command is a file of the other project */
+  moved: string[];
 }
 
 /** The shared hooks of one event. */
@@ -177,7 +187,7 @@ function hookEntry(
   name: string,
   event: string,
   raw: unknown,
-  { source, tools, notes }: HookContext
+  { source, tools, notes, moved }: HookContext
 ): ForeignEntry | undefined {
   const hook = tableOf(raw);
   const { command, type } = hook;
@@ -211,12 +221,7 @@ function hookEntry(
   }
   noteLostFields(name, hook, notes);
   const line = commandLine(hook);
-  if (line.includes('.rulesync/')) {
-    notes.push(
-      `Hook ${name} runs a file in .rulesync/. Move that file before you delete the folder, and ` +
-        `change its path in .promptscript/scripts/${name}.sh.`
-    );
-  }
+  if (line.includes('.rulesync/')) moved.push(name);
   const matcher = typeof hook['matcher'] === 'string' ? sharedMatcher(hook['matcher']) : undefined;
   const timeoutMs = timeoutOf(name, hook['timeout'], notes);
   const path = `.promptscript/scripts/${name}.sh`;

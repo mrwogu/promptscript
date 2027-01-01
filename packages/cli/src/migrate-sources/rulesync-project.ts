@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { CliServices } from '../services.js';
 import { writesScopedRules } from '../utils/scoped-rules.js';
@@ -21,6 +22,7 @@ import {
   type ForeignProject,
   type ForeignSource,
   type RulePlan,
+  type SharedOutput,
   refuseLinks,
   RULES_FOR_ALL,
   unreadNotes,
@@ -29,6 +31,7 @@ import {
   type McpServer,
   type Table,
 } from './foreign-project.js';
+import { copiesOfRules } from './old-files.js';
 import { hookSwitches, readRulesyncHooks, type JsonSource } from './rulesync-hooks.js';
 import { writesKind } from './foreign-targets.js';
 import { NO_FACTS, type ProjectFacts } from './project-facts.js';
@@ -101,11 +104,26 @@ export async function readRulesyncProject(
     },
     read: async (names, facts = NO_FACTS) => {
       const own = tools.toolsFor(names);
-      const project = await readParts({ files, links }, tools.targets, own, facts, watching);
+      const parts = await readParts({ files, links }, tools.targets, own, facts, watching);
+      const project: ForeignProject = {
+        ...parts,
+        oldFiles: await copiesOfRules(
+          [...rules.sources].map(([file, { name }]) => ({ file, name })),
+          tools.writesFor,
+          services
+        ),
+        sharedOutputs: tools.sharedOutputs.filter((output) => isUsed(output, rules, parts)),
+      };
       project.notes.push(...unreadNotes(all, read, [...notes, ...project.notes]));
       return project;
     },
   };
+}
+
+/** Whether the project has something which rulesync writes there. */
+function isUsed(output: SharedOutput, rules: Rules, { files }: ForeignProject): boolean {
+  if (output === 'AGENTS.md') return rules.files.length > 0;
+  return files.some(({ path }) => path.startsWith('.promptscript/skills/'));
 }
 
 /** What makes a rule reach only the targets which rulesync gives it to. */
@@ -200,12 +218,15 @@ async function readParts(
   notes.push(...lists.texts('rulesync'));
   return {
     toolName: 'rulesync',
+    folder: RULESYNC_DIR,
     targets: ownTargets,
     ...(permissions ? { permissions } : {}),
     files: [...skills, ...commands, ...agents],
     agentLimits: {},
     hasTargetLists: lists.hasLists,
     blocks: [...mcpServersBlock(servers), ...hooks],
+    oldFiles: [],
+    sharedOutputs: [],
     notes,
     nextSteps: await stepsAfter(hooks.length > 0, services),
   };
@@ -230,9 +251,9 @@ function noteFeaturesOff(
     ['hooks', isFile('hooks')],
     ['permissions', isFile('permissions')],
   ];
-  // Servers of other tools come with a switch, and permissions have a warning of their own
+  // Servers of other tools come with a switch. The others have a warning of their own.
   const isTaken = (name: RulesyncFeature): boolean =>
-    name === 'mcp' || name === 'permissions' ? tools.isOnForAny(name) : tools.isOn(name);
+    ['rules', 'mcp', 'permissions'].includes(name) ? tools.isOnForAny(name) : tools.isOn(name);
   const off = parts.filter(([name, exists]) => exists && !isTaken(name)).map(([name]) => name);
   if (off.length > 0) {
     notes.push(
@@ -544,10 +565,25 @@ const READ_SETTINGS = new Set([
   'gitignoreTargetsOnly',
 ]);
 
+/** Settings which say the same as no setting at all. */
+const DEFAULT_SETTINGS: Record<string, string[]> = {
+  inputRoot: ['.'],
+  inputRoots: [RULESYNC_DIR],
+  outputRoots: ['.'],
+  flattenedCommandNaming: ['basename'],
+  gitignoreDestination: ['gitignore'],
+  sources: [],
+};
+
+function isDefault(key: string, value: unknown): boolean {
+  if (value === false) return true;
+  const values = [value].flat().map((it) => posix.normalize(`${String(it)}/`).slice(0, -1));
+  return isDeepStrictEqual(values, DEFAULT_SETTINGS[key]);
+}
+
 function noteSettings(config: Table, notes: string[]): void {
   const left = Object.entries(config)
-    .filter(([key, value]) => !READ_SETTINGS.has(key) && value !== false)
-    .filter(([key, value]) => key !== 'outputRoots' || String(value) !== '.')
+    .filter(([key, value]) => !READ_SETTINGS.has(key) && !isDefault(key, value))
     .map(([key]) => key);
   const { targets } = config;
   const options = Object.values(tableOf(targets)).flatMap((value) => Object.values(tableOf(value)));

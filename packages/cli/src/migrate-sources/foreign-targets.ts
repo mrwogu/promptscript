@@ -11,7 +11,7 @@ import {
 import type { CliServices } from '../services.js';
 import { parseTargetEntries, type ParsedTarget } from '../utils/target-config.js';
 import type { ForeignBlock } from './foreign-blocks.js';
-import type { ForeignProject } from './foreign-project.js';
+import type { ForeignProject, SharedOutput } from './foreign-project.js';
 
 const KIND_OF_BLOCK: Record<ForeignBlock['name'], string> = { mcpServers: 'mcp', hooks: 'hooks' };
 
@@ -128,6 +128,33 @@ export function unwrittenNotes(
         'Set them up in the tool itself.',
     ];
   });
+}
+
+/** Whether a target writes a file or folder which many tools read. */
+function writesShared(output: SharedOutput, { name, config }: ParsedTarget): boolean {
+  if (output === 'AGENTS.md') return (config?.output ?? DEFAULT_OUTPUT_PATHS[name]) === output;
+  if (!Object.hasOwn(TARGET_CAPABILITIES, name) || config?.includeSkills === false) return false;
+  if (config?.skillBaseDir) return config.skillBaseDir === output;
+  const definition = getTargetDefinition(name as KnownTarget);
+  const version = resolveTargetVersion(definition, config?.version);
+  return definition.resources.some(
+    ({ path, versions }) => path.startsWith(`${output}/`) && versions.includes(version)
+  );
+}
+
+/** Say what the other tool writes for everybody, when no target of the project does. */
+export function sharedOutputNotes(
+  { toolName, sharedOutputs }: ForeignProject,
+  targets: readonly ParsedTarget[]
+): string[] {
+  const missed = [...new Set(sharedOutputs)].filter(
+    (output) => !targets.some((target) => writesShared(output, target))
+  );
+  if (missed.length === 0) return [];
+  return [
+    `None of your targets writes ${missed.join(' or ')}. ${toolName} does, for every tool which ` +
+      'reads it. Add a target which does too, for example codex, when you still need it.',
+  ];
 }
 
 /**

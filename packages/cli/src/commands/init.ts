@@ -53,9 +53,11 @@ import {
 import { TARGET_LIST_SYNTAX } from '../utils/needed-syntax.js';
 import { migratedProject, onCurrentFiles, staleNotes } from '../migrate-sources/entry-file.js';
 import { filesOfBlocks } from '../migrate-sources/foreign-blocks.js';
+import { folderMentions, oldFileSteps, rulesInMainFile } from '../migrate-sources/old-files.js';
 import {
   folderNotes,
   agentLimitNotes,
+  sharedOutputNotes,
   unwrittenNotes,
   withForeignSettings,
 } from '../migrate-sources/foreign-targets.js';
@@ -280,7 +282,15 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       printForeignNotes({
         notes: await folderNotes(parseTargetEntries(config.targets), services),
       });
-      if (project) planned.push(...project.files, ...filesOfBlocks(project.blocks));
+      if (project) {
+        planned.push(...project.files, ...filesOfBlocks(project.blocks));
+        const rules = rulesInMainFile(
+          aiToolsDetection.migrationCandidates.map(({ path }) => path),
+          imported.scopedRules,
+          services.cwd
+        );
+        project.nextSteps.push(...oldFileSteps(project, parseTargetEntries(config.targets), rules));
+      }
       for (const fileName of importedFiles.keys()) {
         if (
           fileName.includes('/') ||
@@ -292,6 +302,7 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
         }
       }
       planned.push(...(await programWrites(imported, aiToolsDetection, project, config, services)));
+      if (project) printForeignNotes({ notes: folderMentions(project, planned) });
     } else {
       planned.push({
         path: '.promptscript/project.prs',
@@ -1193,6 +1204,7 @@ function configForImport(
     ...scopedRuleWarning(rules, cwd, parsed),
     ...(foreign ? agentLimitNotes(foreign, parsed) : []),
     ...(foreign ? unwrittenNotes(foreign, parsed) : []),
+    ...(foreign ? sharedOutputNotes(foreign, parsed) : []),
     ...(foreign ? permissionWarnings(foreign.toolName, foreign.permissions, parsed) : []),
   ];
   for (const warning of warnings) {
