@@ -1553,7 +1553,7 @@ describe('migrate a Ruler project', () => {
       expect(await read('.mcp.json')).not.toContain('old');
       expect((await read(ENTRY)).match(/@use/g)).toHaveLength(2);
       const saved = await readdir('.prs-backup', { recursive: true });
-      const copy = saved.find((file) => file.endsWith(TEXT))!;
+      const copy = saved.find((file) => file.replaceAll('\\', '/').endsWith(TEXT))!;
       expect(await read(join('.prs-backup', copy))).toBe(text);
     });
 

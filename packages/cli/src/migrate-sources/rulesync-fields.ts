@@ -3,12 +3,14 @@ import { readHeader } from './rulesync-header.js';
 import { targetsWithoutLimits } from './agent-limits.js';
 import { isTable, tableOf, type Table } from './foreign-project.js';
 import { isLimit, sharedLimits, targetsWithout, targetsWithoutFile } from './rulesync-switches.js';
-import { targetOf } from './rulesync-tools.js';
+import { targetOf, type SharedReaders } from './rulesync-tools.js';
 
 /** Decides which targets get a file. */
 export interface FileLimits {
   /** The targets of the project which can have such a file */
   targets: readonly string[];
+  /** Those which are in a list of targets with the name of `agentsskills` */
+  readers: SharedReaders;
   /** The only targets for a file, undefined for all and empty for none */
   listFor(file: string, off: readonly string[]): string[] | undefined;
 }
@@ -185,7 +187,10 @@ export function skillFile(
   if (hasLostLimit(source, file, notes, ['paths'])) return undefined;
   // Codex reads this switch from a file which PromptScript does not write
   const ofCodex = source[MODEL_SWITCH] === true ? ['codex'] : [];
-  const off = targetsWithoutFile(source, limits.targets, 'paths');
+  const off = targetsWithoutFile(source, limits.targets, {
+    globKey: 'paths',
+    readers: limits.readers,
+  });
   const list = limits.listFor(file, [...ofCodex, ...off]);
   if (list?.length === 0) return undefined;
   const fields = sharedFields(source, SKILL_SHAPES, file, notes);
