@@ -33,6 +33,13 @@ export interface ValidationMessage {
   location?: SourceLocation;
   /** Suggested fix */
   suggestion?: string;
+  /**
+   * What gets its text later in the value of the finding: `${` for an environment variable, or
+   * the name of a parameter. The editor reads it, no report has this field.
+   *
+   * @internal
+   */
+  placeholders?: readonly string[];
 }
 
 /**
