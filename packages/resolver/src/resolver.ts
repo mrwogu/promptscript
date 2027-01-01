@@ -154,12 +154,14 @@ import { isWithoutGit } from './without-git.js';
 import {
   checkEditorTime,
   countResolvedFile,
+  countReusedFile,
   countText,
   EditorLimitError,
   editorReads,
   readSourceBytes,
   readSourceText,
   runWithEditorLimits,
+  type ResolvedCost,
 } from './editor-limits.js';
 import { ImportTargets } from './import-targets.js';
 import {
@@ -467,6 +469,12 @@ interface RegistryOrigin {
   root: string;
 }
 
+/** What a resolver for an editor tells and counts again when it uses a stored result. */
+interface ReusableWork {
+  readonly unverified: readonly string[];
+  readonly cost: ResolvedCost;
+}
+
 /** Whether a parsed file has an inline `@use`, so its result depends on the composition depth. */
 function hasInlineUses(ast: Program): boolean {
   return [...ast.blocks, ...ast.extends].some(({ content }) => {
@@ -747,7 +755,7 @@ export class Resolver {
   /** The repositories which `verifyReferenceHashes` read without Git. */
   private readonly unverifiedReferences = new Set<string>();
   /** The repositories which were read without Git for a cached result. */
-  private readonly unverifiedOf = new WeakMap<ResolvedAST, readonly string[]>();
+  private readonly reusable = new WeakMap<ResolvedAST, ReusableWork>();
   /** How often `invalidate` or `clearCache` was called. */
   private changes = 0;
 
@@ -1178,13 +1186,23 @@ export class Resolver {
     );
   }
 
-  /** Keep what a result read. The list of the result can be changed by a caller. */
-  private keepUnverified(
+  /** Keep what a result read and took. The list of the result can be changed by a caller. */
+  private keepWork(
     result: ResolvedAST,
     context: ResolutionContext,
-    firstUnverified: number
+    firstUnverified: number,
+    cost: ResolvedCost
   ): void {
-    if (this.withoutGit) this.unverifiedOf.set(result, context.unverified.slice(firstUnverified));
+    if (!this.withoutGit) return;
+    this.reusable.set(result, { unverified: context.unverified.slice(firstUnverified), cost });
+  }
+
+  /** Tell and count again what a stored result took. */
+  private noteReuse(result: ResolvedAST, context: ResolutionContext): void {
+    const work = this.reusable.get(result);
+    if (!work) return;
+    context.unverified.push(...work.unverified);
+    countReusedFile(context.resolving.size, work.cost);
   }
 
   /** Tell the results that nobody compares the files of a repository with their commit. */
@@ -1294,14 +1312,14 @@ export class Resolver {
     const cached = context.limited.get(cacheKey) ?? this.cache.get(cacheKey);
     if (!compositionContext && this.cacheEnabled && cached) {
       this.logger.debug(`Cache hit: ${absPath}`);
-      context.unverified.push(...(this.unverifiedOf.get(cached) ?? []));
+      this.noteReuse(cached, context);
       return this.keepingWarnings(() => Promise.resolve(cached));
     }
 
     const firstUnverified = context.unverified.length;
     const firstRead = editorReads().length;
     this.noteUnverified(context, this.unverifiedOrigin(absPath));
-    countResolvedFile(context.resolving.size);
+    const costOf = countResolvedFile(context.resolving.size);
     context.resolving.add(absPath);
     this.logger.verbose(`Parsing ${absPath}`);
 
@@ -1311,7 +1329,7 @@ export class Resolver {
       );
       checkEditorTime();
       this.noteDefaultRegistry(context, result);
-      this.keepUnverified(result, context, firstUnverified);
+      this.keepWork(result, context, firstUnverified, costOf());
 
       if (!compositionContext && this.cacheEnabled) {
         this.logger.debug(`Cache store: ${absPath}`);
@@ -3095,11 +3113,11 @@ export class Resolver {
     const cached = context.limited.get(marker) ?? this.cache.get(marker);
     if (this.cacheEnabled && isReusable() && cached) {
       this.logger.debug(`Cache hit (AST): ${redactRef(marker)}`);
-      context.unverified.push(...(this.unverifiedOf.get(cached) ?? []));
+      this.noteReuse(cached, context);
       return cached;
     }
     const firstUnverified = context.unverified.length;
-    countResolvedFile(context.resolving.size);
+    const costOf = countResolvedFile(context.resolving.size);
 
     const written = context.registryFileImports.get(marker);
     if (written) await this.assertKnownRepository(repoUrl, subPath, written, context);
@@ -3179,7 +3197,10 @@ export class Resolver {
           repoUrl,
           lockEntry.version,
           lockedCommit,
-          { withoutGit: this.withoutGit }
+          {
+            withoutGit: this.withoutGit,
+            onRead: () => this.noteUnverified(context, repoUrl),
+          }
         );
       }
 
@@ -3461,12 +3482,12 @@ export class Resolver {
         collectDependencyPaths(resolvedAST, dependencies);
         result.dependencies = [...dependencies];
       }
-      this.keepUnverified(result, context, firstUnverified);
+      this.keepWork(result, context, firstUnverified, costOf());
 
       // A caller reports the errors of a cached result, since a cache hit does not parse again.
       if (this.cacheEnabled && isReusable()) {
         const stored = { ...result, errors: errors.slice(firstDiagnostic) };
-        this.keepUnverified(stored, context, firstUnverified);
+        this.keepWork(stored, context, firstUnverified, costOf());
         this.cacheFor(context).set(marker, stored);
       }
 
@@ -3877,6 +3898,10 @@ export class Resolver {
     return errors;
   }
 
+  private noteUnverifiedReference(repoUrl: string): void {
+    if (this.withoutGit) this.unverifiedReferences.add(redactRepoUrl(repoUrl));
+  }
+
   /** Throws when a reference file is missing, may not be read or does not have its locked hash. */
   private async compareReferenceHash(
     lockfile: Lockfile,
@@ -3899,7 +3924,7 @@ export class Resolver {
       throw new Error(`Reference path escapes its repository: ${path}`);
     }
 
-    if (this.withoutGit) this.unverifiedReferences.add(redactRepoUrl(repoUrl));
+    this.noteUnverifiedReference(repoUrl);
     if (hashContent(await readSourceBytes(fullPath)) !== hash) {
       throw new Error(
         `Reference file hash mismatch: ${path} has changed since last lock. Run \`prs lock --update\` to accept changes.`
@@ -3918,7 +3943,7 @@ export class Resolver {
       repoUrl,
       dependency.version,
       dependency.commit,
-      { withoutGit: this.withoutGit }
+      { withoutGit: this.withoutGit, onRead: () => this.noteUnverifiedReference(repoUrl) }
     );
     if (!folder) {
       throw new Error(`Vendored reference repository is missing: ${redactRepoUrl(repoUrl)}`);

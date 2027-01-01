@@ -1,5 +1,7 @@
 import { EDITOR_CATALOGUE } from '@promptscript/core';
 import {
+  describe,
+  fieldsOf,
   getCompletionContext,
   parseForEditor,
   type CompletionContext,
@@ -8,7 +10,6 @@ import {
 } from '@promptscript/parser';
 import { MarkupContent, MarkupKind, type Hover, type Position } from 'vscode-languageserver';
 import type { TextDocument } from 'vscode-languageserver-textdocument';
-import { describe, fieldsOf } from './completion.js';
 import { isBodyField, targetAround, type Target } from './navigation.js';
 import { whoSetText, type WhoSet } from './who-set.js';
 

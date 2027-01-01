@@ -30,6 +30,7 @@ export {
   hasFieldSeparator,
   type CompletionContext,
 } from './completion-context.js';
+export { describe, fieldsOf, getCompletions, type CompletionEntry } from './completion.js';
 export type { Comment } from './comments.js';
 
 // Editor support, without file access also as '@promptscript/parser/editor'

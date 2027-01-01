@@ -267,14 +267,29 @@ export function isReachedInRepository(path: string, projectRoot: string): boolea
   return endOfWay(path, projectRoot) === 'reached';
 }
 
+type WayEnd = 'reached' | 'missing' | 'outside';
+
 /** Where the way to a file ends, see `isReachedInRepository`. A missing file can be inside. */
-function endOfWay(path: string, projectRoot: string): 'reached' | 'missing' | 'outside' {
+function endOfWay(path: string, projectRoot: string): WayEnd {
   const real = realOf(projectRoot);
   const boundary = projectBoundary(real, false);
-  const folders = [
+  return endOfWayIn(boundary, path, [
     { written: resolve(projectRoot), real },
     { written: boundary, real: boundary },
-  ];
+  ]);
+}
+
+/**
+ * Where the way to a path ends, when it may not leave a folder.
+ *
+ * @param boundary - The real path of the folder
+ * @param folders - Folders from which the way can start, with their written and their real path
+ */
+function endOfWayIn(
+  boundary: string,
+  path: string,
+  folders: readonly { written: string; real: string }[]
+): WayEnd {
   const way = wayTo(resolve(path), folders);
   if (!way) return 'outside';
 
@@ -346,11 +361,6 @@ export function assertWriteStaysInProject(path: string, projectRoot: string): vo
   );
 }
 
-/** Whether a path names a computer of the network. Only to look at it can open a connection. */
-function isNetworkPath(path: string): boolean {
-  return /^[\\/]{2}/.test(path);
-}
-
 /** `isReachedInRepository`, also for a file or folder of the project which does not exist. */
 export function isPlaceInProject(path: string, projectRoot: string): boolean {
   return endOfWay(path, projectRoot) !== 'outside';
@@ -367,7 +377,8 @@ export function mayLookAt(path: string, ...folders: readonly string[]): boolean 
 
 /**
  * Whether an editor may read a registry folder: one in the Git repository of the project or in
- * the project, or one in a folder where PromptScript keeps its copies.
+ * the project, or one in a folder where PromptScript keeps its copies. A link on the way is read
+ * and not followed, and a path which is written as another place is not looked at.
  *
  * @param copies - The folders of the copies
  */
@@ -376,13 +387,17 @@ export function isEditorRegistry(
   projectRoot: string,
   copies: readonly string[]
 ): boolean {
-  const isCopy = copies.some((folder) => isWithin(folder, registry));
-  if (!isCopy && isWithin(projectRoot, registry)) return isPlaceInProject(registry, projectRoot);
-  if (!isCopy && isNetworkPath(registry)) return false;
-  const target = targetOf(resolve(registry));
-  const boundary = projectBoundary(realOf(projectRoot));
-  if (target === boundary || isRepositoryTarget(target, boundary)) return true;
-  return copies.some((folder) => isWithin(realOf(folder), target));
+  const isIn = (boundary: string, ...written: readonly string[]): boolean => {
+    const folders = [boundary, ...written].map((folder) => ({ written: folder, real: boundary }));
+    return endOfWayIn(boundary, resolve(registry), folders) !== 'outside';
+  };
+  if (isPlaceInProject(registry, projectRoot)) return true;
+  // The folder of the repository, as the path of the project has it
+  const project = realOf(projectRoot);
+  const boundary = projectBoundary(project, false);
+  const repository = resolve(projectRoot, relative(project, boundary));
+  if (realOf(repository) === boundary && isIn(boundary, repository)) return true;
+  return copies.some((folder) => isIn(realOf(folder), resolve(folder)));
 }
 
 /**

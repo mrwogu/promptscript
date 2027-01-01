@@ -28,11 +28,13 @@ export async function readUpTo(handle: FileHandle, maxBytes: number): Promise<Bu
  * @param filePath - The file
  * @param maxBytes - The most bytes which the file may have
  * @param description - Names the file in an error
+ * @param count - Gets the size before the read
  */
 export async function readBoundedRegularFile(
   filePath: string,
   maxBytes: number,
-  description: string
+  description: string,
+  count?: (size: number) => void
 ): Promise<Buffer> {
   const notRegular = (): Error =>
     new NotReadableFileError(`${description} is not a regular file: ${filePath}`);
@@ -42,6 +44,7 @@ export async function readBoundedRegularFile(
   const handle = await open(filePath, flags);
   try {
     if (!(await handle.stat()).isFile()) throw notRegular();
+    count?.((await handle.stat()).size);
     const content = await readUpTo(handle, maxBytes + 1);
     if (content.length > maxBytes) {
       throw new NotReadableFileError(`${description} exceeds ${maxBytes} bytes: ${filePath}`);

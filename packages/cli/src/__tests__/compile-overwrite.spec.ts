@@ -1366,7 +1366,7 @@ command = "echo old # promptscript-generated:owned"
   });
 
   describe('PromptScript marker detection', () => {
-    it('should detect marker in first 10 lines', async () => {
+    it('should detect marker below the title', async () => {
       const outputs = new Map([['CLAUDE.md', createMockOutput('CLAUDE.md', 'content')]]);
 
       mockCompile.mockResolvedValue({
@@ -1383,9 +1383,7 @@ command = "echo old # promptscript-generated:owned"
         return false;
       });
 
-      // Marker on line 9 (within first 10 lines)
-      const lines = Array(8).fill('# Some content');
-      lines.push(PROMPTSCRIPT_MARKER);
+      const lines = ['# Project', '', PROMPTSCRIPT_MARKER];
       mockReadFile.mockResolvedValue(lines.join('\n'));
 
       await compileCommand({}, mockServices);
@@ -1395,7 +1393,7 @@ command = "echo old # promptscript-generated:owned"
       expect(mockWriteFile).toHaveBeenCalled();
     });
 
-    it('should detect marker in extended YAML frontmatter (line 45)', async () => {
+    it('should detect marker below a long YAML frontmatter', async () => {
       const outputs = new Map([['CLAUDE.md', createMockOutput('CLAUDE.md', 'content')]]);
 
       mockCompile.mockResolvedValue({
@@ -1412,19 +1410,19 @@ command = "echo old # promptscript-generated:owned"
         return false;
       });
 
-      // Marker on line 45 (after long YAML frontmatter, within first 50 lines)
-      const lines = Array(44).fill('# Some content');
-      lines.push(PROMPTSCRIPT_MARKER);
+      const marker =
+        '<!-- PromptScript 2026-07-15T00:00:00.000Z | source: project.prs | target: claude - do not edit -->';
+      const lines = ['---', ...Array(60).fill('key: value'), '---', '', marker];
       mockReadFile.mockResolvedValue(lines.join('\n'));
 
       await compileCommand({}, mockServices);
 
-      // Should NOT prompt because marker is within first 50 lines
+      // Should NOT prompt because the marker is where compile writes it
       expect(mockPrompts.select).not.toHaveBeenCalled();
       expect(mockWriteFile).toHaveBeenCalled();
     });
 
-    it('should NOT detect marker after line 50', async () => {
+    it('should NOT detect marker below other text', async () => {
       const outputs = new Map([['CLAUDE.md', createMockOutput('CLAUDE.md', 'content')]]);
 
       mockCompile.mockResolvedValue({
@@ -1441,7 +1439,7 @@ command = "echo old # promptscript-generated:owned"
         return false;
       });
 
-      // Marker on line 55 (after first 50 lines)
+      // The marker stands below text of the user
       const lines = Array(54).fill('# Some content');
       lines.push(PROMPTSCRIPT_MARKER);
       mockReadFile.mockResolvedValue(lines.join('\n'));
@@ -1450,7 +1448,7 @@ command = "echo old # promptscript-generated:owned"
 
       await compileCommand({}, mockServices);
 
-      // Should prompt because marker is not in first 50 lines
+      // Should prompt because the marker is not in the header
       expect(mockPrompts.select).toHaveBeenCalled();
     });
   });

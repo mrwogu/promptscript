@@ -757,3 +757,61 @@ describe('unicode-security rule (PS014)', () => {
     });
   });
 });
+
+describe('characters which PS014 allows in every text', () => {
+  const issues = (text: string, at = { file: 'test.prs', line: 4, column: 3 }): string[] => {
+    const messages: string[] = [];
+    unicodeSecurity.validate({
+      ast: {
+        type: 'Program',
+        uses: [],
+        extends: [],
+        loc: at,
+        blocks: [
+          {
+            type: 'Block',
+            name: 'context',
+            content: { type: 'TextContent', value: text, loc: at },
+            loc: at,
+          },
+        ],
+      },
+      config: {},
+      report: ({ message }) => messages.push(message),
+    });
+    return messages;
+  };
+
+  it.each([
+    ['a person with a laptop', '\u{1F9D1}\u200D\u{1F4BB}'],
+    ['a person with a skin tone', '\u{1F469}\u{1F3FD}\u200D\u{1F680}'],
+    ['a family', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}'],
+    ['a flag with the style mark', '\u{1F3F3}\uFE0F\u200D\u{1F308}'],
+    ['a flag without the style mark', '\u{1F3F3}\u200D\u{1F308}'],
+  ])('has nothing against the joiners of %s', (_name, emoji) => {
+    expect(issues(`Made by ${emoji} at Acme`)).toEqual([]);
+  });
+
+  it.each([
+    ['between emojis which are not joined to one', '\u{1F600}\u200D\u{1F680}'],
+    ['between two joined emojis', '\u{1F9D1}\u200D\u{1F4BB}\u200D\u{1F9D1}\u200D\u{1F4BB}'],
+    ['before an emoji', '\u200D\u{1F9D1}\u200D\u{1F4BB}'],
+    ['after an emoji', '\u{1F9D1}\u200D\u{1F4BB}\u200D'],
+    ['twice in an emoji', '\u{1F9D1}\u200D\u200D\u{1F4BB}'],
+    ['with another hidden character', '\u{1F9D1}\u200D\u200B\u{1F4BB}'],
+    ['in a word', 'ig\u200Dnore'],
+  ])('reports a joiner %s', (_name, text) => {
+    expect(issues(`One ${text} two`)).toEqual([expect.stringContaining('Zero-width')]);
+  });
+
+  it('names the place of a hidden character behind an emoji', () => {
+    expect(issues('\u{1F9D1}\u200D\u{1F4BB} a\u200Bb')).toEqual([
+      'Zero-width characters detected: Zero Width Space (U+200B)',
+    ]);
+  });
+
+  it('allows no byte order mark in a text of a block, also when its place is 1:1', () => {
+    expect(issues('\uFEFFOne', { file: 'rows.jsonl', line: 1, column: 1 })).toHaveLength(1);
+    expect(issues('\uFEFFOne')).toHaveLength(1);
+  });
+});

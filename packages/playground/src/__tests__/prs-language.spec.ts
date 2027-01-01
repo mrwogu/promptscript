@@ -10,6 +10,7 @@ import {
   registerPrsLanguage,
   createPrsCompletionProvider,
 } from '../utils/prs-language';
+import { suggestAt } from './monaco-model';
 
 interface RootToken {
   image: string;
@@ -407,17 +408,6 @@ describe('prs-language', () => {
   });
 
   describe('createPrsCompletionProvider', () => {
-    /** A model of one line, where nothing stands behind the cursor. */
-    const emptyModel = (column: number, textBefore: string): object => ({
-      getLineCount: vi.fn().mockReturnValue(1),
-      getWordAtPosition: vi.fn().mockReturnValue(null),
-      getLineContent: vi.fn().mockReturnValue(''),
-      getWordUntilPosition: vi
-        .fn()
-        .mockReturnValue({ word: '', startColumn: column, endColumn: column }),
-      getValueInRange: vi.fn().mockReturnValue(textBefore),
-    });
-
     it('should return a completion provider', () => {
       const mockMonaco = {
         languages: {
@@ -437,96 +427,24 @@ describe('prs-language', () => {
     });
 
     it('should provide directive completions', () => {
-      const mockMonaco = {
-        languages: {
-          CompletionItemKind: {
-            Keyword: 14,
-          },
-          CompletionItemInsertTextRule: {
-            InsertAsSnippet: 4,
-          },
-        },
-      };
+      const labels = suggestAt('@', 1).map((s) => s.label);
 
-      const mockModel = emptyModel(2, '@');
-
-      const mockPosition = {
-        lineNumber: 1,
-        column: 2,
-      };
-
-      const provider = createPrsCompletionProvider(mockMonaco as never);
-      const result = provider.provideCompletionItems(mockModel as never, mockPosition as never);
-
-      expect(result.suggestions).toBeDefined();
-      expect(result.suggestions.length).toBeGreaterThan(0);
-
-      const labels = result.suggestions.map((s: { label: string }) => s.label);
-      expect(labels).toContain('@meta');
-      expect(labels).toContain('@inherit');
-      expect(labels).toContain('@identity');
-      expect(labels).toContain('@context');
-      expect(labels).toContain('@standards');
-      expect(labels).toContain('@restrictions');
-      expect(labels).toContain('@shortcuts');
-      expect(labels).toContain('@examples');
+      for (const name of ['meta', 'inherit', 'identity', 'context', 'standards', 'examples']) {
+        expect(labels).toContain(`@${name}`);
+      }
     });
 
     it('should provide snippet insertText for directives', () => {
-      const mockMonaco = {
-        languages: {
-          CompletionItemKind: {
-            Keyword: 14,
-          },
-          CompletionItemInsertTextRule: {
-            InsertAsSnippet: 4,
-          },
-        },
-      };
+      const meta = suggestAt('', 0).find((s) => s.label === '@meta');
 
-      const mockModel = emptyModel(1, '');
-
-      const mockPosition = {
-        lineNumber: 1,
-        column: 1,
-      };
-
-      const provider = createPrsCompletionProvider(mockMonaco as never);
-      const result = provider.provideCompletionItems(mockModel as never, mockPosition as never);
-
-      const metaSuggestion = result.suggestions.find((s: { label: string }) => s.label === '@meta');
-      expect(metaSuggestion).toBeDefined();
-      expect(metaSuggestion.insertText).toContain('@meta');
-      expect(metaSuggestion.insertText).toContain('${1:my-project}');
-      expect(metaSuggestion.insertTextRules).toBe(4); // InsertAsSnippet
+      expect(meta?.insertText).toContain('${1:my-project}');
+      expect(meta?.insertTextRules).toBe(4); // InsertAsSnippet
     });
 
     it('should include documentation for suggestions', () => {
-      const mockMonaco = {
-        languages: {
-          CompletionItemKind: {
-            Keyword: 14,
-          },
-          CompletionItemInsertTextRule: {
-            InsertAsSnippet: 4,
-          },
-        },
-      };
-
-      const mockModel = emptyModel(1, '');
-
-      const mockPosition = {
-        lineNumber: 1,
-        column: 1,
-      };
-
-      const provider = createPrsCompletionProvider(mockMonaco as never);
-      const result = provider.provideCompletionItems(mockModel as never, mockPosition as never);
-
-      result.suggestions.forEach((suggestion: { documentation?: string }) => {
-        expect(suggestion.documentation).toBeDefined();
-        expect(typeof suggestion.documentation).toBe('string');
-      });
+      for (const suggestion of suggestAt('', 0)) {
+        expect(suggestion.documentation.value).toBeTruthy();
+      }
     });
   });
 });

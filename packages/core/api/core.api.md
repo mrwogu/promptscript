@@ -1810,8 +1810,14 @@ export interface GuardRequiresOptions {
     maxDepth: number;
 }
 
+// @internal
+export function hasCompiledMarkerHeader(content: string): boolean;
+
 // @public
 export function hashPromptBundle(bundle: object): string;
+
+// @internal
+export function hasMarkerHeader(content: string): boolean;
 
 // @internal
 export function hasPendingComposition(blocks: readonly Block[]): boolean;
@@ -1871,7 +1877,7 @@ export const HOOK_CAPABILITIES: {
         readonly documentationUrl: "https://cursor.com/docs/hooks";
         readonly terminal: {
             readonly guarantee: "best-effort";
-            readonly toolNames: readonly ["run_terminal_cmd"];
+            readonly toolNames: readonly ["Shell", "run_terminal_cmd"];
             readonly notes: "Terminal tool names can vary by Cursor execution mode.";
         };
     };
@@ -2497,7 +2503,7 @@ export const HOOK_RUNTIME_CAPABILITIES: {
         readonly documentationUrl: "https://cursor.com/docs/hooks";
         readonly terminal: {
             readonly guarantee: "best-effort";
-            readonly toolNames: readonly ["run_terminal_cmd"];
+            readonly toolNames: readonly ["Shell", "run_terminal_cmd"];
             readonly notes: "Terminal tool names can vary by Cursor execution mode.";
         };
     };
@@ -3531,6 +3537,12 @@ export function mapModelToTarget(reference: string, target: string, catalog?: Mo
 
 // @public
 export const MARKDOWN_CONVENTION: OutputConvention;
+
+// @internal
+export const MARKER_SOURCE: string;
+
+// @internal
+export const MARKER_STAMP: string;
 
 // @internal
 export interface MarkerHeader {

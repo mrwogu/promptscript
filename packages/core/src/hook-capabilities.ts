@@ -122,7 +122,8 @@ export const HOOK_CAPABILITIES = {
     documentationUrl: 'https://cursor.com/docs/hooks',
     terminal: {
       guarantee: 'best-effort',
-      toolNames: ['run_terminal_cmd'],
+      // The documentation names `Shell`, the other name stays for older clients
+      toolNames: ['Shell', 'run_terminal_cmd'],
       notes: 'Terminal tool names can vary by Cursor execution mode.',
     },
   },

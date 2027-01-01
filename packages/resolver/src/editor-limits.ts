@@ -27,10 +27,20 @@ export const EDITOR_LIMITS = {
 /** A file which `prs` reads and an editor does not, or a call which had too much to do. */
 export class EditorLimitError extends ResolveError {}
 
+/** What the resolution of one file took, to count it again when its result is used again. */
+export interface ResolvedCost {
+  /** The file and all files below it, counted for each use */
+  readonly files: number;
+  /** How many imports are below the file, one in the other */
+  readonly levels: number;
+}
+
 /** What one call has done so far. */
 interface EditorWork {
   readonly end: number;
   files: number;
+  /** The deepest file below the one which is resolved at each depth */
+  readonly deepest: number[];
   bytes: number;
   /** Why the call has to stop. The steps on the way can catch the error, so it is kept */
   stopped?: ResolveError;
@@ -40,8 +50,8 @@ interface EditorWork {
   readonly read: string[];
   /** The bytes of vendored copies */
   hashedBytes: number;
-  /** The hash of each vendored copy. Many imports can use the same one */
-  readonly hashes: Map<string, Promise<string>>;
+  /** What is made only once, such as the hash of a vendored copy. Many imports can use the same */
+  readonly made: Map<string, Promise<unknown>>;
 }
 
 const currentWork = new AsyncLocalStorage<EditorWork>();
@@ -60,11 +70,12 @@ export function runWithEditorLimits<T>(run: () => Promise<T>): Promise<T> {
   const work: EditorWork = {
     end: performance.now() + EDITOR_LIMITS.milliseconds,
     files: 0,
+    deepest: [],
     bytes: 0,
     skills: new Set(),
     read: [],
     hashedBytes: 0,
-    hashes: new Map(),
+    made: new Map(),
   };
   return currentWork.run(work, async () => {
     try {
@@ -97,15 +108,36 @@ export function checkEditorTime(): void {
  * Count a file which is resolved. Does nothing for `prs`.
  *
  * @param depth - How many files wait for this one
+ * @returns Tells what the file took, when it is resolved
  */
-export function countResolvedFile(depth: number): void {
+export function countResolvedFile(depth: number): () => ResolvedCost {
   const work = currentWork.getStore();
-  if (!work) return;
+  if (!work) return () => ({ files: 0, levels: 0 });
+  const before = work.files;
+  work.deepest[depth] = depth;
+  countFiles(work, depth, { files: 1, levels: 0 });
+  return () => ({ files: work.files - before, levels: work.deepest[depth]! - depth });
+}
+
+/**
+ * Count a file whose stored result is used again, with all files below it. Else a few files which
+ * import each other many times could make a very large result. Does nothing for `prs`.
+ */
+export function countReusedFile(depth: number, cost: ResolvedCost): void {
+  const work = currentWork.getStore();
+  if (work) countFiles(work, depth, cost);
+}
+
+function countFiles(work: EditorWork, depth: number, { files, levels }: ResolvedCost): void {
   checkEditorTime();
-  work.files++;
+  work.files += files;
   assertFileCount(work);
-  if (depth >= EDITOR_LIMITS.depth) {
+  const deepest = depth + levels;
+  if (deepest >= EDITOR_LIMITS.depth) {
     stop(work, `imports which are more than ${EDITOR_LIMITS.depth} files deep`);
+  }
+  for (let level = 0; level <= depth; level++) {
+    work.deepest[level] = Math.max(work.deepest[level] ?? level, deepest);
   }
 }
 
@@ -181,16 +213,24 @@ export async function readBytesToHash(path: string): Promise<Buffer> {
 }
 
 /**
- * The hash of a vendored copy, which one call of an editor makes only once. A file which changes
- * after it is seen only in the next call after `invalidate`.
+ * What one call of an editor makes only once, such as the hash of a vendored copy. A file which
+ * changes after it is seen only in the next call after `invalidate`.
+ *
+ * @param key - Names the thing and its path. The same key has to give the same type
  */
-export function hashOnce(folder: string, hash: () => Promise<string>): Promise<string> {
-  const hashes = currentWork.getStore()?.hashes;
-  const known = hashes?.get(folder);
+export function makeOnce<T>(key: string, make: () => Promise<T>): Promise<T> {
+  const all = currentWork.getStore()?.made;
+  const known = all?.get(key) as Promise<T> | undefined;
   if (known) return known;
-  const made = hash();
-  hashes?.set(folder, made);
+  const made = make();
+  all?.set(key, made);
   return made;
+}
+
+/** Count the bytes of a file which is read with a limit of its own. Does nothing for `prs`. */
+export function countBoundedBytes(size: number): void {
+  const work = currentWork.getStore();
+  if (work) countBytes(work, size);
 }
 
 /** The files which this call has read so far. Empty for `prs`. */
