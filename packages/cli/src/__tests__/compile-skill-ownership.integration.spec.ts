@@ -121,6 +121,7 @@ describe('an edited resource of a generated skill', () => {
 describe('a skill source moved over its copy', () => {
   it('stays in the universal directory when that is turned off in the same step', async () => {
     await createProject(['claude', 'codex']);
+    await write(`${SOURCE}/LICENSE`, 'Never copied.\n');
     await compile();
     await moveSource(UNIVERSAL);
     await configure('output:\n', 'universalDir: false\noutput:\n');
@@ -168,7 +169,7 @@ describe('a skill source moved over its copy', () => {
   it.each([
     ['LF', '\n'],
     ['CRLF', '\r\n'],
-  ])('is removed when all its files are the same as the generated ones, %s', async (_, end) => {
+  ])('needs confirmation when moved files match the generated ones, %s', async (_, end) => {
     await createProject(['claude']);
     await rm(`${SOURCE}/references`, { recursive: true });
     await write(`${SOURCE}/SKILL.md`, skillFile('Text.').replace(/references:\n.*\n/, ''));
@@ -180,8 +181,9 @@ describe('a skill source moved over its copy', () => {
     }
     await moveSource(CLAUDE);
 
-    await compile();
-
+    expect(await compile()).toBeUndefined();
+    expect(await read(`${CLAUDE}/data/same.txt`)).toBe(`Same.${end}`);
+    expect(await compile({ force: true })).toBeUndefined();
     expect(existsSync(CLAUDE)).toBe(false);
   });
 
@@ -203,20 +205,12 @@ describe('a skill source moved over its copy', () => {
     expect(await read(`${CLAUDE}/data/same.txt`)).toBe('Same.\r\n');
   });
 
-  it('is no stale file any more after a compile without it', async () => {
+  it('is no stale file after the compile which sees that its original is gone', async () => {
     await createProject(['claude']);
     await compile();
     await moveSource(CLAUDE);
     const before = await kept(CLAUDE);
     expect(await compile()).toBeUndefined();
-    const error = vi.mocked(console.error);
-    error.mockClear();
-    expect(await compile({ check: true })).toBe(1);
-    expect(error.mock.calls.join('\n')).toContain(WAY_BACK);
-
-    await rename(CLAUDE, 'aside');
-    expect(await compile()).toBeUndefined();
-    await rename('aside', CLAUDE);
 
     expect(await compile({ check: true })).toBeUndefined();
     expect(await compile()).toBeUndefined();
@@ -259,14 +253,15 @@ describe('a skill source moved over its copy', () => {
       expect(await read(DATA)).toBe('Same.');
     });
 
-    it('is removed when nobody changed it', async () => {
+    it('needs confirmation when nobody changed it', async () => {
       await createProject(['gemini']);
       await compile();
       await useOldGeminiName(GEMINI);
       await rm(SOURCE, { recursive: true });
 
-      await compile();
-
+      expect(await compile()).toBeUndefined();
+      expect(await read(`${GEMINI}/skill.md`)).toContain('Text.');
+      expect(await compile({ force: true })).toBeUndefined();
       expect(existsSync(GEMINI)).toBe(false);
     });
   });
@@ -308,7 +303,7 @@ describe('a skill source moved over its copy', () => {
       await project();
       await rm(SOURCE, { recursive: true });
 
-      expect(await compile()).toBeUndefined();
+      expect(await compile({ force: true })).toBeUndefined();
 
       expect(existsSync('.claude/commands/one.md')).toBe(false);
       expect(existsSync(CLAUDE)).toBe(false);
@@ -383,22 +378,33 @@ describe('a skill source moved over its copy', () => {
     expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(false);
   });
 
-  it('still loses the copies of a removed skill written in .prs', async () => {
-    await createProject(['claude']);
+  it.each([
+    ['claude', CLAUDE],
+    ['claude:\n      skillBaseDir: tools/ai', 'tools/ai/alpha'],
+  ])('removes a known inline skill in %s without confirmation', async (target, folder) => {
+    await createProject([target]);
     await rm(SOURCE, { recursive: true });
     await project('@skills { alpha: { description: "Alpha skill" content: """Inline.""" } }\n');
-    await compile();
+    expect(await compile()).toBeUndefined();
+    const path = `${folder}/SKILL.md`;
+    const { files } = JSON.parse(await read('.promptscript-generated.json')) as {
+      files: Record<string, { origin?: string }>;
+    };
+    expect(files[path]?.origin).toBe('inline');
     await project();
+    vi.mocked(console.log).mockClear();
 
-    await compile();
+    expect(await compile()).toBeUndefined();
 
-    expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(false);
+    expect(existsSync(path)).toBe(false);
+    expect(vi.mocked(console.log).mock.calls.join('\n')).not.toContain('Run prs compile --force');
   });
 });
 
 describe('a kept copy with a resource', () => {
   it('is named once, by its directory', async () => {
     await createProject(['claude', 'codex']);
+    await write(`${SOURCE}/LICENSE`, 'Never copied.\n');
     await compile();
     await moveSource(UNIVERSAL);
     await configure('output:\n', 'universalDir: false\noutput:\n');
@@ -435,6 +441,7 @@ describe('a build with its own output directory', () => {
     await createProject(['claude', 'codex']);
     await compile();
     await rm(SOURCE, { recursive: true });
+    await write(`${UNIVERSAL}/references/r.md`, 'Mine.\n');
     const warn = vi.mocked(console.warn);
     warn.mockClear();
     vi.mocked(console.log).mockClear();

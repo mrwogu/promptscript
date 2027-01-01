@@ -1,7 +1,9 @@
 import { makeBlock, makeObjectContent } from './ast-factory.js';
 import type { Block, ExtendBlock, Logger, Value } from '@promptscript/core';
 import { warnAt } from './import-place.js';
-import { skillEntriesContent } from './skills.js';
+import { authoredFields } from '@promptscript/core';
+import { IMPLICIT_SKILL_REFERENCE, writtenSkillBodies } from './extended-content.js';
+import { skillEntriesContent, type SkillExtensionTargets } from './skills.js';
 
 /** The blocks to extend and the `@extend` to apply to them, none when it is ignored. */
 export interface DeclaredExtension {
@@ -19,15 +21,16 @@ export interface SkillDeclarer {
 /**
  * An `@extend` runs before the discovery of the skills on disk. The declarer adds an empty
  * entry for each found skill an `@extend` targets, so that it applies as to a declared one.
+ * An extension that leaves the body to the skill file can also target an unedited copy.
  *
  * A block which is there only for found skills does not take other names: without them there
  * is no `skills` block at that point, so an `@extend` of such a name is ignored.
  *
- * @param found - The skills which are only found on disk
+ * @param folders - The skills which are only found on disk
  * @param file - The file of the added entries
  */
 export function createSkillDeclarer(
-  found: ReadonlySet<string>,
+  folders: SkillExtensionTargets | undefined,
   file: string,
   logger: Logger
 ): SkillDeclarer {
@@ -39,21 +42,41 @@ export function createSkillDeclarer(
     extension: ExtendBlock,
     targetPath: string
   ): DeclaredExtension => {
-    const [root, name] = targetPath.split('.');
-    if (root !== 'skills' || found.size === 0) return { blocks, extension };
+    const [root, ...path] = targetPath.split('.');
+    if (root !== 'skills' || !folders || (folders.found.size === 0 && folders.copies.size === 0)) {
+      return { blocks, extension };
+    }
 
-    const listed =
-      extension.content.type === 'ObjectContent' ? Object.keys(extension.content.properties) : [];
+    const [name] = path;
+    const { content: overlay } = extension;
+    const listed = overlay.type === 'ObjectContent' ? Object.keys(overlay.properties) : [];
     const names = name === undefined ? listed : [name];
+    const written = writtenSkillBodies(path, extension);
+    const addsPhases = 'inlineUses' in overlay && Boolean(overlay.inlineUses?.length);
+    const keepsBody = (skill: string): boolean => !addsPhases && !written.includes(skill);
+    const available = (skill: string): boolean =>
+      (folders.found.has(skill) && folders.canWriteFoundBodies) ||
+      (keepsBody(skill) && (folders.found.has(skill) || folders.copies.has(skill)));
     const skills = blocks.find((block) => block.name === 'skills');
     const current = skills && skillEntriesContent(skills.content);
     const declared = current?.properties ?? {};
-    const added = names.filter((skill) => found.has(skill) && !Object.hasOwn(declared, skill));
+    const added = names.filter((skill) => available(skill) && !Object.hasOwn(declared, skill));
     placeholder ||= !current && added.length > 0;
 
-    const unknown = placeholder
-      ? names.filter((skill) => !found.has(skill) && !Object.hasOwn(declared, skill))
-      : [];
+    const hasExplicitDeclaration = (skill: string): boolean => {
+      if (!Object.hasOwn(declared, skill)) return false;
+      // The resolver records a base source on authored maps, including imported declarations.
+      const fields = authoredFields(declared[skill]);
+      return fields === undefined || typeof fields['__baseSource'] === 'string';
+    };
+    const unknown = names.filter((skill) => {
+      if (available(skill)) return false;
+      // An unedited copy still supplies the body after a metadata extension or a block merge.
+      const onlyCopy = folders.copies.has(skill) && !folders.found.has(skill);
+      const writesBody = !keepsBody(skill);
+      if (onlyCopy && writesBody) return !hasExplicitDeclaration(skill);
+      return placeholder && (writesBody || !Object.hasOwn(declared, skill));
+    });
     for (const skill of unknown) {
       const path = name === undefined ? `skills.${skill}` : extension.targetPath;
       warnAt(
@@ -68,7 +91,12 @@ export function createSkillDeclarer(
 
     const properties: Record<string, Value> = {
       ...declared,
-      ...Object.fromEntries(added.map((skill) => [skill, {}])),
+      ...Object.fromEntries(
+        added.map((skill): [string, Value] => [
+          skill,
+          folders.canWriteFoundBodies ? {} : { [IMPLICIT_SKILL_REFERENCE]: true },
+        ])
+      ),
     };
     if (!current) {
       const block = makeBlock('skills', makeObjectContent(properties, file), file);

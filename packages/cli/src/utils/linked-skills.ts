@@ -12,7 +12,7 @@ import { constants, existsSync, lstatSync, readdirSync, readlinkSync, realpathSy
 import { open } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { stripControlCharacters } from '../commands/release/git.js';
-import type { GeneratedManifest } from './generated-manifest.js';
+import type { GeneratedManifest, StaleManifestFiles } from './generated-manifest.js';
 import { withLf } from './markers.js';
 import { isMarkedSkillFile, isPromptScriptOwnedOutput } from './output-ownership.js';
 
@@ -487,15 +487,59 @@ function isRealPath(path: string): boolean {
   }
 }
 
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+  } catch (error) {
+    // A folder above is a file now, so nothing is there
+    if ((error as NodeJS.ErrnoException).code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
 /** Whether a folder above an output is a link, so the file belongs to another place. */
 export function isBelowLink(outputRoot: string, path: string): boolean {
   let folder = dirname(path);
   while (folder !== '.' && folder !== dirname(folder)) {
-    const stat = lstatSync(resolve(outputRoot, folder), { throwIfNoEntry: false });
-    if (stat?.isSymbolicLink()) return true;
+    if (isLink(resolve(outputRoot, folder))) return true;
     folder = dirname(folder);
   }
   return false;
+}
+
+/** Stale records that now refer to files in a different directory through a link. */
+export function staleFilesBelowLinks(stale: StaleManifestFiles, outputRoot: string): string[] {
+  const paths = new Set([
+    ...stale.edited,
+    ...stale.unchanged,
+    ...(stale.ambiguous?.files ?? []),
+    ...(stale.orphaned ?? []).map((folder) => `${folder}/SKILL.md`),
+  ]);
+  return [...paths].filter((path) => isBelowLink(outputRoot, path));
+}
+
+/** The stale records which this output directory still owns. */
+export function withoutFilesBelowLinks(
+  stale: StaleManifestFiles,
+  outputRoot: string
+): StaleManifestFiles {
+  const own = (paths: readonly string[] = []): string[] =>
+    paths.filter((path) => !isBelowLink(outputRoot, path));
+  // Look below the folder, as the folder itself can be the link.
+  const ownFolders = (folders: readonly string[] = []): string[] =>
+    folders.filter((folder) => !isBelowLink(outputRoot, `${folder}SKILL.md`));
+  const folders = ownFolders(stale.ambiguous?.folders);
+  return {
+    unchanged: own(stale.unchanged),
+    edited: own(stale.edited),
+    skillFolders: ownFolders(stale.skillFolders),
+    goneSkillFiles: own(stale.goneSkillFiles),
+    changed: own(stale.changed),
+    orphaned: (stale.orphaned ?? []).filter(
+      (folder) => !isBelowLink(outputRoot, `${folder}/SKILL.md`)
+    ),
+    ...(folders.length > 0 ? { ambiguous: { folders, files: own(stale.ambiguous?.files) } } : {}),
+  };
 }
 
 /** What is said of a file which an earlier run wrote, before its folder became a link. */

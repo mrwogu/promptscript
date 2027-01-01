@@ -442,6 +442,17 @@ describe('compile with a skill folder which is a link', () => {
       expect(existsSync(SKILL)).toBe(false);
     });
 
+    it('keeps an unmarked link target when removing stale copies is requested', async () => {
+      const settings = 'output:\n  markers: none\n';
+      await linkedProject(settings);
+      await rm('.promptscript/skills/x', { recursive: true });
+      await config(BOTH, `universalDir: false\n${settings}`);
+
+      expect(await compile()).toBeUndefined();
+      expect(output()).toContain('Kept unmarked skill copies');
+      await expectStop({ force: true });
+    });
+
     it('stops when the target of the link is removed and the other one too', async () => {
       await linkedProject();
       await config('  - cursor\n');
@@ -1068,6 +1079,32 @@ describe('compile with a user file where a link leads', () => {
 });
 
 describe('checks after a folder became a link', () => {
+  it('drops a stale unmarked copy record when its folder became a link', async () => {
+    const settings = 'output:\n  markers: none\n';
+    await project();
+    await rm('.agents', { recursive: true });
+    await write('.promptscript/skills/x/SKILL.md', SOURCE);
+    await config('  - claude\n', settings);
+    expect(await compile()).toBeUndefined();
+    expect(await read('.promptscript-generated.json')).toContain(`${LINK}/SKILL.md`);
+
+    await mkdir('.agents/skills', { recursive: true });
+    await rename(LINK, '.agents/skills/x');
+    await link('../../.agents/skills/x');
+    await rm('.promptscript/skills/x', { recursive: true });
+    await config('  - cursor\n', `universalDir: false\n${settings}`);
+    const before = await read(SKILL);
+
+    await diffCommand({ check: true, format: 'json', pager: false });
+    expect(process.exitCode).toBe(1);
+    expect(output()).toContain('.promptscript-generated.json');
+    expect(output()).not.toContain('DIFF0008');
+    expect(await compile({ force: true })).toBeUndefined();
+    expect(lstatSync(LINK).isSymbolicLink()).toBe(true);
+    expect(await read(SKILL)).toBe(before);
+    expect(await read('.promptscript-generated.json')).not.toContain(`${LINK}/SKILL.md`);
+  });
+
   it.each([
     ['of a skill which is planned', ''],
     ['of a skill which no target writes any more', 'x'],
