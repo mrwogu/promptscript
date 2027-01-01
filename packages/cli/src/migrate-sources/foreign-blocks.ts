@@ -1,0 +1,63 @@
+import type { PlannedFile } from '../utils/write-plan.js';
+import type { ProjectFacts } from './project-facts.js';
+
+export interface ForeignEntry {
+  /** The lines of the entry in its block */
+  lines: string[];
+  /** A file which the entry needs, such as the script of a hook */
+  file?: PlannedFile;
+}
+
+/** A block with named entries, such as `@mcpServers`. */
+export interface ForeignBlock {
+  name: 'mcpServers' | 'hooks';
+  /** What one entry is, as shown to the user */
+  label: string;
+  entries: Record<string, ForeignEntry>;
+}
+
+/** The program with the blocks at its end. */
+export function withBlocks(program: string, blocks: readonly ForeignBlock[]): string {
+  const texts = blocks.map(({ name, entries }) =>
+    [`@${name} {`, ...Object.values(entries).flatMap(({ lines }) => lines), '}'].join('\n')
+  );
+  return texts.length === 0 ? program : [program.trimEnd(), ...texts].join('\n\n') + '\n';
+}
+
+export function filesOfBlocks(blocks: readonly ForeignBlock[]): PlannedFile[] {
+  return blocks.flatMap(({ entries }) =>
+    Object.values(entries).flatMap(({ file }) => (file ? [file] : []))
+  );
+}
+
+/**
+ * The blocks without the entries which the project already has. Two entries with one name are
+ * merged by a compile, and then the new address of a server gets the old credentials.
+ */
+export function withoutOwnEntries(
+  blocks: readonly ForeignBlock[],
+  facts: ProjectFacts,
+  warnings: string[]
+): ForeignBlock[] {
+  return blocks.flatMap((block) => {
+    const names = Object.keys(block.entries);
+    if (facts.problem !== undefined) {
+      warnings.push(
+        `These entries were left out: ${block.label} ${names.join(', ')}. The project does not ` +
+          `resolve, so it is not known which names it has: ${facts.problem}. Run prs validate, ` +
+          'then run prs migrate again.'
+      );
+      return [];
+    }
+    const own = new Set(facts.names(block.name));
+    const taken = names.filter((name) => own.has(name));
+    if (taken.length > 0) {
+      warnings.push(
+        `These entries were left out, because the project already has one with the same name: ` +
+          `${block.label} ${taken.join(', ')}. The existing one stays as it is.`
+      );
+    }
+    const entries = Object.entries(block.entries).filter(([name]) => !own.has(name));
+    return entries.length > 0 ? [{ ...block, entries: Object.fromEntries(entries) }] : [];
+  });
+}

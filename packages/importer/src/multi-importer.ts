@@ -5,7 +5,10 @@ import { importContent, readInstructionFile } from './importer.js';
 import { mergeSections, type SourcedSection } from './merger.js';
 import { emitModularFiles, type ModularEmitOptions } from './emitter.js';
 
-export type MultiImportOptions = ModularEmitOptions;
+export interface MultiImportOptions extends ModularEmitOptions {
+  /** The only targets which get a rule file of rulesync, by its path. The others go to all. */
+  onlyFor?: Readonly<Record<string, readonly string[]>>;
+}
 
 export interface FileReport {
   file: string;
@@ -27,7 +30,7 @@ export interface MultiImportResult {
   overallConfidence: number;
   warnings: string[];
   /** The `@guards` entries with their source files. */
-  scopedRules: { name: string; file: string }[];
+  scopedRules: { name: string; file: string; onlyFor?: readonly string[] }[];
 }
 
 export async function importMultipleFiles(
@@ -41,13 +44,14 @@ export async function importMultipleFiles(
   const sources = await Promise.allSettled(
     filePaths.map((filePath) => readInstructionFile(filePath))
   );
-  const importedPaths = collectImportablePaths(filePaths, sources);
+  const { onlyFor = {} } = options;
+  const importedPaths = collectImportablePaths(filePaths, sources, onlyFor);
 
   for (const [index, filePath] of filePaths.entries()) {
     try {
       const read = sources[index]!;
       if (read.status === 'rejected') throw read.reason;
-      const file = importSource(read.value, filePath, importedPaths);
+      const file = importSource(read.value, filePath, importedPaths, onlyFor[filePath]);
       allSections.push(...file.sections);
       perFileReports.push(file.report);
       warnings.push(...file.warnings);
@@ -69,7 +73,7 @@ export async function importMultipleFiles(
     };
   }
 
-  const mergeResult = mergeSections(allSections);
+  const mergeResult = mergeSections(allSections, options.blockFor);
   const files = emitModularFiles(mergeResult.merged, options);
 
   return {
@@ -83,6 +87,7 @@ export async function importMultipleFiles(
       .map((section) => ({
         name: section.heading,
         file: section.path!,
+        ...(onlyFor[section.path!] && { onlyFor: onlyFor[section.path!]! }),
       })),
   };
 }
@@ -91,10 +96,13 @@ export async function importMultipleFiles(
 function importSource(
   content: string,
   filePath: string,
-  importedPaths: ReadonlySet<string>
+  importedPaths: ReadonlySet<string>,
+  targets?: readonly string[]
 ): { sections: SourcedSection[]; report: FileReport; warnings: string[] } {
+  const options = targets ? { onlyFor: targets } : {};
   const stripped = stripImportedReferences(content, filePath, importedPaths);
-  const before = stripped.references.length > 0 ? importContent(content, filePath).sections : [];
+  const before =
+    stripped.references.length > 0 ? importContent(content, filePath, options).sections : [];
   // A scoped rule is imported also without text of its own, because it has a scope
   if (stripped.isPointer && !before.some((section) => section.targetBlock === 'guards')) {
     return {
@@ -103,7 +111,7 @@ function importSource(
       warnings: lostHeadingWarnings(filePath, stripped.lostHeadings),
     };
   }
-  const result = importContent(stripped.content, filePath);
+  const result = importContent(stripped.content, filePath, options);
   const { sections, emptied } =
     stripped.references.length > 0
       ? dropEmptied(result.sections, before)
@@ -127,11 +135,14 @@ function importSource(
  */
 function collectImportablePaths(
   filePaths: string[],
-  sources: PromiseSettledResult<string>[]
+  sources: PromiseSettledResult<string>[],
+  onlyFor: Readonly<Record<string, readonly string[]>>
 ): Set<string> {
   const importable = filePaths.filter((filePath, index) => {
     const source = sources[index]!;
     if (source.status === 'rejected' || source.value.trim() === '') return false;
+    // It becomes an entry, which is not always loaded
+    if (onlyFor[filePath]) return false;
     const { sections } = importContent(source.value, filePath);
     return (
       sections.some((section) => section.content.trim() !== '') &&

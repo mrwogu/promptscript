@@ -37,9 +37,39 @@ export interface MergeResult {
   overallConfidence: number;
 }
 
-export function mergeSections(sections: SourcedSection[]): MergeResult {
+/** The section in another block. A block of text does not say what a list was, so the heading does. */
+function moved(
+  section: SourcedSection,
+  blockFor: Readonly<Record<string, string>>
+): SourcedSection {
+  const targetBlock = blockFor[section.targetBlock];
+  if (targetBlock === undefined) return section;
+  const { headingLine, heading } = section;
+  return {
+    ...section,
+    targetBlock,
+    ...(LIST_BLOCKS.has(section.targetBlock) &&
+      !headingLine &&
+      heading && { headingLine: `## ${heading}` }),
+  };
+}
+
+/**
+ * Join the sections of all files by block.
+ *
+ * @param sections - Sections of all files
+ * @param blockFor - Another block for the sections of a block
+ */
+export function mergeSections(
+  sections: SourcedSection[],
+  blockFor: Readonly<Record<string, string>> = {}
+): MergeResult {
+  const placed = sections.map((section) => moved(section, blockFor));
+  // With text of other blocks in it, the identity is one text like the others
+  const isJoined = Object.values(blockFor).includes('identity');
+  const losing = isJoined ? [] : losingIdentityText(placed);
   const grouped = new Map<string, SourcedSection[]>();
-  for (const s of [...sections, ...losingIdentityText(sections)]) {
+  for (const s of [...placed, ...losing.map((section) => moved(section, blockFor))]) {
     const existing = grouped.get(s.targetBlock);
     if (existing) {
       existing.push(s);
@@ -52,7 +82,7 @@ export function mergeSections(sections: SourcedSection[]): MergeResult {
   let totalDeduped = 0;
 
   for (const [block, blockSections] of grouped) {
-    if (block === 'identity') {
+    if (block === 'identity' && !isJoined) {
       merged.set(block, mergeIdentity(blockSections));
     } else if (block === 'guards') {
       merged.set(block, { ...mergeWithAttribution(blockSections), entries: blockSections });

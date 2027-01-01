@@ -230,6 +230,10 @@ universalDir: false
 
 Skills from `.agents/skills/` are used as a fallback after `.promptscript/skills/` but before the registry. Commands from `.agents/commands/` are merged into `@shortcuts` (explicit declarations take precedence).
 
+A skill, command or agent file with a generated header is the output of a compile, so it is not read
+as a source. A file which only mentions the marker, for example in a code block, is read like any
+other.
+
 Some targets, such as Codex, Amp and OpenClaw, write their skills to `.agents/skills/` too. A skill which is installed there is then already in its place. A skill is installed when the `SKILL.md` in that folder is its own source. `prs compile` writes, changes and deletes nothing in its folder, also with `--force`, and `prs compile --check` does not count the folder as out of date.
 
 So compile adds no files of `.promptscript/shared/` or listed `references` there. The targets with another skill folder get the whole skill with them. Compile warns when a listed file is missing in the folder, or a shared one which a file of the skill names with `@shared/`. To have the files there too, move the folder to `.promptscript/skills/<name>`. An update by the installer does not reach it there any more.

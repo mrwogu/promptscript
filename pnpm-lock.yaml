@@ -412,6 +412,9 @@ importers:
       vscode-languageserver-textdocument:
         specifier: 1.0.16
         version: 1.0.16
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
   packages/parser:
     dependencies:

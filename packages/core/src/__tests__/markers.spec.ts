@@ -71,6 +71,14 @@ describe('isGeneratedByPromptScript', () => {
     expect(isGeneratedByPromptScript(content)).toBe(false);
   });
 
+  it.each([
+    ['in a code block', `\`\`\`\n${HTML_MARKER}\n\`\`\`\n`],
+    ['indented', `Example:\n\n    ${YAML_MARKER}\n`],
+    ['below other text', `Notes\n${TYPESCRIPT_MARKER}\n`],
+  ])('ignores a marker %s near the top', (_name, content) => {
+    expect(isGeneratedByPromptScript(content)).toBe(false);
+  });
+
   it('returns false for hand written content', () => {
     expect(isGeneratedByPromptScript('---\nname: test\n---\n\nBody')).toBe(false);
   });

@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { resolve, dirname, basename, isAbsolute } from 'node:path';
 import {
   assertVersionPlace,
@@ -17,8 +16,10 @@ import {
   mayReadPath,
   projectRefusal,
   registryBoundOf,
+  isClosedToEditor,
 } from './repository-files.js';
 import type { Registry } from './registry.js';
+import { readSourceText } from './editor-limits.js';
 import { expandAlias } from './alias-resolver.js';
 
 /**
@@ -123,10 +124,12 @@ export class FileLoader {
       throw new ResolveError(refusal, undefined, ErrorCode.FILE_NOT_FOUND);
     }
     if (!this.mayRead(path)) {
-      assertPathIsOpen(path);
-      const reason = existsSync(path)
-        ? 'is not a file of the registry'
-        : 'is a link and its target is missing';
+      const isClosed = isClosedToEditor(path, this.registryPath, this.projectRoot);
+      if (!isClosed) assertPathIsOpen(path);
+      const reason =
+        isClosed || existsSync(path)
+          ? 'is not a file of the registry'
+          : 'is a link and its target is missing';
       throw new ResolveError(
         `Path traversal detected: ${path} ${reason}.`,
         undefined,
@@ -134,7 +137,7 @@ export class FileLoader {
       );
     }
     try {
-      return await readFile(path, 'utf-8');
+      return await readSourceText(path);
     } catch (err) {
       if (isMissingFile(err)) {
         throw new FileNotFoundError(path);

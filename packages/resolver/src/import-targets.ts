@@ -18,11 +18,18 @@ function placeOf({ raw, loc }: WrittenImport): string {
 export class ImportTargets {
   private readonly own = new Map<string, string>();
   private readonly imported = new Set<ImportTargets>();
+  /**
+   * The file of this result, when it was found in a registry and not accepted.
+   *
+   * @internal
+   */
+  refused?: string;
 
   /**
    * The file of an import, or the folder when it imports one. An import which the resolver
-   * did not find or refused has none. It is a path of this machine, also in the cache of the
-   * registries, so it is for opening the file and not for the text of a message.
+   * did not find has none, and so has a path or a link which it refused. A file which it did not
+   * accept, such as a too large one, is still known. It is a path of this machine, also in the
+   * cache of the registries, so it is for opening the file and not for the text of a message.
    */
   targetOf(path: WrittenImport): string | undefined {
     const place = placeOf(path);

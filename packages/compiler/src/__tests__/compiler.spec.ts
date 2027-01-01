@@ -25,6 +25,8 @@ const mockClearCache = vi.fn();
 
 vi.mock('@promptscript/resolver', async (importOriginal) => ({
   repositoryKey: (await importOriginal<typeof import('@promptscript/resolver')>()).repositoryKey,
+  assertVerifiedResolution: (await importOriginal<typeof import('@promptscript/resolver')>())
+    .assertVerifiedResolution,
   findLockedDependency: (await importOriginal<typeof import('@promptscript/resolver')>())
     .findLockedDependency,
   findLockedReference: (await importOriginal<typeof import('@promptscript/resolver')>())

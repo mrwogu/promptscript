@@ -5,12 +5,13 @@ import {
   type PromptScriptConfig,
   type RegistryManifest,
   type TargetEntry,
+  type UserConfig,
 } from '@promptscript/core';
 import { stringify as stringifyYaml } from 'yaml';
 import { type CliServices, createDefaultServices } from '../services.js';
 import { PROMPTSCRIPT_SKILL_CONTENT } from '../generated/promptscript-skill.js';
 
-import { importMultipleFiles } from '@promptscript/importer';
+import { importMultipleFiles, type MultiImportResult } from '@promptscript/importer';
 import type { InitOptions } from '../types.js';
 import { createSpinner, ConsoleOutput, getContext, setContext } from '../output/console.js';
 import { detectProject, type ProjectInfo } from '../utils/project-detector.js';
@@ -21,6 +22,7 @@ import {
   formatDetectionResults,
   formatMigrationHint,
   hasMigrationCandidates,
+  type AIToolsDetection,
   type AIToolTarget,
   type MigrationCandidate,
 } from '../utils/ai-tools-detector.js';
@@ -33,9 +35,31 @@ import { generateMigrationPrompt } from '../utils/migration-prompt.js';
 import {
   assertSafeWritePath,
   executeWritePlan,
+  type PlannedFile,
   type PlannedWrite,
   type WritePlanResult,
 } from '../utils/write-plan.js';
+import {
+  printForeignNotes,
+  printForeignSteps,
+  printRulesOnly,
+  targetNames,
+  type ForeignProject,
+  type ForeignSource,
+  type RulePlan,
+  byFullPath,
+  RULES_FOR_ALL,
+} from '../migrate-sources/foreign-project.js';
+import { TARGET_LIST_SYNTAX } from '../utils/needed-syntax.js';
+import { migratedProject, onCurrentFiles, staleNotes } from '../migrate-sources/entry-file.js';
+import { filesOfBlocks } from '../migrate-sources/foreign-blocks.js';
+import {
+  folderNotes,
+  agentLimitNotes,
+  unwrittenNotes,
+  withForeignSettings,
+} from '../migrate-sources/foreign-targets.js';
+import { permissionWarnings, withPermissions } from '../migrate-sources/foreign-permissions.js';
 import { FormatterRegistry } from '@promptscript/formatters';
 import { findPrettierConfig } from '../prettier/loader.js';
 import { hooksCommand } from './hooks.js';
@@ -141,6 +165,14 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     const projectInfo = await detectProject(services);
     const aiToolsDetection = await detectAITools(services);
 
+    // Named files are taken also when the other rules tool writes them
+    const { migrationCandidates, outputs = [] } = aiToolsDetection;
+    migrationCandidates.push(
+      ...outputs.filter(({ path }) => options._migrateFiles?.includes(path))
+    );
+
+    const foreign = options._migrateRulesOnly ? undefined : aiToolsDetection.foreign;
+
     let migrationMode: 'static' | 'llm' | 'skip' | 'none' = 'none';
 
     if (hasMigrationCandidates(aiToolsDetection)) {
@@ -180,35 +212,76 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       }
     }
 
+    if (foreign && migrationMode === 'llm') printRulesOnly(foreign);
+    if (foreign && ['static', 'llm'].includes(migrationMode)) printForeignNotes(foreign);
+    const taken = migrationMode === 'static' ? foreign : undefined;
+    // Off stays off, also when only the rules or nothing of the other tool is taken
+    const offTargets = aiToolsDetection.foreign?.offTargets ?? [];
+    // Named files and a prompt bring nothing else, but a project without a tool needs targets
+    const isRulesOnly = options._migrateRulesOnly === true || migrationMode === 'llm';
+    const isWithoutTools = aiToolsDetection.detected.every((name) => offTargets.includes(name));
+    const named = isRulesOnly && isWithoutTools ? aiToolsDetection.foreign : taken;
+    const known = withForeignTargets(options, aiToolsDetection, named, offTargets);
+
     // Resolve configuration (interactive or from CLI args)
     const resolved = await resolveConfig(
-      options,
+      known.options,
       projectInfo,
-      aiToolsDetection,
+      known.detection,
       prettierConfigPath,
       manifest,
-      services
+      services,
+      offTargets
     );
     const config = withoutLogins(resolved);
     config.targets = Array.from(new Set(config.targets));
     validateTargets(config.targets);
     validateProjectMetadata(config);
     validateDirectives(config);
+    const isMigrated = migrationMode === 'static' || migrationMode === 'llm';
+    const requestedPaths = options._migrateFiles?.length
+      ? options._migrateFiles
+      : aiToolsDetection.migrationCandidates.map(({ path }) => path);
+    // Also when only some rules are taken, because each one keeps its targets
+    const rulePlan =
+      aiToolsDetection.foreign && isMigrated
+        ? aiToolsDetection.foreign.planRules(
+            parseTargetEntries(withRuleVersions(config.targets)),
+            requestedPaths
+          )
+        : RULES_FOR_ALL;
+    printForeignNotes(rulePlan);
+    // A prompt has no place for the targets of a rule
+    const omitted = new Set([
+      ...rulePlan.leftOut,
+      ...(migrationMode === 'llm' ? Object.keys(rulePlan.onlyFor) : []),
+    ]);
+    aiToolsDetection.migrationCandidates = aiToolsDetection.migrationCandidates.filter(
+      ({ path }) => !omitted.has(path)
+    );
+    const project = await taken?.read(config.targets);
+    if (project) printForeignNotes(project);
 
-    const writes: PlannedWrite[] = [
+    const planned: PlannedFile[] = [
       { path: existingConfigPath ?? 'promptscript.yaml', content: generateConfig(config) },
     ];
     let importedFiles: Map<string, string> | undefined;
     if (migrationMode === 'static') {
-      const imported = await handleStaticMigration(
-        aiToolsDetection.migrationCandidates,
+      const imported = await importProject(
+        aiToolsDetection,
         config,
+        projectInfo,
         options,
-        services
+        services,
+        rulePlan.onlyFor
       );
       importedFiles = imported.files;
-      writes[0]!.content = configForImport(config, imported.scopedRules, services.cwd);
-      for (const [fileName, content] of importedFiles) {
+      planned[0]!.content = configForImport(config, imported.scopedRules, services.cwd, project);
+      printForeignNotes({
+        notes: await folderNotes(parseTargetEntries(config.targets), services),
+      });
+      if (project) planned.push(...project.files, ...filesOfBlocks(project.blocks));
+      for (const fileName of importedFiles.keys()) {
         if (
           fileName.includes('/') ||
           fileName.includes('\\') ||
@@ -217,10 +290,10 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
         ) {
           throw new Error(`Importer returned unsafe output path: ${fileName}`);
         }
-        writes.push({ path: `.promptscript/${fileName}`, content });
       }
+      planned.push(...(await programWrites(imported, aiToolsDetection, project, config, services)));
     } else {
-      writes.push({
+      planned.push({
         path: '.promptscript/project.prs',
         content: generateProjectPs(config, projectInfo),
       });
@@ -230,11 +303,12 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     let migrationPromptCopied = false;
     if (migrationMode === 'llm') {
       migrationPrompt = prepareLlmMigration(aiToolsDetection.migrationCandidates, options);
-      writes.push({ path: '.promptscript/migration-prompt.md', content: migrationPrompt });
+      planned.push({ path: '.promptscript/migration-prompt.md', content: migrationPrompt });
     }
 
     const skillWrites = getSkillWrites(config.targets);
-    writes.push(...skillWrites);
+    planned.push(...skillWrites);
+    const writes = await onCurrentFiles(planned, services);
 
     const existingPaths = writes.map((write) => write.path).filter((path) => fs.existsSync(path));
     let shouldBackup = options.backup === true;
@@ -266,11 +340,18 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     const writeResult = await executeWritePlan(writes, services, {
       dryRun: options.dryRun,
       force: options.force === true || shouldBackup,
+      trustsMarker: (path) =>
+        migrationMode !== 'static' || skillWrites.some((write) => write.path === path),
     });
+    const stale =
+      migrationMode === 'static' && !options._migrateRulesOnly
+        ? await staleNotes(writes, services)
+        : [];
 
     if (options.dryRun) {
       spinner.succeed('PromptScript initialization plan ready');
       showWritePlan(writeResult);
+      printForeignNotes({ notes: stale });
       return;
     }
 
@@ -311,6 +392,7 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     }
 
     spinner.succeed('PromptScript initialized');
+    printForeignNotes({ notes: stale });
 
     // Show summary
     ConsoleOutput.newline();
@@ -378,6 +460,7 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       ConsoleOutput.muted('1. Review imported .promptscript/ files');
       ConsoleOutput.muted('2. Run: prs validate --strict');
       ConsoleOutput.muted('3. Run: prs compile');
+      if (project) printForeignSteps(project);
     } else {
       ConsoleOutput.muted('1. Edit .promptscript/project.prs to customize your AI instructions');
       ConsoleOutput.muted('2. Run: prs compile');
@@ -466,6 +549,47 @@ export async function selectMigrationStrategy(services: CliServices): Promise<'s
   return strategy as 'static' | 'llm';
 }
 
+/** The other tool knows which targets the project has, files on disk only hint at them. */
+function withForeignTargets(
+  options: InitOptions,
+  detection: AIToolsDetection,
+  foreign: ForeignSource | undefined,
+  offTargets: readonly string[]
+): { options: InitOptions; detection: AIToolsDetection } {
+  const targets = foreign ? targetNames(foreign) : [];
+  if (targets.length === 0) {
+    const detected = detection.detected.filter((name) => !offTargets.includes(name));
+    return { options, detection: { ...detection, detected } };
+  }
+  return {
+    options: options.yes && !options.targets ? { ...options, targets } : options,
+    detection: { ...detection, detected: targets },
+  };
+}
+
+/** A project of another tool can have skills and servers, but no rules. */
+async function importProject(
+  detection: AIToolsDetection,
+  config: ResolvedConfig,
+  projectInfo: ProjectInfo,
+  options: InitOptions,
+  services: CliServices,
+  onlyFor: RulePlan['onlyFor']
+): Promise<Pick<MultiImportResult, 'files' | 'scopedRules'> & { hasRules: boolean }> {
+  if (detection.migrationCandidates.length > 0) {
+    const result = await handleStaticMigration(
+      detection.migrationCandidates,
+      config,
+      options,
+      services,
+      onlyFor
+    );
+    return { ...result, hasRules: true };
+  }
+  const project = generateProjectPs(config, projectInfo);
+  return { files: new Map([['project.prs', project]]), scopedRules: [], hasRules: false };
+}
+
 /**
  * Handle static (deterministic) migration of instruction files.
  */
@@ -473,7 +597,8 @@ async function handleStaticMigration(
   candidates: MigrationCandidate[],
   config: ResolvedConfig,
   options: InitOptions,
-  services: CliServices
+  services: CliServices,
+  onlyFor: RulePlan['onlyFor']
 ): Promise<Awaited<ReturnType<typeof importMultipleFiles>>> {
   // If specific files were requested (prs migrate --files), filter candidates
   const effectiveCandidates =
@@ -505,6 +630,7 @@ async function handleStaticMigration(
       {
         projectName: config.projectId,
         syntaxVersion: getLatestSyntaxVersion(),
+        onlyFor: byFullPath(onlyFor, services.cwd),
       }
     );
 
@@ -614,7 +740,8 @@ async function resolveConfig(
   aiToolsDetection: Awaited<ReturnType<typeof detectAITools>>,
   prettierConfigPath: string | null,
   manifest: RegistryManifest | undefined,
-  services: CliServices
+  services: CliServices,
+  offTargets: readonly string[] = []
 ): Promise<ResolvedConfig> {
   // If --yes flag, use all defaults (including manifest suggestions)
   if (options.yes) {
@@ -679,7 +806,7 @@ async function resolveConfig(
       registry,
       targets:
         (options.targets as AIToolTarget[]) ??
-        (userConfig.defaults?.targets as AIToolTarget[]) ??
+        defaultTargets(userConfig, offTargets) ??
         getSuggestedTargets(aiToolsDetection),
       prettierConfigPath,
     };
@@ -708,8 +835,40 @@ async function resolveConfig(
     aiToolsDetection,
     prettierConfigPath,
     manifest,
-    services
+    services,
+    offTargets
   );
+}
+
+/** The targets of the user, without those which another rules tool turns off in this project. */
+export function defaultTargets(
+  { defaults }: UserConfig,
+  offTargets: readonly string[]
+): AIToolTarget[] | undefined {
+  const targets = defaults?.targets?.filter((name) => !offTargets.includes(name));
+  return targets?.length === 0 ? undefined : targets;
+}
+
+/** The files of the program. */
+async function programWrites(
+  imported: Awaited<ReturnType<typeof importProject>>,
+  detection: AIToolsDetection,
+  project: ForeignProject | undefined,
+  config: ResolvedConfig,
+  services: CliServices
+): Promise<PlannedFile[]> {
+  if (!detection.foreign) {
+    const files = [...imported.files];
+    return files.map(([name, content]) => ({ path: `.promptscript/${name}`, content }));
+  }
+  const syntax = getLatestSyntaxVersion();
+  const names = {
+    id: config.projectId,
+    syntax,
+    atLeast: project?.hasTargetLists ? TARGET_LIST_SYNTAX : syntax,
+  };
+  const { files, hasRules } = imported;
+  return migratedProject(files, hasRules, project?.blocks ?? [], names, services);
 }
 
 /**
@@ -721,7 +880,8 @@ async function runInteractivePrompts(
   aiToolsDetection: Awaited<ReturnType<typeof detectAITools>>,
   prettierConfigPath: string | null,
   manifest: RegistryManifest | undefined,
-  services: CliServices
+  services: CliServices,
+  offTargets: readonly string[] = []
 ): Promise<ResolvedConfig> {
   const { prompts } = services;
   ConsoleOutput.newline();
@@ -875,9 +1035,7 @@ async function runInteractivePrompts(
   // 5. Targets
   const userConfig = await loadUserAndSystemConfig();
   const configuredTargets =
-    (options.targets as AIToolTarget[] | undefined) ??
-    (userConfig.defaults?.targets as AIToolTarget[] | undefined) ??
-    [];
+    (options.targets as AIToolTarget[] | undefined) ?? defaultTargets(userConfig, offTargets) ?? [];
   if (configuredTargets.length > 0) {
     validateTargets(configuredTargets);
   }
@@ -1020,9 +1178,24 @@ function getTargetSkillDir(
 }
 
 /** The new config, with the versions that write the imported scoped rules. */
-function configForImport(config: ResolvedConfig, rules: ScopedRule[], cwd: string): string {
-  const targets = rules.length > 0 ? withRuleVersions(config.targets) : config.targets;
-  for (const warning of scopedRuleWarning(rules, cwd, parseTargetEntries(targets))) {
+function configForImport(
+  config: ResolvedConfig,
+  rules: ScopedRule[],
+  cwd: string,
+  foreign?: ForeignProject
+): string {
+  const versioned = rules.length > 0 ? withRuleVersions(config.targets) : config.targets;
+  const targets = foreign
+    ? withPermissions(withForeignSettings(versioned, foreign), foreign.permissions)
+    : versioned;
+  const parsed = parseTargetEntries(targets);
+  const warnings = [
+    ...scopedRuleWarning(rules, cwd, parsed),
+    ...(foreign ? agentLimitNotes(foreign, parsed) : []),
+    ...(foreign ? unwrittenNotes(foreign, parsed) : []),
+    ...(foreign ? permissionWarnings(foreign.toolName, foreign.permissions, parsed) : []),
+  ];
+  for (const warning of warnings) {
     ConsoleOutput.warn(warning);
   }
   return generateConfig(config, targets);

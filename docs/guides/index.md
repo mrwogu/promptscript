@@ -21,6 +21,7 @@ delivery:
 - [Application Prompts](application-prompts.md)
 - [Releasing Application Prompts](releases.md)
 - [Evaluating Prompts](evals.md)
+- [VS Code Extension](vscode.md)
 
 <div class="ref-list">
 
@@ -118,7 +119,7 @@ delivery:
   </div>
   <div class="ref-item__content">
     <h3>Migration</h3>
-    <p>Migrate existing AI instructions from CLAUDE.md, .cursorrules, and other formats.</p>
+    <p>Migrate existing AI instructions from CLAUDE.md, .cursorrules, Ruler, rulesync, and other formats.</p>
   </div>
   <div class="ref-item__arrow">→</div>
 </a>

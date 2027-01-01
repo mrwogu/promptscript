@@ -37,6 +37,8 @@ export interface InitOptions {
   _forceLlm?: boolean;
   /** Internal: specific files to migrate (used by prs migrate --files) */
   _migrateFiles?: string[];
+  /** Internal: leave out skills, agents, servers and targets of another rules tool */
+  _migrateRulesOnly?: boolean;
 }
 
 /**

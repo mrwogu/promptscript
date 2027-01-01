@@ -287,6 +287,8 @@ For an initialized project:
 - Every effective top-level or build-profile entry gains one idempotent `@use` for the migrated
   project.
 - AI-assisted mode writes `.promptscript/migration-prompt.md` and installs the PromptScript skill.
+- Static import stops before it writes when it would change another existing file. `--force` or
+  `--backup` replaces it.
 - Existing instruction files remain unchanged.
 - No hooks are installed.
 
@@ -306,10 +308,17 @@ The reference stays in these cases:
 
 Files that only reference each other are an error. `prs init` uses the same rules.
 
+A `.ruler/` or `.rulesync/` folder is read as a whole project: rules, skills, subagents, MCP servers
+and the targets of its config, for rulesync also commands, hooks and permissions. What has no equal
+is named in a warning. See [Migrate from Ruler](../guides/migrate-from-ruler.md) and
+[Migrate from rulesync](../guides/migrate-from-rulesync.md). With `--files` or `--llm` only the rule files
+are used.
+
 `@identity` holds the longest identity. Paragraphs that only another identity has go to
 `@context`, so no text is lost.
 
-No detected candidates means success with zero writes. An empty interactive selection cancels
+Neither a detected candidate nor anything to take from a Ruler or rulesync project means success
+with zero writes. An empty interactive selection cancels
 successfully with zero writes. Unknown `--files`, unreadable inputs, or conflicting outputs fail
 before any project file is changed. Human-readable output uses stderr. Explicit `--llm` writes the
 generated prompt to stdout for shell pipelines.
@@ -937,6 +946,10 @@ A value which is gone has no entry. The value which had it gets a `removed` step
 field or a text away. The text output shows it as `took away <path> <- <source>`. An equal text
 which a list has only once after a merge is not removed.
 
+Two files can set a field to the same value. Then `source` is the place whose value is used, so a
+change there changes the result. It is the same place as for two different values. A list, a map and
+the text of a block are joined from both files, so they have no such place. The fields of a map do.
+
 When a `SKILL.md` file gives another value to a field of a skill, the step has the action `replaced`
 and names the place in this file.
 
@@ -1228,13 +1241,13 @@ prs import <file> [options]
 
 **Options:**
 
-| Option                  | Description                                     | Default         |
-| ----------------------- | ----------------------------------------------- | --------------- |
-| `-f, --format <format>` | Source format (claude, github, cursor, generic) | Auto-detected   |
-| `-o, --output <dir>`    | Output directory                                | `.promptscript` |
-| `--dry-run`             | Preview output without writing files            |                 |
-| `--validate`            | Run roundtrip validation after import           |                 |
-| `--force`               | Overwrite an existing `imported.prs` output     |                 |
+| Option                  | Description                                               | Default         |
+| ----------------------- | --------------------------------------------------------- | --------------- |
+| `-f, --format <format>` | Source format (claude, github, cursor, rulesync, generic) | Auto-detected   |
+| `-o, --output <dir>`    | Output directory                                          | `.promptscript` |
+| `--dry-run`             | Preview output without writing files                      |                 |
+| `--validate`            | Run roundtrip validation after import                     |                 |
+| `--force`               | Overwrite an existing `imported.prs` output               |                 |
 
 **Examples:**
 

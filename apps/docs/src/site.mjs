@@ -12,6 +12,7 @@ export const SIDEBAR = [
       { label: 'Getting Started', slug: 'getting-started' },
       { label: 'Skill, Agent and MCP Server', slug: 'guides/first-capabilities' },
       { label: 'Why PromptScript', slug: 'guides/vs-manual' },
+      { label: 'What Is New in 2.1', slug: 'guides/whats-new-2-1' },
       { label: 'What Is New in 2.0', slug: 'guides/whats-new-2-0' },
       { label: 'Tutorial: Team Layers', slug: 'tutorial' },
       { label: 'Tutorial: Checkout Service', slug: 'examples/real-life-checkout-service' },
@@ -24,6 +25,8 @@ export const SIDEBAR = [
     label: 'Migrate',
     items: [
       { label: 'Import Existing Instructions', slug: 'guides/import' },
+      { label: 'Migrate from Ruler', slug: 'guides/migrate-from-ruler' },
+      { label: 'Migrate from rulesync', slug: 'guides/migrate-from-rulesync' },
       { label: 'Migration Guide', slug: 'guides/migration' },
       { label: 'AI-Assisted Migration', slug: 'guides/ai-migration-best-practices' },
       { label: 'Upgrade 1.15 to 1.16', slug: 'guides/upgrade-1-15-to-1-16' },

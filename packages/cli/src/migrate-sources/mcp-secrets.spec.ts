@@ -1,0 +1,462 @@
+import { describe, expect, it } from 'vitest';
+import {
+  canCommandHaveSecret,
+  canHaveSecret,
+  entryValue,
+  newVariable,
+  withVariable,
+} from './mcp-secrets.js';
+
+describe('canHaveSecret', () => {
+  it.each([
+    'https://example.com/mcp?page=2#top',
+    'https://example.com:8080/@scope/tool',
+    'https://user:${PASS}@example.com/?token=${TOKEN}',
+    'https://${TOKEN}@example.com',
+    'https://${USER}:${PASS}@example.com',
+    'https://mcp.supabase.com/mcp?project_ref=abcdefghijklmnopqrst&features=docs%2Cdatabase',
+    'https://hooks.slack.com/services/${SLACK_PATH}',
+    'https://api.telegram.org/bot${BOT}/getMe',
+    'npx -y @modelcontextprotocol/server-filesystem ./docs',
+    'uvx --from git+https://github.com/x/serena@v1.0 serena start-mcp-server',
+    'uvx --from git+ssh://git@github.com/x/y serena',
+    `docker run -i --rm -e API_KEY -u 1000:1000 ghcr.io/x/y@sha256:${'a1'.repeat(32)}`,
+    'npx mcp-remote https://example.com/mcp --header "Authorization: Bearer ${TOKEN}"',
+    'server --key-file /etc/x.pem --secrets-dir ./s --tokenizer=cl100k --no-auth --author x',
+    'server --token ${input:token} --max-tokens=4096',
+    'npm run start -- --port 80',
+    'curl -H "Authorization: Bearer $TOKEN" x',
+    'curl -u "$USER:$PASS" https://example.com',
+    'TOKEN=; run fast',
+    'curl "https://example.com/mcp?token=$TOKEN"; run',
+    'https://example.com/mcp?token=${TOKEN}&page=2',
+    'TOKEN=$TOKEN; curl https://example.com/mcp',
+    'API_KEY="${KEY}" run --token $TOKEN',
+    'export GITHUB_TOKEN=$(gh auth token); ./guard.sh',
+    'gh auth token | docker login ghcr.io -u bot --password-stdin',
+    'session_id=$(echo "$INPUT" | jq -r .session_id)',
+    'export TOKEN=`gh auth token`',
+    'token="${TOKEN:-}"; login "$token"',
+    `curl -d '{"token": "'"$token"'"}' x`,
+    'sshpass -p "$PASS" ssh host',
+    'exec server --endpoint=https://"$HOST"/mcp',
+  ])('takes %s, which has no literal secret', (text) => {
+    expect(canHaveSecret(text)).toBe(false);
+  });
+
+  it.each([
+    'https://abc@example.com/x',
+    `echo ${'://a:b'.repeat(20_000)}`,
+    'https://bob:abc@example.com/x',
+    'redis://bob:a/b?c@db/0',
+    'https://example.com/#access_token=abc',
+    'https://example.com/mcp?api%5Fkey=part1?part2',
+    'https://example.com/mcp?%61pi_key=abc',
+    'https://example.com/mcp?x=%zz',
+    'https://example.com/mcp?api%255Fkey=abc',
+    'https://example.com/mcp?q=%67hp_abc0123456789',
+    'https://example.com/s/MjRhZjQ3OWItNzJhMy00/mcp',
+    'https://example.com/s/0c9f1a52-7b1e-4c55-9f0e-1f2a3b4c5d6e/mcp',
+    'https://hooks.slack.com/services/T0/B0/abc',
+    'https://example.com/x?u=https%3A%2F%2Fhooks.slack.com%2Fservices%2FT0',
+    'https://discordapp.com/api/v10/webhooks/12/abc',
+    'https://api.telegram.org/bot12:abc/sendMessage',
+    'https://x.webhook.office.com/webhookb2/abc',
+    'docker -e API_KEY=abc x',
+    'server --env=API_KEY=abc',
+    'server --api-key abc',
+    'server --token -abc',
+    'server --key=${KEY}abc',
+    'server sk-abcdefghijklmnop',
+    'curl --user ci:example-password https://example.com/status',
+    'curl -su ci:abc https://example.com',
+    'curl -uci:abc https://example.com',
+    'curl -H "X-Other: Bearer abc" x',
+    'curl -H "Authorization: Basic abc" x',
+    'sshpass -p abc ssh host',
+    'mysql -pabc db',
+    'echo abc | docker login -u bot --password-stdin',
+    'echo abc | sudo -S reboot',
+    'run --token "a b"',
+    'run --pass"word" abc',
+    'TOKEN="${TOKEN:-abc}" run',
+    "API_KEY='$!Zk8qLm2Xv9' run",
+    "API_KEY='$ecret' run",
+    String.raw`API_KEY="\$ecret" run`,
+    `curl -d '{"password": "abc"}' x`,
+    'X=$(curl -H "Authorization: Bearer abc" x)',
+    'jdbc:postgresql://h/db?password=abc',
+    'Server=h;Password=abc',
+    'https://example.com/mcp?token=&Kite9!',
+    'https://example.com/mcp?token=${TOKEN},demo',
+    'https://example.com/mcp?token=${TOKEN};demo',
+    'https://example.com/mcp?token=${TOKEN}|demo',
+    'https://example.com/mcp?token=${TOKEN}%2Cdemo',
+    'npx mcp-remote https://example.com/mcp?page=2&token=${TOKEN},demo',
+    'https://example.com/mcp?auth[key]=true',
+    'https://example.com/mcp?sessionToken=1',
+    'run --password=;abc',
+    'run --password = true',
+  ])('does not take %s', (text) => {
+    expect(canHaveSecret(text)).toBe(true);
+  });
+
+  it('takes no text which is too long to check', () => {
+    expect(canHaveSecret('a='.repeat(50_000))).toBe(true);
+    expect(canHaveSecret('a'.repeat(100_000))).toBe(true);
+    expect(canHaveSecret('mysql '.repeat(20_000))).toBe(true);
+  });
+});
+
+describe('canCommandHaveSecret', () => {
+  it.each([
+    ['server', '--password=&Kite9!'],
+    ['server', '--password', '&Kite9!'],
+    ['server', '--password', '--x'],
+    ['server', '--password', 'true'],
+    ['server', '--token=${TOKEN}&abc'],
+    ['server', 'dbPassword=;'],
+    ['server', '--header', 'X-Api-Key: ,abc'],
+    ['server', 'set', 'token', '(abc)'],
+    ['sh', '-c', 'server --password=&Kite9!'],
+  ])('does not take %s %s %s %s', (...parts) => {
+    expect(canCommandHaveSecret(parts)).toBe(true);
+  });
+
+  it.each([
+    ['server', '--password=${PASSWORD}'],
+    ['server', '--password', '${PASSWORD}', '--port', '80'],
+    ['server', '--header', 'Authorization: Bearer ${TOKEN}'],
+    ['server', '--password='],
+    ['npx', '-y', '@example/token-server'],
+  ])('takes %s %s %s %s', (...parts) => {
+    expect(canCommandHaveSecret(parts)).toBe(false);
+  });
+});
+
+describe('a short option for a password', () => {
+  it.each(['db-mcp -u bob -p demo', 'db-mcp -p=demo'])('is found in %s', (line) => {
+    expect(canCommandHaveSecret(line.split(' '))).toBe(true);
+  });
+
+  it.each([
+    'docker run -p 8080:80 x',
+    'server -p 3000',
+    'db-mcp -p $PASS',
+    'npx -y -p @scope/tool tool',
+    'npx -p tool run',
+    'serve -p ./docs',
+  ])('is not seen in %s', (line) => {
+    expect(canCommandHaveSecret(line.split(' '))).toBe(false);
+  });
+});
+
+/** Each pair differs in one thing only. */
+describe('a password beside a reference', () => {
+  it.each([
+    ['https://${USER}:${PASS}@example.com', 'https://${USER}:demo@example.com'],
+    ['https://bob:${PASS}@example.com', 'https://bob:${PASS}demo@example.com'],
+    ['https://bob:${PASS}@example.com/x', 'https://bob:${PASS},a/b@example.com/x'],
+    ['https://${HOST}:${PORT}/@scope/x', 'https://${HOST}:demo/@scope/x'],
+    ['${USER}:${PASS}@db:5432/x', '${USER}:demo@db:5432/x'],
+    ['bob:${PASS}@db:5432/x', 'bob:${PASS}demo@db:5432/x'],
+    ['bob:${PASS}@${HOST}/x', 'bob:demo@${HOST}/x'],
+    ['curl -u ${USER}:${PASS} x', 'curl -u ${USER}:demo x'],
+    ['curl -u bob:${PASS} x', 'curl -u bob:${PASS}demo x'],
+    ['curl -u "$USER:$PASS"; run', 'curl -u "$USER:demo"; run'],
+    ['curl --user ${USER}:${PASS} x', 'curl --user ${USER}:demo x'],
+    ['curl --user bob:${PASS} x', 'curl --user bob:${PASS}demo x'],
+    ['mysql -p${PASS} db', 'mysql -p${PASS}demo db'],
+    ['sshpass -p ${PASS} ssh x', 'sshpass -p ${PASS}demo ssh x'],
+    ['redis-cli -p 6379', 'redis-cli -a 6379'],
+    ['redis-cli -a ${PASS} -p 6379', 'redis-cli -a ${PASS}demo -p 6379'],
+    ['docker run -u 1000:1000 x', 'docker run -u 1000:1000demo x'],
+    ['docker run --user=1000:1000 x', 'curl --user=1000:1000 x'],
+    ['docker exec --user 1000:1000 x', 'docker login --user 1000:1000 x'],
+    ['podman run -u 1000:1000 x', 'podman run x curl -u 1000:1000 y'],
+    ['podman exec -u1000:1000 x', 'curl -u1000:1000 x'],
+    ['docker run -itu 1000:1000 x', 'curl -su 1000:1000 x'],
+    ['docker compose run --rm -u 1000:1000 x', 'docker run --rm x -u 1000:1000'],
+    ['a && /bin/docker run -u 1000:1000 x', 'docker run x && curl -u 1000:1000 y'],
+    ['docker run -v $(pwd):/x -u 1000:1000 y', 'docker run -v $(curl -u 1000:1000 x):/x y'],
+    ['docker run -p8080:80 --name x -u 1000:1000 y', 'docker run --name -u 1000:1000 y'],
+    ['docker run \\\n  -u 1000:1000 x', 'curl \\\n  -u 1000:1000 x'],
+    ['docker run --name=x -u 1000:1000 y', 'docker run --unknown x -u 1000:1000 y'],
+    ['docker run -u  1000:1000 x', 'curl -u  1000:1000 x'],
+    ['docker run -u 1000:1000 x', 'docker run --proxy-user 1000:1000 x'],
+    ['docker run -u $(id -u):$(id -g) x', 'docker run -u $(id -u):demo x'],
+  ])('takes %s, but not %s', (valid, literal) => {
+    expect(canHaveSecret(valid)).toBe(false);
+    expect(canHaveSecret(literal)).toBe(true);
+  });
+
+  it.each([
+    ['${USER}:${PASS}', '${USER}:demo', 'unsure'],
+    ['${USER}', '${USER}:demo', 'unsure'],
+    ['${USER}:', '${USER}:demo', 'unsure'],
+    ['bob:${PASS}', 'bob:${PASS}demo', 'unsure'],
+    ['bob:${PASS}', 'bob:demo', 'secret'],
+    ['bob', 'bob:demo', 'secret'],
+  ])('keeps the login %s, but not %s', (valid, literal, kind) => {
+    expect(entryValue('LOGIN', valid)).toBe('plain');
+    expect(entryValue('LOGIN', literal)).toBe(kind);
+  });
+
+  it('is found in a long text within a second', () => {
+    const start = performance.now();
+    for (const part of [
+      '${A}:',
+      'a:${A}',
+      '-u ${A}',
+      'a:b',
+      '-p ',
+      '://a:${A}/',
+      '-u 1:2 ',
+      'docker run -u 1:2 ',
+    ]) {
+      const text = part.repeat(8192 / part.length);
+      canHaveSecret(text);
+      canCommandHaveSecret([text]);
+    }
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('is found in many texts with a lot of names', () => {
+    const start = performance.now();
+    for (let count = 0; count < 10; count += 1) canHaveSecret('a:'.repeat(4095));
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+});
+
+/** Each pair differs in one thing only. */
+describe('the command which has the option -p', () => {
+  it.each([
+    [
+      ['npx', '-p', 'demo', 'run'],
+      ['npx', 'run', '-p', 'demo'],
+    ],
+    [
+      ['npx', '-y', '-p', 'demo'],
+      ['npx', '--', '-p', 'demo'],
+    ],
+    [
+      ['npx', '-p', 'a', '-p', 'demo'],
+      ['npx', '-y', 'a', '-p', 'demo'],
+    ],
+    [
+      ['npx', 'tsc', '-p', 'demo'],
+      ['npx', 'db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['npm', 'exec', '-p', 'demo'],
+      ['npm', 'start', '-p', 'demo'],
+    ],
+    [
+      ['mkdir', '-p', 'demo'],
+      ['db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['mkdir', 'x', '-p', 'demo'],
+      ['db-mcp', 'mkdir', '-p', 'demo'],
+    ],
+    [
+      ['mkdir', '-p', 'demo'],
+      ['/opt/npm/db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['/bin/mkdir', '-p', 'demo'],
+      ['/bin/db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['cmd', '/c', 'npx.cmd', '-p', 'demo'],
+      ['cmd', '/c', 'db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['env', 'A=b', 'npx', '-p', 'demo'],
+      ['env', 'A=npx', 'db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['sudo', '-E', 'mkdir', '-p', 'demo'],
+      ['sudo', '-E', 'db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['sh', '-c', 'mkdir -p demo'],
+      ['sh', '-c', 'db-mcp -p demo'],
+    ],
+    [
+      ['sh', '-c', 'mkdir -p demo'],
+      ['sh', '-x', 'mkdir -p demo'],
+    ],
+    [
+      ['sh', '-c', 'cd x && mkdir -p demo'],
+      ['sh', '-c', 'mkdir x && db-mcp -p demo'],
+    ],
+    [['cd x; mkdir -p demo'], ['mkdir x; db-mcp -p demo']],
+    [['cd x\nmkdir -p demo'], ['mkdir x\ndb-mcp -p demo']],
+    [
+      ['Read', 'Bash(mkdir -p demo)'],
+      ['Read', 'Bash(db-mcp -p demo)'],
+    ],
+    [
+      ['db-mcp', '-p=${PASS}'],
+      ['db-mcp', '-p=demo'],
+    ],
+    [
+      ['db-mcp', '-p'],
+      ['db-mcp', '-p', 'demo'],
+    ],
+  ])('takes %j, but not %j', (valid, literal) => {
+    expect(canCommandHaveSecret(valid)).toBe(false);
+    expect(canCommandHaveSecret(literal)).toBe(true);
+  });
+
+  it.each([
+    [
+      ['db-mcp', '-p=${PASS}'],
+      ['db-mcp', '-p=${PASS}demo'],
+    ],
+    [
+      ['db-mcp', '-p', '${PASS}'],
+      ['db-mcp', '-p', '${PASS}1234'],
+    ],
+    [
+      ['docker', '-p', '${PORT}:80'],
+      ['docker', '-p', '${PORT}:demo'],
+    ],
+    [
+      ['docker', '-p', '127.0.0.1:${PORT}:80'],
+      ['docker', '-p', '127.0.0.1:${PORT}80'],
+    ],
+    [
+      ['docker', '-p', '127.0.0.1:8080:80'],
+      ['docker', '-p', '127.0.0.1:demo:80'],
+    ],
+    [
+      ['serve', '-p', '${DIR}/x'],
+      ['serve', '-p', '${DIR}x'],
+    ],
+    [
+      ['uvx', '-p', '3.12'],
+      ['uvx', '-p', '3.12demo'],
+    ],
+    [
+      ['redis-cli', '-p', '6379'],
+      ['redis-cli', '-p', 'demo'],
+    ],
+  ])('takes the value in %j, but not in %j', (valid, literal) => {
+    expect(canCommandHaveSecret(valid)).toBe(false);
+    expect(canCommandHaveSecret(literal)).toBe(true);
+  });
+
+  it.each([
+    [
+      ['sh', '-c', 'mkdir -p x;run'],
+      ['sh', '-c', 'mkdir -p x;db-mcp -p demo'],
+    ],
+    [
+      ['sh', '-c', 'mkdir -p x&&run'],
+      ['sh', '-c', 'mkdir -p x&&db-mcp -p demo'],
+    ],
+    [
+      ['sh', '-c', 'mkdir -p x|run'],
+      ['sh', '-c', 'mkdir -p x|db-mcp -p demo'],
+    ],
+    [
+      ['sh', '-c', 'mkdir -p "$(run x)"'],
+      ['sh', '-c', 'mkdir -p "$(db-mcp -p demo)"'],
+    ],
+    [
+      ['sh', '-c', 'mkdir -p `run x`'],
+      ['sh', '-c', 'mkdir -p `db-mcp -p demo`'],
+    ],
+    [['mkdir -p demo'], ['db-mcp "a;mkdir" -p demo']],
+    [
+      ['cmd', '/c', 'cd', 'x', '&&', 'npx', '-p', 'demo'],
+      ['cmd', '/c', 'mkdir', '-p', 'x', '&&', 'db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['CMD.EXE', '/c', 'mkdir', '-p', 'x&&run'],
+      ['CMD.EXE', '/c', 'mkdir', '-p', 'x&&db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['mkdir', '-p', 'x', '&&', 'run'],
+      ['mkdir', '-p', 'x', '&&', 'db-mcp', '-p', 'demo'],
+    ],
+  ])('takes the line %j, but not %j', (valid, literal) => {
+    expect(canCommandHaveSecret(valid)).toBe(false);
+    expect(canCommandHaveSecret(literal)).toBe(true);
+  });
+
+  it('is not known without a command', () => {
+    expect(canCommandHaveSecret(['-p', 'demo'])).toBe(true);
+    expect(canCommandHaveSecret(['A=b', '-p', 'demo'])).toBe(true);
+  });
+});
+
+describe('entryValue', () => {
+  it.each([
+    ['MAX_TOKENS', '4096'],
+    ['LLM_MAX_OUTPUT_TOKENS', '4096'],
+    ['NO_AUTH', '1'],
+    ['KEYBOARD', 'us'],
+    ['AUTHOR', 'Ann'],
+    ['TOKEN', ''],
+    ['TOKEN', '${TOKEN}'],
+    ['Authorization', 'Bearer ${env:TOKEN}'],
+    ['DATABASE_URL', 'postgres://bob:${PASS}@db/x'],
+    ['OPTIONS', '-a b'],
+    ['BYPASS', 'on'],
+    ['IMAGE', `node:20@sha256:${'a1'.repeat(32)}`],
+    ['PACKAGE', 'npm:tool@1.2.3'],
+    ['LOGIN', 'bob'],
+    ['LOGIN', '${USER}:${PASS}'],
+  ])('keeps %s with "%s"', (name, text) => {
+    expect(entryValue(name, text)).toBe('plain');
+  });
+
+  it.each([
+    ['X-Access', 'demo'],
+    ['LOGIN', 'bob:demo'],
+    ['PASSWORD', '1234'],
+    ['SSHPASS', 'demo'],
+    ['DBPWD', 'demo'],
+    ['ADMINPW', 'demo'],
+    ['KEY1', 'demo'],
+    ['OPENAI_KEY2', 'demo'],
+    ['DSN', 'root:demo@tcp(db:3306)/x'],
+    ['OTHER', 'app:demo@db:5432/x'],
+    ['PASSWORD', 'true'],
+    ['PASSWORD', '&Kite9!'],
+    ['TOKEN_LIMIT', '12'],
+    ['licenseKey', 'abc'],
+    ['LICENSEKEY', 'abc'],
+    ['dbCredentials', 'none'],
+    ['CI_WEBHOOK', 'https://example.com/x'],
+    ['API_KEY', ' abc'],
+    ['API_KEY', ',abc'],
+    ['X-Other', 'Bearer abc'],
+    ['DATABASE_URL', 'postgres://bob:abc@db/x'],
+    ['PG', 'host=h password=abc'],
+  ])('replaces the whole value of %s, "%s"', (name, text) => {
+    expect(entryValue(name, text)).toBe('secret');
+  });
+
+  it('does not know how to replace a secret beside a reference', () => {
+    expect(entryValue('Authorization', 'Bearer ${PREFIX}abc')).toBe('unsure');
+  });
+});
+
+describe('newVariable', () => {
+  it('has the names of the server and the key, and is not in use', () => {
+    const taken = new Set(['A_B_API_KEY']);
+
+    expect(newVariable('a-b', 'API-KEY', taken)).toBe('A_B_API_KEY_2');
+    expect(newVariable('a.b', 'API_KEY', taken)).toBe('A_B_API_KEY_3');
+    expect(newVariable('2nd', 'KEY', taken)).toBe('_2ND_KEY');
+  });
+
+  it('stands behind the scheme of a header', () => {
+    expect(withVariable('Bearer abc', 'X')).toBe('Bearer ${X}');
+    expect(withVariable('abc', 'X')).toBe('${X}');
+  });
+});

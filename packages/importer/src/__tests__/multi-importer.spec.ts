@@ -7,6 +7,32 @@ import { importMultipleFiles } from '../multi-importer.js';
 const fixturesDir = resolve(__dirname, 'fixtures');
 
 describe('importMultipleFiles', () => {
+  it('writes a list of targets, with the syntax which it needs', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'importer-lists-'));
+    const rules = join(root, '.rulesync/rules');
+    const [one, all] = [join(rules, 'one.md'), join(rules, 'all.md')];
+    try {
+      await mkdir(rules, { recursive: true });
+      await writeFile(one, 'Only here.\n');
+      await writeFile(all, 'Read this:\n\n@one.md\n');
+
+      const { files, scopedRules } = await importMultipleFiles([one, all], {
+        projectName: 'p',
+        syntaxVersion: '1.6.0',
+        onlyFor: { [one]: ['claude', 'cursor'] },
+      });
+
+      expect(files.get('project.prs')).toContain('syntax: "1.8.0"');
+      const text = [...files.values()].join('\n');
+      expect(text).toContain('onlyFor: ["claude", "cursor"]');
+      // The other targets do not get the rule, so the reference to it stays
+      expect(text).toContain('@one.md');
+      expect(scopedRules).toEqual([{ name: 'one', file: one, onlyFor: ['claude', 'cursor'] }]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('imports multiple files and returns modular output', async () => {
     const result = await importMultipleFiles(
       [resolve(fixturesDir, 'sample-claude.md'), resolve(fixturesDir, 'sample-copilot.md')],

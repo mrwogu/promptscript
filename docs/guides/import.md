@@ -14,7 +14,11 @@ The `prs import` command converts existing AI instruction files into PromptScrip
 | Claude Code      | `CLAUDE.md`                                 |
 | GitHub Copilot   | `.github/copilot-instructions.md`           |
 | Cursor           | `.cursorrules`, `.cursor/rules.md`, `*.mdc` |
+| rulesync         | A rule in `.rulesync/rules/`                |
 | Generic Markdown | Any `.md` file                              |
+
+`prs import` reads one file. For a whole project of [Ruler](migrate-from-ruler.md) or
+[rulesync](migrate-from-rulesync.md) use `prs migrate`.
 
 ## Cursor Rule Files
 
@@ -168,7 +172,7 @@ Sections below HIGH confidence include `# REVIEW:` comments in the generated out
 prs import <file> [options]
 
 Options:
-  -f, --format <format>   Force source format (claude, github, cursor, generic)
+  -f, --format <format>   Force source format (claude, github, cursor, rulesync, generic)
   -o, --output <dir>      Output directory (default: .promptscript)
   --dry-run               Preview output without writing files
   --validate              Run roundtrip validation after import
