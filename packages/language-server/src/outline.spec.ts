@@ -106,8 +106,8 @@ describe('outline', () => {
       return Math.min(...runs);
     };
 
-    // Four times the entries: about 4 when linear, about 16 when quadratic
-    expect(time(60_000) / time(15_000)).toBeLessThan(10);
+    // Eight times the entries: about 8 when linear, about 64 when quadratic
+    expect(time(60_000) / time(7500)).toBeLessThan(30);
   });
 
   it('shows no entry without a name and ends a block before an import', () => {
