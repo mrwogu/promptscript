@@ -20,9 +20,9 @@ function longOptions(names: string): ReadonlySet<string> {
   );
 }
 
-/** The switches of `run`, `create` and `exec` in Docker and Podman */
+/** The switches of `run`, `create` and `exec` in Docker, its Compose and Podman */
 const SWITCHES = longOptions(`
-  detach disable-content-trust env-host http-proxy init interactive no-healthcheck no-hostname
+  build no-deps no-tty no-TTY quiet-build quiet-pull remove-orphans service-ports use-aliases detach disable-content-trust env-host http-proxy init interactive no-healthcheck no-hostname
   no-hosts oom-kill-disable passwd privileged publish-all quiet read-only read-only-tmpfs replace
   rm rmi rootfs sig-proxy tls-verify tty unsetenv-all use-api-socket
 `);
@@ -33,11 +33,11 @@ const WITH_VALUE = longOptions(`
   cpu-percent cpu-period cpu-quota cpu-rt-period cpu-rt-runtime cpu-shares cpus cpuset-cpus
   cpuset-mems creds decryption-key detach-keys device device-cgroup-rule device-read-bps
   device-read-iops device-write-bps device-write-iops dns dns-option dns-search domainname
-  entrypoint env env-file env-merge expose gidmap gpus group-add group-entry health-cmd
+  entrypoint env env-file env-from-file env-merge expose gidmap gpus group-add group-entry health-cmd
   health-interval health-log-destination health-max-log-count health-max-log-size
   health-on-failure health-retries health-start-interval health-start-period health-startup-cmd
   health-startup-interval health-startup-retries health-startup-success health-startup-timeout
-  health-timeout hostname hosts-file hostuser image-volume init-path io-maxbandwidth io-maxiops ip
+  health-timeout hostname hosts-file hostuser image-volume index init-path io-maxbandwidth io-maxiops ip
   ip6 ipc isolation label label-file link link-local-ip log-driver log-opt mac-address memory
   memory-reservation memory-swap memory-swappiness mount name net network network-alias
   oom-score-adj os passwd-entry personality pid pidfile pids-limit platform pod pod-id-file

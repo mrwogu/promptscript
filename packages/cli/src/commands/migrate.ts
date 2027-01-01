@@ -106,12 +106,12 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
   try {
     validateOptions(options);
 
-    const detection = await detectAITools(services);
+    const configPath = findProjectConfig(services);
+    const detection = await detectAITools(services, () => importPlaces(configPath, services));
     const found = selectRequestedCandidates(detection, options.files);
     // Named files are all that the user wants
     const isWhole = !options.files?.length;
     const foreign = isWhole ? detection.foreign : undefined;
-    const configPath = findProjectConfig(services);
     // Without a config `init` leaves them out, when it knows the targets
     const ownConfig =
       detection.foreign && configPath ? await readProjectConfig(configPath, services) : undefined;
@@ -281,9 +281,13 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
     }
 
     ConsoleOutput.newline();
-    ConsoleOutput.muted('Run: prs validate --strict');
-    ConsoleOutput.muted('Run: prs compile --dry-run');
-    if (project) printForeignSteps(project);
+    const { validate, compile } = nextCommands(config, entryPaths);
+    ConsoleOutput.muted(`Run: ${validate} --strict`);
+    ConsoleOutput.muted(`Run: ${compile} --dry-run`);
+    if (project) {
+      const nextSteps = project.nextSteps.map((step) => step.replaceAll('prs compile', compile));
+      printForeignSteps({ ...project, nextSteps });
+    }
   } catch (error) {
     if (error instanceof Error && error.name === 'ExitPromptError') {
       ConsoleOutput.info('Migration cancelled. No files changed.');
@@ -425,6 +429,31 @@ function getConfiguredTargetEntries(config: PromptScriptConfig): TargetEntry[] {
     }
   }
   return entries;
+}
+
+/** The commands for the next steps. Without targets at the top only the builds can compile. */
+function nextCommands(
+  { targets, builds }: PromptScriptConfig,
+  entryPaths: readonly string[]
+): { validate: string; compile: string } {
+  const isOnlyBuilds = !targets?.length && Object.keys(builds ?? {}).length > 0;
+  if (!isOnlyBuilds) return { validate: 'prs validate', compile: 'prs compile' };
+  return {
+    validate: `prs validate ${entryPaths.join(' ')}`,
+    compile: 'prs compile --all-builds',
+  };
+}
+
+/** The line which imports the file of `prs import`, for each entry file of a project. */
+async function importPlaces(
+  configPath: string | undefined,
+  services: CliServices
+): Promise<string[]> {
+  if (!configPath) return [];
+  const entryPaths = getMigrationEntryPaths(await readProjectConfig(configPath, services));
+  return entryPaths.map(
+    (path) => `"@use ${toUsePath(path, '.promptscript/imported.prs')}" to ${path}`
+  );
 }
 
 function getMigrationEntryPaths(config: PromptScriptConfig): string[] {

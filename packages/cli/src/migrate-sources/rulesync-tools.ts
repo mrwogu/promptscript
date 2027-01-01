@@ -106,7 +106,7 @@ export interface RulesyncTools {
   isOnForAny(feature: RulesyncFeature): boolean;
   /** The targets which do not get a feature */
   without(feature: RulesyncFeature): string[];
-  /** The targets which rulesync.jsonc names, and which do not get a rule */
+  /** The targets which do not get a rule. One without a name in the config is like `agentsmd` */
   withoutRule(rule: RuleName): string[];
   /** The targets which rulesync.jsonc does not name */
   unnamed: readonly string[];
@@ -217,6 +217,10 @@ export function readTools(config: Table, notes: string[]): RulesyncConfig {
   });
   // The rules of an AGENTS.md for everybody are rules of the project too
   const hasSharedRules = sharedOutputs.includes('AGENTS.md');
+  const hasSharedSkills = sharedOutputs.includes('.agents/skills');
+  const sharedRules = tools.filter(
+    ({ name, features }) => name === 'agentsmd' && has(features, 'rules')
+  );
   const everyone = isOpen ? [shared, ...byTarget.values()] : [...byTarget.values()];
   const isUnnamed = (name: string): boolean =>
     !byTarget.has(name) && !(isOpen && KNOWN_TARGETS.has(name));
@@ -227,7 +231,10 @@ export function readTools(config: Table, notes: string[]): RulesyncConfig {
     writesFor: (target) => isOpen || byTarget.has(target),
     sharedOutputs,
     toolsFor: (names) => {
-      const isOff = (name: string, feature: string): boolean => !has(featuresOf(name), feature);
+      // A target which the config does not name gets what everybody can read
+      const isOff = (name: string, feature: string): boolean =>
+        !has(featuresOf(name), feature) &&
+        !(feature === 'skills' && hasSharedSkills && isUnnamed(name));
       return {
         targets: names,
         isOn: (feature) => names.some((name) => !isOff(name, feature)),
@@ -237,8 +244,10 @@ export function readTools(config: Table, notes: string[]): RulesyncConfig {
         without: (feature) => names.filter((name) => isOff(name, feature)),
         withoutRule: (rule) =>
           names.filter((name) => {
-            if (isUnnamed(name)) return false;
-            const own = tools.filter(({ target }) => target === name);
+            if (isUnnamed(name) && !hasSharedRules) return false;
+            const own = isUnnamed(name)
+              ? sharedRules
+              : tools.filter(({ target }) => target === name);
             const readers = own.length > 0 ? own : [forOthers];
             return !readers.some(({ features, options }) => getsRule(features, options, rule));
           }),

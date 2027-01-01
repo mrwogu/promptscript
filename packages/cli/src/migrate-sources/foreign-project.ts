@@ -227,7 +227,7 @@ export function unreadNotes(
   return left.length > 0 ? [`These files were not read: ${left.join(', ')}.`] : [];
 }
 
-/** A copy with the same bytes. A script of a skill stays executable. */
+/** A copy with the same bytes, and with no more rights than its source. */
 export async function copyOf(
   from: string,
   to: string,
@@ -235,8 +235,7 @@ export async function copyOf(
 ): Promise<PlannedFile> {
   const content = await services.fs.readFile(from);
   const stat = await services.fs.lstat?.(from);
-  const isExecutable = stat !== undefined && (stat.mode & 0o111n) !== 0n;
-  return { path: to, content, ...(isExecutable ? { mode: 0o755 } : {}) };
+  return { path: to, content, ...(stat ? { mode: Number(stat.mode) & 0o777 } : {}) };
 }
 
 const SERVER_KEYS = new Set([

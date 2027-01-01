@@ -348,6 +348,7 @@ async function readCandidate(file: string, services: CliServices): Promise<strin
 /** Instruction files which neither PromptScript nor the other rules tool has written. */
 async function findMigrationCandidates(
   foreign: ForeignSource | undefined,
+  importPlacesOf: () => Promise<string[]>,
   services: CliServices
 ): Promise<Required<Pick<AIToolsDetection, 'migrationCandidates' | 'outputs'>>> {
   const migrationCandidates: MigrationCandidate[] = [];
@@ -372,26 +373,36 @@ async function findMigrationCandidates(
       toolName: ruleTools.get(file) ?? toolNameForFile(file),
     });
   }
-  if (foreign && outputs.length > 0) noteOutputs(foreign, outputs);
+  if (foreign && outputs.length > 0) noteOutputs(foreign, outputs, await importPlacesOf());
   return { migrationCandidates, outputs };
 }
 
 /** Text of the user in such a file is not taken, so each one is named. */
-function noteOutputs(foreign: ForeignSource, outputs: readonly MigrationCandidate[]): void {
+function noteOutputs(
+  foreign: ForeignSource,
+  outputs: readonly MigrationCandidate[],
+  places: readonly string[]
+): void {
   const paths = outputs.map(({ path }) => path);
   foreign.notes.push(
     `Not imported, because ${foreign.toolName} writes ${paths.length > 1 ? 'them' : 'it'}: ` +
       `${paths.join(', ')}. When there is own text of yours too, run "prs import ${paths[0]}" after the ` +
-      'migration and before you compile, and add "@use ./imported" to ' +
-      '.promptscript/project.prs. In another entry file the path is relative to that file.'
+      'migration and before you compile, and add ' +
+      (places.length > 0
+        ? `${places.join(', or ')}.`
+        : '"@use ./imported" to .promptscript/project.prs. In another entry file the path is ' +
+          'relative to that file.')
   );
 }
 
 /**
  * Detect existing AI tool configurations.
+ *
+ * @param importPlacesOf - The lines for an import with their entry files, read only for a message
  */
 export async function detectAITools(
-  services: CliServices = createDefaultServices()
+  services: CliServices = createDefaultServices(),
+  importPlacesOf: () => Promise<string[]> = async () => []
 ): Promise<AIToolsDetection> {
   const detected: AIToolTarget[] = [];
   const details: Record<string, string[]> = {};
@@ -420,7 +431,7 @@ export async function detectAITools(
   }
 
   const foreign = await readForeignProject(services);
-  const files = await findMigrationCandidates(foreign, services);
+  const files = await findMigrationCandidates(foreign, importPlacesOf, services);
 
   return { detected, details, ...files, ...(foreign ? { foreign } : {}) };
 }

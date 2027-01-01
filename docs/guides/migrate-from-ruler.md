@@ -13,10 +13,12 @@ folder. It never changes or deletes a file of Ruler.
 prs migrate --static --dry-run
 
 prs migrate --static
-prs validate --strict
 
 # First import your own text from the files which Ruler wrote, see below
-# Then remove these files and write the new ones
+# Look at the warnings too, and move what you still need out of .ruler/
+prs validate --strict
+
+# Then remove the files of Ruler and write the new ones
 ruler revert
 prs compile
 ```
@@ -29,8 +31,12 @@ folder outside of the project first.
 Without `ruler revert` the old output is still there, and `prs compile` does not replace files which
 it did not write unless you agree or pass `--force`. Copied skills and subagents can stay after a
 revert, above all in nested folders. Compare them with `git status`, then use
-`prs compile --force`. The command also names old rule files which are still in the folder of a tool, for
-example in `.cursor/rules/`. Their text is there twice until you delete them.
+`prs compile --force`.
+
+`prs migrate` names at its end the old rule files of Ruler which are still in the folder of a tool, for
+example in `.cursor/rules/`. It compares them with your rules. The text of a file with the same text is
+there twice until you delete it. For one with another text the command says so. Look at it, and import your
+own text before you delete it.
 
 `--force` also replaces the `SKILL.md` of an installed skill in `.agents/skills/` with the name of one of
 yours. A warning names them, so rename one of the two when you need both.
@@ -66,7 +72,24 @@ prs import CLAUDE.md
 Then add `@use ./imported` to `.promptscript/project.prs`. When `promptscript.yaml` has another entry
 file, in `input.entry` or in the `entry` of a build, add it there, with a path relative to that file. For
 an entry file in the project root it is `@use ./.promptscript/imported`. With more than one entry file add
-it to each one which needs the text. For a second file use another folder, for example `prs import AGENTS.md --output .promptscript/agents-md`.
+it to each one which needs the text.
+
+For a second file use another folder, and add a second line:
+
+```bash
+prs import AGENTS.md --output .promptscript/agents-md
+```
+
+```promptscript
+@use ./imported
+@use ./agents-md/imported
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH343ODsKAHoIMmZqDm9fUvKKjU5TAFoScSqauukQfLp0bDxEEGq0WvqqWhAGFnY2nl4AZTc0cghpWXlbXiJScjtqD2UcGGoYCl4AOWYseww6wzAFc95xZkY3LREsCDYdDEnl4rHuYl4lwwUEejAA1q0KMUhCJeIErCEUuNevU8sE4AkRMlwiB0llciA4iQIIQIKwwlgTjAfIVfHARJ4nuJlOjgiwpGFkBEAApQDCMGA4ZhQKTUWQc8RciIAXTiHHZdPUgpFYolUplF3lGE51G8IFVBWKl3Z1AgjH+bB5cXaJNF4sl0tlkPgjLtDtYeXyAyGIEwuHwrXYcE63QmU2kM3oTDYHC4Yz4aw2UC2MjkbzsB2ix1OvHOl2udwemGezFee0+31+2ABrCBxpkYIeoihMMw8MRyP8aLiEFCJMjHS6PUmfTNcQJiWJaUyOTxvGptPpCiZLOK7PbXKdGP5MG1IDdes9hv3JrNFuC6v+rC1vCF591HoNcpvitNKt3vjWr69otkewQujq7r6l6QG2iBbCBgMyoMG01COPghZHImcwgAAbhccAtvgqQDEAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
 
 The rules of Ruler in this file are there twice then, so remove them from the imported `.prs` file.
 

@@ -163,7 +163,7 @@ export function claudePermissions(json: Table, notes: string[]): ToolPermissions
       } else if (known === 'allow') {
         allowed.push({ group: groupOf(category), rule: claudeRule(category, pattern) });
       } else {
-        result[known!] = [...(result[known!] ?? []), claudeRule(category, pattern)];
+        (result[known!] ??= []).push(claudeRule(category, pattern));
       }
     }
   }

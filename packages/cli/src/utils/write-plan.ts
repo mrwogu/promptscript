@@ -104,13 +104,17 @@ function writeOptions(write: PlannedFile): { encoding?: 'utf-8'; mode?: number }
   };
 }
 
-async function writeInPlace(write: PlannedFile, services: CliServices): Promise<void> {
-  const { path, content, mode } = write;
-  const isText = typeof content === 'string' && mode === undefined;
-  const isReplaced = services.fs.existsSync(path);
+async function writeInPlace(
+  write: PlannedFile,
+  oldMode: number | undefined,
+  services: CliServices
+): Promise<void> {
+  const { path, content } = write;
+  const isText = typeof content === 'string' && write.mode === undefined;
   await services.fs.writeFile(path, content, isText ? 'utf-8' : writeOptions(write));
   // The mode of a write counts only for a new file
-  if (isReplaced && mode !== undefined) await services.fs.chmod?.(path, mode);
+  const mode = nextMode(write, oldMode);
+  if (oldMode !== undefined && mode !== oldMode) await services.fs.chmod?.(path, mode!);
 }
 
 type FileContent = string | Buffer | undefined;
@@ -159,6 +163,11 @@ function lacksRunMode(write: PlannedFile, current: number | undefined): boolean 
   return ((write.mode ?? 0) & CAN_RUN) !== 0 && (current & CAN_RUN) === 0;
 }
 
+/** A file which is replaced keeps its rights, and a program can also run. */
+function nextMode({ mode }: PlannedFile, oldMode: number | undefined): number | undefined {
+  return oldMode === undefined ? mode : oldMode | ((mode ?? 0) & CAN_RUN);
+}
+
 /** A file as it was. The bytes, because a text in another encoding would come back broken. */
 interface SavedFile {
   bytes: string | Buffer;
@@ -177,7 +186,8 @@ async function restore(
   writtenMode: number | undefined,
   services: CliServices
 ): Promise<void> {
-  const current = await modeOf(path, services);
+  // Somebody can have removed it, and then it is written again
+  const current = await modeOf(path, services).catch(() => undefined);
   if (mode === undefined || current === undefined) {
     await services.fs.writeFile(path, bytes, 'utf-8');
     return;
@@ -191,21 +201,21 @@ async function restore(
   if (last !== during) await services.fs.chmod?.(path, last);
 }
 
-/** Write the new file beside the old one. Without a mode of its own it gets the one of the old. */
+/** Write the new file beside the old one. */
 async function writeTemp(
   tempPath: string,
   write: PlannedFile,
   oldMode: number | undefined,
   services: CliServices
 ): Promise<void> {
-  const mode = write.mode ?? oldMode;
+  const mode = nextMode(write, oldMode);
   await services.fs.writeFile(tempPath, write.content, {
     ...writeOptions({ ...write, ...(mode === undefined ? {} : { mode }) }),
     flag: 'wx',
   });
-  if (write.mode !== undefined || oldMode === undefined) return;
+  if (oldMode === undefined) return;
   // The umask of the user can have taken rights away
-  if ((await modeOf(tempPath, services)) !== oldMode) await services.fs.chmod?.(tempPath, oldMode);
+  if ((await modeOf(tempPath, services)) !== mode) await services.fs.chmod?.(tempPath, mode!);
 }
 
 /** Stops when somebody else has written to the file, so that this text is not lost. */
@@ -285,7 +295,7 @@ export async function executeWritePlan(
         await writeTemp(tempPath, write, saved.get(write.path)?.mode, services);
       } else {
         committed.push(write);
-        await writeInPlace(write, services);
+        await writeInPlace(write, saved.get(write.path)?.mode, services);
         writtenModes.set(write.path, await modeOf(write.path, services));
       }
     }

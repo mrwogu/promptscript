@@ -289,7 +289,9 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       if (project) {
         planned.push(...project.files, ...filesOfBlocks(project.blocks));
         const rules = rulesInMainFile(
-          aiToolsDetection.migrationCandidates.map(({ path }) => path),
+          aiToolsDetection.migrationCandidates
+            .map(({ path }) => path)
+            .filter((path) => imported.sources.has(resolve(services.cwd, path))),
           imported.scopedRules,
           services.cwd
         );
@@ -482,8 +484,9 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     } else if (migrationMode === 'static') {
       ConsoleOutput.muted('1. Review imported .promptscript/ files');
       ConsoleOutput.muted('2. Run: prs validate --strict');
-      ConsoleOutput.muted('3. Run: prs compile');
+      // These come before a compile, which replaces files
       if (project) printForeignSteps(project);
+      ConsoleOutput.muted('3. Run: prs compile');
     } else {
       ConsoleOutput.muted('1. Edit .promptscript/project.prs to customize your AI instructions');
       ConsoleOutput.muted('2. Run: prs compile');
@@ -599,7 +602,13 @@ async function importProject(
   options: InitOptions,
   services: CliServices,
   onlyFor: RulePlan['onlyFor']
-): Promise<Pick<MultiImportResult, 'files' | 'scopedRules'> & { hasRules: boolean }> {
+): Promise<
+  Pick<MultiImportResult, 'files' | 'scopedRules'> & {
+    hasRules: boolean;
+    /** The full paths of the files which the user has selected */
+    sources: ReadonlySet<string>;
+  }
+> {
   if (detection.migrationCandidates.length > 0) {
     const result = await handleStaticMigration(
       detection.migrationCandidates,
@@ -608,10 +617,16 @@ async function importProject(
       services,
       onlyFor
     );
-    return { ...result, hasRules: true };
+    const sources = new Set(result.perFileReports.map(({ file }) => file));
+    return { ...result, hasRules: true, sources };
   }
   const project = generateProjectPs(config, projectInfo);
-  return { files: new Map([['project.prs', project]]), scopedRules: [], hasRules: false };
+  return {
+    files: new Map([['project.prs', project]]),
+    scopedRules: [],
+    hasRules: false,
+    sources: new Set(),
+  };
 }
 
 /**

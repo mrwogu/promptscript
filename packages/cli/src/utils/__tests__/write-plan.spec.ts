@@ -509,7 +509,11 @@ describe.skipIf(process.platform === 'win32')('executeWritePlan with file modes'
     expect(await modeOf('run.sh')).toBe(mode);
   });
 
-  it.each(['644', '755'])('sets and restores a mode without a rename, old: %s', async (octal) => {
+  it.each([
+    { octal: '600', next: 0o700 },
+    { octal: '644', next: 0o744 },
+    { octal: '755', next: 0o755 },
+  ])('sets and restores a mode without a rename, old: $octal', async ({ octal, next }) => {
     const mode = Number.parseInt(octal, 8);
     await writeFile('run.sh', script);
     await chmod('run.sh', mode);
@@ -528,7 +532,7 @@ describe.skipIf(process.platform === 'win32')('executeWritePlan with file modes'
       }) as typeof write,
     };
     const plan = [
-      { path: 'run.sh', content: 'new', mode: 0o700 },
+      { path: 'run.sh', content: 'new', mode: 0o755 },
       { path: 'second.md', content: 'new' },
     ];
 
@@ -537,9 +541,52 @@ describe.skipIf(process.platform === 'win32')('executeWritePlan with file modes'
     });
 
     await expect(run).rejects.toThrow('disk full');
-    expect(during).toEqual([0o700]);
+    expect(during).toEqual([next]);
     expect(await readFile('run.sh')).toEqual(script);
     expect(await modeOf('run.sh')).toBe(mode);
+  });
+
+  it.each([
+    { old: 0o600, last: 0o700 },
+    { old: 0o640, last: 0o740 },
+    { old: 0o555, last: 0o555 },
+  ])('gives a replaced script only the right to run, old: $old', async ({ old, last }) => {
+    await writeFile('run.sh', script);
+    await chmod('run.sh', old);
+
+    await executeWritePlan(
+      [{ path: 'run.sh', content: 'new', mode: 0o755 }],
+      createDefaultServices(),
+      { force: true }
+    );
+
+    expect(await readFile('run.sh', 'utf-8')).toBe('new');
+    expect(await modeOf('run.sh')).toBe(last);
+  });
+
+  it('writes a file again which is gone before the way back', async () => {
+    await writeFile('run.sh', script);
+    const services = createDefaultServices();
+    const { writeFile: write } = services.fs;
+    const fs = {
+      ...services.fs,
+      rename: undefined,
+      writeFile: (async (path, ...rest) => {
+        if (path === 'second.md') {
+          await rm('run.sh');
+          throw new Error('disk full');
+        }
+        await write(path, ...rest);
+      }) as typeof write,
+    };
+    const plan = ['run.sh', 'second.md'].map((path) => ({ path, content: 'new' }));
+
+    const run = executeWritePlan(plan, { ...services, fs } as unknown as typeof services, {
+      force: true,
+    });
+
+    await expect(run).rejects.toThrow(/^disk full$/);
+    expect(await readFile('run.sh')).toEqual(script);
   });
 
   it('restores the bytes of a text in another encoding after a failed write', async () => {
@@ -578,7 +625,7 @@ describe.skipIf(process.platform === 'win32')('executeWritePlan with file modes'
 
     const forced = await executeWritePlan(plan, services, { force: true });
     expect(forced.updated).toEqual(['run.sh']);
-    expect(await modeOf('run.sh')).toBe(0o755);
+    expect(await modeOf('run.sh')).toBe(0o744);
 
     const again = await executeWritePlan(plan, services);
     expect(again.unchanged).toEqual(['run.sh']);

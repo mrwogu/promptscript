@@ -108,11 +108,11 @@ export async function readRulesyncProject(
       const project: ForeignProject = {
         ...parts,
         oldFiles: await copiesOfRules(
-          [...rules.sources].map(([file, { name }]) => ({ file, name })),
+          [...rules.sources].map(([file, { name, body }]) => ({ file, name, body })),
           tools.writesFor,
           services
         ),
-        sharedOutputs: tools.sharedOutputs.filter((output) => isUsed(output, rules, parts)),
+        sharedOutputs: tools.sharedOutputs.filter((output) => isUsed(output, rules, files)),
       };
       project.notes.push(...unreadNotes(all, read, [...notes, ...project.notes]));
       return project;
@@ -121,9 +121,9 @@ export async function readRulesyncProject(
 }
 
 /** Whether the project has something which rulesync writes there. */
-function isUsed(output: SharedOutput, rules: Rules, { files }: ForeignProject): boolean {
+function isUsed(output: SharedOutput, rules: Rules, files: readonly string[]): boolean {
   if (output === 'AGENTS.md') return rules.files.length > 0;
-  return files.some(({ path }) => path.startsWith('.promptscript/skills/'));
+  return files.some((file) => file.startsWith(`${SKILLS_DIR}/`) && file.endsWith('/SKILL.md'));
 }
 
 /** What makes a rule reach only the targets which rulesync gives it to. */
@@ -305,8 +305,8 @@ async function readPermissions(
 
 async function stepsAfter(hasHooks: boolean, services: CliServices): Promise<string[]> {
   const steps = [
-    'Files of rulesync stay as they are. Import your own text from the files which rulesync wrote ' +
-      'first. Then run prs compile --force to replace them, and delete .rulesync/ and ' +
+    'Files of rulesync stay as they are. First import your own text from the files which rulesync ' +
+      'wrote, and move what you still need out of .rulesync/. Then run prs compile --force to replace them, and delete .rulesync/ and ' +
       'rulesync.jsonc when the compiled files are right.',
   ];
   if (hasHooks) {
@@ -373,7 +373,7 @@ function markdownFiles(files: string[], dir: string, notes: string[]): string[] 
 interface Rules {
   files: string[];
   /** What decides which tools get a rule, by its file */
-  sources: Map<string, RuleName & { fields: Table }>;
+  sources: Map<string, RuleName & { fields: Table; body: string }>;
 }
 
 /** Rules for the project. Git ignores personal ones, and `.promptscript/` is in Git. */
@@ -388,12 +388,13 @@ async function readRules(files: string[], services: CliServices, notes: string[]
       personal.push(file);
       continue;
     }
-    const fields = readHeader(raw, file, notes)?.fields;
-    if (!fields) continue;
+    const source = readHeader(raw, file, notes);
+    if (!source) continue;
+    const { fields, body } = source;
     const isRoot = fields['root'] === true;
     (isRoot ? first : others).push(file);
     const name = file.slice(RULES_DIR.length, -'.md'.length).replace(CURATED, '');
-    sources.set(file, { name, isRoot, fields });
+    sources.set(file, { name, isRoot, fields, body });
   }
   if (personal.length > 0) {
     notes.push(

@@ -175,6 +175,18 @@ describe('a line of a shell', () => {
     'docker ps; cargo test -p login',
     'cqlsh -p',
     'cqlsh -p -u bob',
+    'mysql --version && mkdir -p dist',
+    'redis-cli ping; serve -w dist',
+    'docker run --name login -p 8080:80 x',
+    'az webapp up --name login -p demo',
+    'az webapp up -p demo --name x login',
+    'zip -r a.zip . && serve -P',
+    'sqlcmd -U bob -P "$PASS"',
+    'unzip -P',
+    './gradlew zip -Pmode=demo',
+    'rar a -p a.rar x',
+    'rar a -p- a.rar x',
+    'curl -H "Authorization:  Bearer $TOKEN" https://example.com',
     'session_id=$(echo "$INPUT" | jq -r .session_id)',
   ])('takes %s', (line) => {
     expect(canHaveSecret(line)).toBe(false);
@@ -190,9 +202,32 @@ describe('a line of a shell', () => {
     ['an archive', '7z x -pdemo a.7z'],
     ['a second command', 'mkdir -p dist && mysql -pdemo'],
     ['a named option', 'tool --password demo'],
+    ['a named option before a tab', 'tool --password\tdemo'],
+    ['a name with two spaces', 'curl -H "X-Api-Key:  demo" https://example.com'],
+    ['a name before a tab', 'curl -H "X-Api-Key:\tdemo" https://example.com'],
+    ['a scheme with two spaces', 'curl -H "Authorization:  Basic  demo" https://example.com'],
+    ['a database option after a tab', 'mysql\t-pdemo'],
+    ['a value with a hyphen at its start', 'docker login -u ci -p=-demo'],
+    ['a program in upper case', 'Docker.exe login -p demo'],
+    ['a login after a switch', 'docker --debug login -p demo'],
+    ['a login after an option with a value', 'docker --context a login -p demo'],
+    ['an archive with -P', 'zip -P demo a.zip x'],
+    ['an archive to unpack', 'unzip -Pdemo a.zip'],
+    ['a database with -P', 'sqlcmd -S db -U sa -P demo -Q "select 1"'],
+    ['a message broker', 'mosquitto_pub -p 1883 -u bob -P demo'],
+    ['an archive with -p in one word', 'unrar x -pdemo a.rar'],
+    ['an archive with names', 'rar a -hpdemo a.rar x'],
+    ['a text with a separator', 'mysql -e "select 1; select 2" -pdemo'],
+    ['a quote in a quote', 'mysql -e "a \\"b; c" -pdemo'],
+    ['a command in a command', 'mysql -h $(a; b) -pdemo'],
+    ['a stream before the option', 'mysql 2>&1 -pdemo'],
   ])('finds a password in %s', (_name, line) => {
     expect(canHaveSecret(line)).toBe(true);
     expect(canCommandHaveSecret(['sh', '-c', line])).toBe(true);
+  });
+
+  it('has no end of a command in the argument of a server', () => {
+    expect(canCommandHaveSecret(['mysql', '-e', 'select 1; select 2', '-pdemo'])).toBe(true);
   });
 
   it('counts an unknown option only in the command of a server', () => {
@@ -202,7 +237,18 @@ describe('a line of a shell', () => {
 
   it('is read within a second when it is long', () => {
     const start = performance.now();
-    for (const part of ['-p a ', 'docker login -p ', '7z ', 'docker ', 'login ', '- ']) {
+    for (const part of [
+      '-p a ',
+      'docker login -p ',
+      '7z ',
+      'docker ',
+      'login ',
+      '- ',
+      '"',
+      "'a' ",
+      'a: ',
+      'zip ',
+    ]) {
       canHaveSecret(part.repeat(8192 / part.length));
     }
     expect(performance.now() - start).toBeLessThan(1000);
@@ -216,6 +262,7 @@ describe('the login of HTTPie', () => {
     'http -a bob: example.com',
     'curl http://example.com && tool -a b:c',
     'npx http-server -a 127.0.0.1:80',
+    'cd src/http && rsync -a host:/srv/x .',
   ])('is no literal in %s', (line) => {
     expect(canHaveSecret(line)).toBe(false);
   });
@@ -244,6 +291,21 @@ describe('the user of a container', () => {
   ])('is known after %s', (start) => {
     expect(canHaveSecret(`docker ${start} -u 1000:1000 x`)).toBe(false);
     expect(canHaveSecret(`docker ${start} x tool -u 1000:1000`)).toBe(true);
+  });
+});
+
+describe('the user and group of a container as names', () => {
+  it.each(['docker run', 'docker compose run --no-deps --build', 'docker run -it'])(
+    'are known after %s',
+    (start) => {
+      expect(canHaveSecret(`${start} --user node:node x`)).toBe(false);
+      expect(canHaveSecret(`${start} -u 1000:node x`)).toBe(false);
+      expect(canHaveSecret(`${start} x tool --user node:node`)).toBe(true);
+    }
+  );
+
+  it('are a login for another program', () => {
+    expect(canHaveSecret('curl --user node:node example.com')).toBe(true);
   });
 });
 
@@ -354,6 +416,30 @@ describe('the command which has the option -p', () => {
       ['npm', 'start', '-p', 'demo'],
     ],
     [
+      ['uvx', '-p', 'demo', 'tool'],
+      ['uvx', 'tool', '-p', 'demo'],
+    ],
+    [
+      ['uvx', '--from', 'a', '-p', 'demo', 'tool'],
+      ['uvx', '--from', 'a', 'tool', '-p', 'demo'],
+    ],
+    [
+      ['cargo', 'run', '-q', '-p', 'demo'],
+      ['cargo', 'run', '--', '-p', 'demo'],
+    ],
+    [
+      ['dotnet', 'run', '-p', 'a'],
+      ['dotnet', 'run', '-p', 'a', '-p', 'demo'],
+    ],
+    [
+      ['dotnet', 'run', '-p', 'a'],
+      ['dotnet', 'x.dll', '-p', 'demo'],
+    ],
+    [
+      ['db-mcp', '-p', '-demo'],
+      ['db-mcp', '-p=-demo'],
+    ],
+    [
       ['mkdir', '-p', 'demo'],
       ['db-mcp', '-p', 'demo'],
     ],
@@ -438,8 +524,8 @@ describe('the command which has the option -p', () => {
       ['serve', '-p', '${DIR}x'],
     ],
     [
-      ['uvx', '-p', '3.12'],
-      ['uvx', '-p', '3.12demo'],
+      ['db-mcp', '-p', '3.12'],
+      ['db-mcp', '-p', '3.12demo'],
     ],
     [
       ['redis-cli', '-p', '6379'],
