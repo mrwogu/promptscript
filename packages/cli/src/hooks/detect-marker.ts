@@ -7,18 +7,11 @@ export interface MarkerResult {
   target: string | null;
 }
 
-/**
- * Number of leading lines inspected for a generation marker. Generated outputs
- * always carry the marker in their header, so a short window keeps quoted
- * markers deeper in a file from being mistaken for real ones.
- */
-const MARKER_HEAD_LINES = 5;
+// The line of the header which names the source and the target
+const HEADER_LINE = /^\uFEFF?(?:# promptscript-generated:|<!-- PromptScript )/;
 
-// Assembled from fragments so this file is not itself detected as generated
-// output by marker scanners.
-const LEGACY_MARKER = new RegExp(`^>\\s*Auto-${'generated'} by PromptScript(?:\\s.*)?$`);
-
-const SOURCE_TARGET_RE = /\|\s*source:\s*(\S+)\s*\|\s*target:\s*(\S+)/;
+// A file name can hold ` | target: `, so the last one names the target
+const SOURCE_TARGET_RE = /\| source: (.+) \| target: ([^\s|]+)/;
 
 export async function detectMarker(filePath: string): Promise<MarkerResult> {
   let content: string;
@@ -28,15 +21,12 @@ export async function detectMarker(filePath: string): Promise<MarkerResult> {
     return { isGenerated: false, source: null, target: null };
   }
 
-  const head = content.split('\n', MARKER_HEAD_LINES);
-  const markerLine = head.find(
-    (line) => isGeneratedByPromptScript(line) || LEGACY_MARKER.test(line.trim())
-  );
-  if (markerLine === undefined) {
+  if (!isGeneratedByPromptScript(content)) {
     return { isGenerated: false, source: null, target: null };
   }
 
-  const match = SOURCE_TARGET_RE.exec(markerLine);
+  const line = content.split('\n').find((candidate) => HEADER_LINE.test(candidate));
+  const match = line === undefined ? null : SOURCE_TARGET_RE.exec(line);
   return {
     isGenerated: true,
     source: match?.[1] ?? null,
