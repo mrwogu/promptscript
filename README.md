@@ -115,10 +115,10 @@ prs validate --strict
 prs compile --dry-run            # name the files of yours which it would replace
 ```
 
-It reads `CLAUDE.md`, `AGENTS.md`, GitHub Copilot and Cursor rules, and whole projects of these tools:
-[Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/),
-[rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/). Their skills, subagents, and MCP
-servers come too. Your old files stay as they are, and `prs compile` does not replace a file of yours
+It reads `CLAUDE.md`, `AGENTS.md`, GitHub Copilot and Cursor rules, and whole projects of
+[Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/) and
+[rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/), with their skills, subagents, MCP
+servers, and targets. Your old files stay as they are, and `prs compile` does not replace a file of yours
 without your yes or `--force`. The [migration guide](https://getpromptscript.dev/guides/migration/)
 shows how to compare the old and the new files.
 
@@ -596,10 +596,6 @@ prs migrate --static --dry-run
 prs migrate --static
 prs migrate --llm
 ```
-
-`prs migrate` also reads a whole [Ruler](docs/guides/migrate-from-ruler.md) or
-[rulesync](docs/guides/migrate-from-rulesync.md) project, with its skills, subagents, MCP servers and
-targets.
 
 Import existing Claude Code, GitHub Copilot, Cursor, AGENTS.md, and other instruction files. Review
 the generated `.prs` source, preview output with `prs compile --dry-run`, then migrate targets at

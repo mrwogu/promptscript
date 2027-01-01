@@ -279,7 +279,7 @@ Next, [add a skill, an agent and an MCP server](guides/first-capabilities.md) to
 `prs migrate` reads:
 
 - `CLAUDE.md`, `AGENTS.md`, GitHub Copilot and Cursor rules, see [the formats](guides/import.md)
-- whole projects of these tools: [Ruler](guides/migrate-from-ruler.md),
+- whole projects of [Ruler](guides/migrate-from-ruler.md) and
   [rulesync](guides/migrate-from-rulesync.md)
 
 See first what would happen. Nothing is written:

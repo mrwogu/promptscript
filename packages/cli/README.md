@@ -150,10 +150,10 @@ prs validate --strict
 prs compile --dry-run            # name the files of yours which it would replace
 ```
 
-It reads `CLAUDE.md`, `AGENTS.md`, GitHub Copilot and Cursor rules, and whole projects of these tools:
-[Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/),
-[rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/). Their skills, subagents, and MCP
-servers come too. Your old files stay as they are, and `prs compile` does not replace a file of yours
+It reads `CLAUDE.md`, `AGENTS.md`, GitHub Copilot and Cursor rules, and whole projects of
+[Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/) and
+[rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/), with their skills, subagents, MCP
+servers, and targets. Your old files stay as they are, and `prs compile` does not replace a file of yours
 without your yes or `--force`. The [migration guide](https://getpromptscript.dev/guides/migration/)
 shows how to compare the old and the new files.
 
@@ -540,10 +540,6 @@ prs migrate --static --dry-run
 prs migrate --static
 prs migrate --llm
 ```
-
-`prs migrate` also reads a whole [Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/) or
-[rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/) project, with its skills, subagents, MCP
-servers and targets.
 
 Static migration deterministically imports detected instruction files. AI-assisted migration
 generates a migration prompt and installs the PromptScript skill. Existing source instructions

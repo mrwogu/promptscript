@@ -101,18 +101,19 @@ prs migrate --static --dry-run
 prs migrate --static
 ```
 
-A rule which the other tool gives to some tools only gets `onlyFor`. The command does not change the
-files of the other tool. What PromptScript cannot write in the same way is left
-out, and a warning names it. `CLAUDE.md`, `AGENTS.md`, GitHub Copilot and Cursor rules work as before,
-see [Import Existing Instructions](import.md).
+An entry which the other tool gives to some tools only gets `onlyFor`. When a target cannot write the
+limits of a subagent, such as its list of tools, this target does not get the subagent, and a warning
+names it. The command does not change the files of the other tool. What PromptScript cannot write in the
+same way is left out, and a warning names it. `CLAUDE.md`, `AGENTS.md`, GitHub Copilot and Cursor rules
+work as before, see [Import Existing Instructions](import.md).
 
 A second `prs migrate --static` which would change its files stops now and names them. Use `--force` to
 replace them, or `--backup` to keep a copy.
 
 ## The Scan Reads All Text Files of a Skill
 
-A skill is more than its `SKILL.md`. `prs validate` and `prs compile` scan its reference texts and
-scripts too:
+A skill is more than its `SKILL.md`. `prs validate` and `prs compile` scan all its text files up to 1 MB,
+also reference texts and scripts:
 
 ```text
 Errors (1):
@@ -138,8 +139,9 @@ An installer such as `npx skills` can put a skill into `.agents/skills/` and mak
 When the skill behind the link is not what your project would write, you get a warning.
 
 Compile also adds nothing to a skill which is installed in `.agents/skills/`. When a file is missing
-there which your project would add, a warning names it. See
-[Skills Installed by Another Tool](local-skills.md#skills-installed-by-another-tool).
+there which your project would add, a warning names it. There is also a warning when your `.prs` file
+changes the text or the description of such a skill, because the installed file does not get the change.
+See [Skills Installed by Another Tool](local-skills.md#skills-installed-by-another-tool).
 
 ## Errors at the Right Place
 
@@ -178,6 +180,12 @@ later statement took it away. A registry file has its registry name there, such 
   another target writes its own `AGENTS.md`.
 - A file of yours which only mentions the marker of generated files is not taken for a generated one.
   `prs compile` asks before it replaces the file, or needs `--force`.
+- `prs compile` also does not replace a JSON prompt bundle which you edited without your yes or `--force`.
+- `@context` can have an `architecture` field and a `## Architecture` heading in its text. Both are
+  written for each target.
+- The warning about an `AGENTS.md` which is too long for Codex has the size before the cut.
+- A quoted `disable-model-invocation: 'true'` in an imported skill is a text and has no effect when your
+  own `SKILL.md` replaces the skill. Now a warning says so.
 - `prs diff` does not say that all files are up to date when a script has another executable bit.
 - The playground does not write a second colon or brace when the next line has one already.
 
@@ -204,6 +212,8 @@ Look at these:
 - When your project has a hook for `pre-terminal-command` and the target `cursor`, `prs compile` changes
   `.cursor/hooks.json`. The matcher is now `Shell|run_terminal_cmd`, so the hook also runs when Cursor
   calls the tool `Shell`. A matcher of your own stays. Commit the file.
+- Cursor with `version: full` has the reference files of a skill only in the folder of the skill, not in
+  `.cursor/rules/project.mdc` too. So `prs compile` can make this file shorter.
 - When you vendor a registry in a nested group, such as `gitlab.com/group/team/base`, the next
   `prs vendor sync` moves its copy to another folder. An older version cannot read it there, so update
   the whole team and the CI together.

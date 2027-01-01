@@ -122,7 +122,9 @@ PromptScript checks skills in this order:
 
 If you prefer to keep `npx skills` defaults and not use `--dir`, everything works out of the box. When
 the installer makes `.claude/skills/<name>` a link to the skill in `.agents/skills/`, `prs compile`
-leaves the linked folder as it is, because the tool finds the skill there already. See
+leaves the linked folder as it is, because the tool finds the skill there already. It also writes nothing
+into the folder of the installed skill. Use `--dir .promptscript/skills` for a skill which you want to
+change in your `.prs` file, then each target gets the change. See
 [Skills Installed by Another Tool](local-skills.md#skills-installed-by-another-tool).
 
 To disable this behavior:

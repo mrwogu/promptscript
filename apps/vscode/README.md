@@ -97,11 +97,11 @@ indentation inside a block and an icon for `.prs` files.
 
 ## Where It Works
 
-| Editor                    | What you get                                      |
-| ------------------------- | ------------------------------------------------- |
-| VS Code 1.82 or later     | Everything on this page                           |
-| A folder you do not trust | Everything except the checks of the whole project |
-| vscode.dev                | The highlighting only                             |
+| Editor                    | What you get                                   |
+| ------------------------- | ---------------------------------------------- |
+| VS Code 1.82 or later     | Everything on this page                        |
+| A folder you do not trust | Everything except what needs the whole project |
+| vscode.dev                | The highlighting only                          |
 
 ## Learn More
 
