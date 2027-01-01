@@ -154,7 +154,9 @@ import { isWithoutGit } from './without-git.js';
 import {
   checkEditorTime,
   countResolvedFile,
-  countUnsavedText,
+  countText,
+  EditorLimitError,
+  editorReads,
   readSourceBytes,
   readSourceText,
   runWithEditorLimits,
@@ -165,7 +167,7 @@ import {
   isEditorRegistry,
   isRepositoryTarget,
   isWithin,
-  isPlaceInProject,
+  mayLookAt,
   LinkRefusedError,
   realOf,
   registryBoundOf,
@@ -667,6 +669,23 @@ function isBeingChanged(cachePath: string, folder: string): boolean {
   return !marker.split('\n').some((kept) => kept !== '' && isInFolder(folder, kept));
 }
 
+/** A file of a registry whose hash is in the lockfile. */
+interface LockedReference {
+  readonly repoUrl: string;
+  /** The path in the repository */
+  readonly path: string;
+  readonly version: string;
+  readonly hash: string;
+  /** Whether the project has a vendor folder with a manifest */
+  readonly isVendored: boolean;
+}
+
+/** An error about a locked reference. */
+function referenceError(error: unknown): ResolveError {
+  const message = error instanceof Error ? error.message : String(error);
+  return new ResolveError(message, undefined, ErrorCode.LOCKFILE_INTEGRITY);
+}
+
 /** Say what to do about a lock file which stays. */
 function describeGitLock(cachePath: string, error: unknown): unknown {
   const lockFile = findGitLock(cachePath);
@@ -1071,7 +1090,8 @@ export class Resolver {
   ): Promise<string | undefined> {
     if (!commit) return undefined;
     for (const cachePath of cachePaths) {
-      if (!existsSync(join(cachePath, relativePath))) continue;
+      const path = join(cachePath, relativePath);
+      if (!mayLookAt(path, cachePath) || !existsSync(path)) continue;
       // Else a checkout of another commit, or a changed one
       if (await this.isCacheAtCommit(cachePath, commit)) return cachePath;
     }
@@ -1125,8 +1145,17 @@ export class Resolver {
         canonicalAst: null,
         sources: [],
         errors: [error instanceof ResolveError ? error : wrapResolveError(error, message)],
-        provenance: emptyProvenance(this.loader.toAbsolutePath(entryPath)),
+        provenance: emptyProvenance(this.entryFile(entryPath)),
       };
+    }
+  }
+
+  /** The path of an entry file, or its text when it has no place, such as one out of its registry. */
+  private entryFile(entryPath: string): string {
+    try {
+      return this.loader.toAbsolutePath(entryPath);
+    } catch {
+      return entryPath;
     }
   }
 
@@ -1266,6 +1295,7 @@ export class Resolver {
     }
 
     const firstUnverified = context.unverified.length;
+    const firstRead = editorReads().length;
     this.noteUnverified(context, this.unverifiedOrigin(absPath));
     countResolvedFile(context.resolving.size);
     context.resolving.add(absPath);
@@ -1285,6 +1315,12 @@ export class Resolver {
       }
 
       return result;
+    } catch (error) {
+      // A skill can be read and then have an error, and then there is no list of files
+      for (const path of editorReads().slice(firstRead)) {
+        this.noteUnverified(context, this.unverifiedOrigin(path));
+      }
+      throw error;
     } finally {
       context.resolving.delete(absPath);
     }
@@ -1697,8 +1733,9 @@ export class Resolver {
     { imports }: ResolutionContext
   ): void {
     imports.include(imported);
+    const file = imported?.refused ?? target;
     if (canonicalAst) imports.add(path, canonicalAst.loc.file);
-    else if (this.loader.mayRead(target) && existsSync(target)) imports.add(path, target);
+    else if (this.loader.mayRead(file) && existsSync(file)) imports.add(path, file);
   }
 
   /**
@@ -1710,7 +1747,7 @@ export class Resolver {
     if (!this.options.unsavedText || !this.isProjectSource(path, context)) return source;
     const unsaved = this.options.unsavedText(path);
     if (unsaved === undefined) return source;
-    countUnsavedText(path, unsaved);
+    countText(path, unsaved);
     return unsaved;
   }
 
@@ -3193,24 +3230,31 @@ export class Resolver {
             : `${subPath}.prs`;
       const resolvedFullPath = isRoot ? '' : join(cachePath, resolvedFileName);
 
+      const refuse = (reason: string): ResolvedAST => {
+        errors.push(new ResolveError(`Path traversal detected: subpath '${subPath}' ${reason}.`));
+        return {
+          ast: null,
+          canonicalAst: null,
+          sources: [marker],
+          errors,
+          provenance: emptyProvenance(redactRef(marker)),
+        };
+      };
+
       // Path containment check: ensure resolved path stays within cachePath
       // to prevent directory traversal via crafted subpaths (e.g. ../../etc/passwd)
       if (!isRoot) {
         const rel = relative(resolve(cachePath), resolve(resolvedFullPath));
         if (rel.startsWith('..') || resolve(resolvedFullPath) === resolve(cachePath)) {
-          errors.push(
-            new ResolveError(
-              `Path traversal detected: subpath '${subPath}' escapes repository cache boundary.`
-            )
-          );
-          return {
-            ast: null,
-            canonicalAst: null,
-            sources: [marker],
-            errors,
-            provenance: emptyProvenance(redactRef(marker)),
-          };
+          return refuse('escapes repository cache boundary');
         }
+      }
+
+      // Before any look at the two places which the import can name. An editor does not follow a
+      // link which leads out, also not to see whether it has a target.
+      const places = isRoot ? [] : [resolvedFullPath, join(cachePath, subPath)];
+      if (!places.every((place) => mayLookAt(place, cachePath))) {
+        return refuse('resolves outside the repository cache boundary');
       }
 
       if (!vendoredPath && existsSync(cachePath) && existsSync(join(cachePath, '.git'))) {
@@ -3234,44 +3278,47 @@ export class Resolver {
         }
       }
 
-      // Checked here, since widening the sparse checkout can add the file.
-      // An editor does not follow a link which leads out, also not to look for its target.
+      // Checked here, since widening the sparse checkout can add the file
       if (
         !isRoot &&
-        ((this.withoutGit && !isPlaceInProject(resolvedFullPath, cachePath)) ||
-          (existsSync(resolvedFullPath) && !(await isRealPathInside(resolvedFullPath, cachePath))))
+        existsSync(resolvedFullPath) &&
+        !(await isRealPathInside(resolvedFullPath, cachePath))
       ) {
-        errors.push(
-          new ResolveError(
-            `Path traversal detected: subpath '${subPath}' resolves outside the repository cache boundary.`
-          )
-        );
-        return {
-          ast: null,
-          canonicalAst: null,
-          sources: [marker],
-          errors,
-          provenance: emptyProvenance(redactRef(marker)),
-        };
+        return refuse('resolves outside the repository cache boundary');
       }
 
+      const fileContext = contextOfFile(context);
+      // The result of a file which is too large for an editor still tells which file it is
+      const readAccepted = async (read: () => Promise<string>): Promise<string | undefined> => {
+        try {
+          return await read();
+        } catch (error) {
+          if (!(error instanceof EditorLimitError)) throw error;
+          fileContext.imports.refused = resolvedFullPath;
+          errors.push(error);
+          return undefined;
+        }
+      };
       let resolvedAST: Program | null = null;
 
       if (!isRoot && existsSync(resolvedFullPath) && isMdPath) {
         // Found a .md file — route through content detection
         this.logger.debug(`Found .md file: ${resolvedFullPath}`);
         dependencies.add(resolvedFullPath);
-        const source = await readSourceText(resolvedFullPath);
-        const mdResult = await this.loadAndParseMd(resolvedFullPath, source, errors);
+        const source = await readAccepted(() => readSourceText(resolvedFullPath));
+        const parsed =
+          source === undefined
+            ? null
+            : (await this.loadAndParseMd(resolvedFullPath, source, errors)).ast;
         resolvedAST =
-          mdResult.ast &&
-          stampSkillBaseSource(mdResult.ast, resolvedFullPath, withoutContentChanges);
+          parsed && stampSkillBaseSource(parsed, resolvedFullPath, withoutContentChanges);
       } else if (!isRoot && existsSync(resolvedFullPath)) {
         // Found a .prs file — parse it
         this.logger.debug(`Found .prs file: ${resolvedFullPath}`);
         dependencies.add(resolvedFullPath);
-        const source = await this.loader.load(resolvedFullPath);
-        const parsed = this.parseSource(source, resolvedFullPath, errors);
+        const source = await readAccepted(() => this.loader.load(resolvedFullPath));
+        const parsed =
+          source === undefined ? null : this.parseSource(source, resolvedFullPath, errors);
         resolvedAST =
           parsed && stampSkillBaseSource(parsed, resolvedFullPath, withoutContentChanges);
       } else if (!isRoot && (await isLink(resolvedFullPath))) {
@@ -3298,18 +3345,7 @@ export class Resolver {
           existsSync(discoverDir) &&
           !(await isRealPathInside(discoverDir, cachePath))
         ) {
-          errors.push(
-            new ResolveError(
-              `Path traversal detected: subpath '${subPath}' resolves outside the repository cache boundary.`
-            )
-          );
-          return {
-            ast: null,
-            canonicalAst: null,
-            sources: [marker],
-            errors,
-            provenance: emptyProvenance(redactRef(marker)),
-          };
+          return refuse('resolves outside the repository cache boundary');
         }
 
         if (!isRoot && !existsSync(discoverDir)) {
@@ -3367,7 +3403,6 @@ export class Resolver {
       const sources = [marker];
       const provenanceEvents: ProvenanceEvent[] = [];
       const history = new ProvenanceHistory(provenanceEvents);
-      const fileContext = contextOfFile(context);
       let orderedFile: string | undefined;
       if (resolvedAST && hasStatements(resolvedAST)) {
         if (context.resolving.has(resolvedFullPath)) {
@@ -3801,99 +3836,90 @@ export class Resolver {
   private async compareReferenceHashes(lockfile: Lockfile): Promise<ResolveError[]> {
     if (!lockfile.references) return [];
     const errors: ResolveError[] = [];
-    let hasVendorManifest: boolean;
     try {
-      hasVendorManifest = Boolean(await this.readVendorManifest());
-    } catch (error) {
-      errors.push(
-        new ResolveError(
-          error instanceof Error ? error.message : String(error),
-          undefined,
-          ErrorCode.LOCKFILE_INTEGRITY
-        )
-      );
-      return errors;
-    }
-
-    for (const [key, entry] of Object.entries(lockfile.references)) {
-      const parts = key.split('\0');
-      if (parts.length !== 3) continue;
-      const [repoUrl, relativePath, version] = parts as [string, string, string];
-
-      try {
-        let repositoryPath: string;
-        if (hasVendorManifest && this.options.vendorDir) {
-          const dependency = lockfile.dependencies[repoUrl];
-          if (!dependency) {
-            throw new Error(
-              `Vendored reference repository is not pinned: ${redactRepoUrl(repoUrl)}`
-            );
-          }
-          const vendoredPath = await resolveVendoredRepository(
-            this.options.vendorDir,
-            repoUrl,
-            dependency.version,
-            dependency.commit,
-            { withoutGit: this.withoutGit }
-          );
-          if (!vendoredPath) {
-            throw new Error(`Vendored reference repository is missing: ${redactRepoUrl(repoUrl)}`);
-          }
-          repositoryPath = vendoredPath;
-        } else {
-          const configuredRoots = Object.entries(this.options.referenceRoots ?? {}).find(
-            ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
-          )?.[1];
-          const cachePaths = sameRepositoryUrls(repoUrl, this.options.registries).map((url) =>
-            this.registryCache.getCachePath(url, version)
-          );
-          repositoryPath =
-            configuredRoots?.find((root) => existsSync(root)) ??
-            (await this.cacheFolderAt(
-              cachePaths,
-              relativePath,
-              lockfile.dependencies[repoUrl]?.commit
-            )) ??
-            this.registryCache.getCachePath(repoUrl, version);
-        }
-        const fullPath = join(repositoryPath, relativePath);
-        // Before a look at the disk, else the error tells if a file outside is there
-        if (!isInsideCachePath(fullPath, repositoryPath)) {
-          throw new Error(`Reference path escapes its repository: ${relativePath}`);
-        }
-        if (!existsSync(fullPath)) {
-          throw new Error(
-            `${hasVendorManifest ? 'Vendored reference' : 'Reference'} file is missing: ${relativePath}`
-          );
-        }
-        if (!(await isRealPathInside(fullPath, repositoryPath))) {
-          throw new Error(`Reference path escapes its repository: ${relativePath}`);
-        }
-
-        if (this.withoutGit) this.unverifiedReferences.add(redactRepoUrl(repoUrl));
-        const content = await readSourceBytes(fullPath);
-        const actualHash = hashContent(content);
-        if (actualHash !== entry.hash) {
-          errors.push(
-            new ResolveError(
-              `Reference file hash mismatch: ${relativePath} has changed since last lock. Run \`prs lock --update\` to accept changes.`,
-              undefined,
-              ErrorCode.LOCKFILE_INTEGRITY
-            )
-          );
-        }
-      } catch (error) {
-        errors.push(
-          new ResolveError(
-            error instanceof Error ? error.message : String(error),
-            undefined,
-            ErrorCode.LOCKFILE_INTEGRITY
-          )
-        );
+      const isVendored = Boolean(await this.readVendorManifest());
+      for (const [key, { hash }] of Object.entries(lockfile.references)) {
+        const parts = key.split('\0');
+        if (parts.length !== 3) continue;
+        const [repoUrl, path, version] = parts as [string, string, string];
+        const reference = { repoUrl, path, version, hash, isVendored };
+        await this.compareReferenceHash(lockfile, reference).catch((error: unknown) => {
+          errors.push(referenceError(error));
+        });
       }
+    } catch (error) {
+      errors.push(referenceError(error));
+    }
+    return errors;
+  }
+
+  /** Throws when a reference file is missing, may not be read or does not have its locked hash. */
+  private async compareReferenceHash(
+    lockfile: Lockfile,
+    reference: LockedReference
+  ): Promise<void> {
+    const { repoUrl, path, hash, isVendored } = reference;
+    const repositoryPath = isVendored
+      ? await this.vendoredReferenceFolder(lockfile, repoUrl)
+      : await this.referenceFolder(lockfile, reference);
+    const fullPath = join(repositoryPath, path);
+    // Before a look at the disk, else the error tells if a file outside is there
+    const isInside =
+      isInsideCachePath(fullPath, repositoryPath) && mayLookAt(fullPath, repositoryPath);
+    if (isInside && !existsSync(fullPath)) {
+      throw new Error(
+        `${isVendored ? 'Vendored reference' : 'Reference'} file is missing: ${path}`
+      );
+    }
+    if (!isInside || !(await isRealPathInside(fullPath, repositoryPath))) {
+      throw new Error(`Reference path escapes its repository: ${path}`);
     }
 
-    return errors;
+    if (this.withoutGit) this.unverifiedReferences.add(redactRepoUrl(repoUrl));
+    if (hashContent(await readSourceBytes(fullPath)) !== hash) {
+      throw new Error(
+        `Reference file hash mismatch: ${path} has changed since last lock. Run \`prs lock --update\` to accept changes.`
+      );
+    }
+  }
+
+  /** The vendored copy which holds the references of a repository. */
+  private async vendoredReferenceFolder(lockfile: Lockfile, repoUrl: string): Promise<string> {
+    const dependency = lockfile.dependencies[repoUrl];
+    if (!dependency) {
+      throw new Error(`Vendored reference repository is not pinned: ${redactRepoUrl(repoUrl)}`);
+    }
+    const folder = await resolveVendoredRepository(
+      this.options.vendorDir!,
+      repoUrl,
+      dependency.version,
+      dependency.commit,
+      { withoutGit: this.withoutGit }
+    );
+    if (!folder) {
+      throw new Error(`Vendored reference repository is missing: ${redactRepoUrl(repoUrl)}`);
+    }
+    return folder;
+  }
+
+  /** The checkout of the default registry or the cached copy which holds a reference. */
+  private async referenceFolder(
+    lockfile: Lockfile,
+    { repoUrl, path, version }: LockedReference
+  ): Promise<string> {
+    const configuredRoots = Object.entries(this.options.referenceRoots ?? {}).find(
+      ([configuredRepoUrl]) => repositoryKey(configuredRepoUrl) === repositoryKey(repoUrl)
+    )?.[1];
+    const configured = configuredRoots?.find((root) => existsSync(root));
+    if (configured !== undefined) return configured;
+    const cachePaths = sameRepositoryUrls(repoUrl, this.options.registries).map((url) =>
+      this.registryCache.getCachePath(url, version)
+    );
+    const commit = lockfile.dependencies[repoUrl]?.commit;
+    return (
+      (await this.cacheFolderAt(cachePaths, path, commit)) ??
+      this.registryCache.getCachePath(repoUrl, version)
+    );
   }
 
   /**

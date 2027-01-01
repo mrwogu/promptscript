@@ -2,6 +2,7 @@ import { createHash, scryptSync } from 'node:crypto';
 import { mkdir, stat, writeFile, readFile, lstat } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
 import { assertSafeRepoUrl, cacheIdentity } from './git-url-utils.js';
+import { countText, isEditorWork } from './editor-limits.js';
 import { MAX_SMALL_FILE_BYTES, readBoundedRegularFile } from './regular-file.js';
 
 interface CacheMeta {
@@ -86,7 +87,9 @@ export const CACHE_METADATA_FILE = '.prs-registry-meta.json';
 /** Whether a folder is a complete checkout of the cache. */
 export async function isRegistryCheckout(folder: string): Promise<boolean> {
   try {
-    await stat(join(folder, CACHE_METADATA_FILE));
+    const metaPath = join(folder, CACHE_METADATA_FILE);
+    // An editor does not look where a link leads
+    await (isEditorWork() ? lstat(metaPath) : stat(metaPath));
     // Without its own Git data, the folder is no checkout of the repository.
     return (await lstat(join(folder, '.git'))).isDirectory();
   } catch {
@@ -96,10 +99,10 @@ export async function isRegistryCheckout(folder: string): Promise<boolean> {
 
 /** The commit which the cache wrote down for a checkout. It does not look at the files. */
 export async function readRecordedCommit(folder: string): Promise<string | undefined> {
-  const metaPath = join(folder, CACHE_METADATA_FILE);
   try {
-    if (!(await lstat(metaPath)).isFile()) return undefined;
-    const meta: unknown = JSON.parse(await readFile(metaPath, 'utf-8'));
+    const text = await readCacheMetadata(folder);
+    countText(join(folder, CACHE_METADATA_FILE), text);
+    const meta: unknown = JSON.parse(text);
     if (typeof meta !== 'object' || meta === null || !('commit' in meta)) return undefined;
     return typeof meta.commit === 'string' ? meta.commit : undefined;
   } catch {

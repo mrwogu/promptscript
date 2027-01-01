@@ -30,6 +30,7 @@ import {
   VENDOR_MANIFEST_FILE,
 } from '../vendor-manifest.js';
 import { EDITOR_LIMITS } from '../editor-limits.js';
+import { lowerLimits } from './lower-limits.js';
 import { assertVerifiedResolution, isWithoutGit, withoutGit } from '../without-git.js';
 
 const META = '@meta { id: "t" syntax: "1.6.0" }';
@@ -322,6 +323,24 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
     expect(existsSync(gitLog)).toBe(false);
   });
 
+  it('should compare the hashes of references in a vendored copy', async () => {
+    await vendorCopy();
+    const hash = `sha256-${createHash('sha256').update('x').digest('hex')}`;
+    const entry = { hash, size: 1, lockedAt: '2026-01-01T00:00:00Z' };
+    const errorsFor = async (locked: object): Promise<string[]> => {
+      const references = { [`${ACME}\0a.prs\0v1.0.0`]: entry, 'not a key': entry };
+      const withReferences = { ...lockfile()!, references, ...locked };
+      const errors = await editorResolver({ vendorDir }).verifyReferenceHashes(withReferences);
+      return errors.map(({ message }) => message);
+    };
+
+    expect(await errorsFor({})).toEqual([expect.stringContaining('hash mismatch: a.prs')]);
+    expect(await errorsFor({ dependencies: {} })).toEqual([
+      expect.stringContaining('Vendored reference repository is not pinned'),
+    ]);
+    expect(existsSync(gitLog)).toBe(false);
+  });
+
   it('should list no repository for a project without one', async () => {
     write(project, { 'project.prs': `${META}\n@context { a: "1" }` });
 
@@ -335,6 +354,7 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       'skills/two/SKILL.md': '---\nname: two\ndescription: d\nreferences: [missing.md]\n---\nTWO\n',
     };
     const BROKEN = `${META}\n@use ./missing\n`;
+    const BROKEN_SKILL = { '@skills/own/SKILL.md': '---\nname: [\n---\nCORE\n' };
 
     it('should have a copy whose import fails after the read', async () => {
       write(checkout, FAILING);
@@ -390,6 +410,12 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
         'a skill',
         '@skills { own: {} }',
         { '@skills/own/SKILL.md': '---\nname: own\ndescription: d\n---\nCORE\n' },
+      ],
+      ['a skill which can not be parsed', '@skills { own: {} }', BROKEN_SKILL],
+      [
+        'such a skill of an imported file',
+        '@use ./mid',
+        { ...BROKEN_SKILL, '../project/mid.prs': `${META}\n@skills { own: {} }\n` },
       ],
     ])('should have the default registry for %s', async (_name, source, files) => {
       const registryPath = join(root, 'default-registry');
@@ -522,6 +548,113 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
 
     expect(messages[0]).toEqual(['Reference path escapes its repository: PATH']);
     expect(messages[1]).toEqual(messages[0]);
+  });
+
+  describe('a link which leads out of a copy', () => {
+    const KINDS = ['there', 'not-there'];
+
+    /** The errors for a link to a file or folder outside which exists, and to one which does not. */
+    async function errorsFor(
+      name: string,
+      used: string,
+      options: () => Promise<Partial<ResolverOptions>> = async () => ({})
+    ): Promise<string[]> {
+      write(root, { 'there/SKILL.md': `---\nname: s\n---\n${SECRET}\n`, 'there/a.prs': META });
+      write(project, { 'project.prs': `${META}\n@use @acme/${used}@v1.0.0\n` });
+      mkdirSync(dirname(join(checkout, name)), { recursive: true });
+      const messages: string[] = [];
+      for (const kind of KINDS) {
+        rmSync(join(checkout, name), { force: true });
+        symlinkSync(join(root, kind, name.endsWith('.md') ? 'SKILL.md' : ''), join(checkout, name));
+        const { errors, output } = await resolve(await options());
+        expect(output).not.toContain(SECRET);
+        messages.push(errors);
+      }
+      return messages;
+    }
+
+    it.each([
+      ['an imported folder', 'folder', 'folder', 'resolves outside the repository'],
+      ['a folder on the way', 'way', 'way/a', 'resolves outside the repository'],
+      ['a skill in an imported folder', 'many/s/SKILL.md', 'many', 'links outside the repository'],
+      ['an imported skill', 'one/SKILL.md', 'one', 'links outside the repository'],
+    ])('should be refused the same way without a target: %s', async (_name, name, used, text) => {
+      const [there, missing] = await errorsFor(name, used);
+
+      expect(there).toContain(text);
+      expect(missing).toBe(there);
+    });
+
+    it('should not be looked at for a locked reference', async () => {
+      const reference = { hash: 'sha256-x', size: 1, lockedAt: '2026-01-01T00:00:00Z' };
+      write(root, { there: 'x' });
+      const messages = KINDS.map(async (kind) => {
+        symlinkSync(join(root, kind), join(checkout, `${kind}.md`));
+        const references = { [`${ACME}\0${kind}.md\0v1.0.0`]: reference };
+        const errors = await editorResolver().verifyReferenceHashes({
+          ...lockfile()!,
+          references,
+        });
+        return errors.map(({ message }) => message);
+      });
+
+      expect(await Promise.all(messages)).toEqual(
+        KINDS.map((kind) => [`Reference path escapes its repository: ${kind}.md`])
+      );
+    });
+
+    it('should be refused in a vendored copy', async () => {
+      const folder = await vendorCopy();
+      symlinkSync(join(root, 'there'), join(folder, 'link'));
+
+      const { errors } = await resolve({ vendorDir });
+
+      expect(errors).toContain('Symbolic links must resolve inside vendor repositories');
+    });
+
+    it.skipIf(process.getuid?.() === 0)(
+      'should have the same error when the folder outside is closed',
+      async () => {
+        const registryPath = join(root, 'default-registry');
+        write(registryPath, { '@core/x': '' });
+        write(root, {
+          'closed/in/a.prs': META,
+          'project/project.prs': `${META}\n@use @core/l/in/a\n`,
+        });
+        symlinkSync(join(root, 'closed'), join(registryPath, '@core/l'));
+        const registryRepository = { directory: registryPath, urls: [ACME] };
+
+        const { errors: open } = await resolve({ registryPath, registryRepository });
+        chmodSync(join(root, 'closed'), 0o000);
+        const { errors: closed } = await resolve({ registryPath, registryRepository });
+        chmodSync(join(root, 'closed'), 0o755);
+
+        expect(open).toContain('is not a file of the registry');
+        expect(closed).toBe(open);
+      }
+    );
+  });
+
+  it('should not read metadata of the cache which is too large or a link', async () => {
+    const file = join(checkout, '.prs-registry-meta.json');
+    const text = readFileSync(file, 'utf-8');
+    writeFileSync(file, text.padEnd(EDITOR_LIMITS.fileBytes + 1, ' '));
+    const { errors: large } = await resolve();
+    writeFileSync(join(root, 'meta'), text);
+    rmSync(file);
+    symlinkSync(join(root, 'meta'), file);
+
+    const { errors: linked } = await resolve();
+
+    expect(large).toContain('does not match locked commit');
+    expect(linked).toContain('does not match locked commit');
+  });
+
+  it('should have an error for an entry file out of its registry', async () => {
+    const result = await editorResolver().resolve('@core/../../outside');
+
+    expect(result.errors.map(({ message }) => message).join()).toContain('Path traversal');
+    expect(result.unverified).toEqual([]);
   });
 
   describe('an error which stops the resolution', () => {
@@ -670,7 +803,8 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
     });
 
     it('should stop when too many files are resolved', async () => {
-      const uses = Array.from({ length: 23 }, (_, index) => index);
+      lowerLimits({ files: 12 });
+      const uses = [0, 1, 2];
       const layer = (next: string): string =>
         `${META}\n@skills {\n  s: { description: "d" content: "x" }\n${
           next ? uses.map((index) => `  @use ./${next}${index} as p${index}`).join('\n') : ''
@@ -690,7 +824,7 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       const small = await resolver.resolve(join(project, 'b0.prs'));
 
       expect(errors).toBe(
-        `Too much work for an editor: more than ${EDITOR_LIMITS.files} files to resolve, counted for each use.`
+        'Too much work for an editor: more than 12 files to resolve, counted for each use.'
       );
       expect(result.ast).toBeNull();
       expect(small.errors).toEqual([]);
@@ -709,7 +843,8 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
         `skills/${name}/SKILL.md`,
         `---\nname: ${name}\ndescription: d\n---\nS\n`,
       ];
-      const names = Array.from({ length: EDITOR_LIMITS.files - 2 }, (_, index) => `s${index}`);
+      lowerLimits({ files: 6 });
+      const names = ['s0', 's1', 's2', 's3'];
       write(project, {
         ...Object.fromEntries(names.map(skill)),
         'project.prs': `${META}\n@use ./a\n`,
@@ -740,6 +875,50 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       const { errors } = await resolve();
 
       expect(errors).toContain(message);
+    });
+
+    it.each(['CLAUDE.md', 'commands/c.md'])(
+      'should tell that %s of an imported folder is too large',
+      async (name) => {
+        write(checkout, { [`native/${name}`]: '#'.repeat(EDITOR_LIMITS.fileBytes + 1) });
+        write(project, { 'project.prs': `${META}\n@use @acme/native@v1.0.0\n` });
+
+        const { errors } = await resolve();
+
+        expect(errors).toContain('File is too large for an editor');
+      }
+    );
+
+    it.each(['big.prs', 'big.md'])(
+      'should know the file of %s, which is too large',
+      async (name) => {
+        const source = `${META}\n@use @acme/${name}@v1.0.0\n`;
+        write(checkout, { [name]: '#'.repeat(EDITOR_LIMITS.fileBytes + 1) });
+        write(project, { 'project.prs': source });
+        const written = parse(source, { filename: join(project, 'project.prs') }).ast!.uses[0]!
+          .path;
+
+        const { errors, result } = await resolve();
+
+        expect(errors).toContain('File is too large for an editor');
+        expect(result.errors[0]!.location?.file).toBe(join(project, 'project.prs'));
+        expect(result.imports?.targetOf(written)).toBe(join(checkout, name));
+      }
+    );
+
+    it('should count the files of a vendored copy once, also those which are not imported', async () => {
+      write(checkout, { 'asset.bin': 'x'.repeat(8000) });
+      await vendorCopy();
+      const source = `${META}\n@use @acme/a@v1.0.0\n@use @acme/skills/one@v1.0.0\n`;
+      write(project, { 'project.prs': source });
+
+      lowerLimits({ fileBytes: 4000, totalBytes: 12_000 });
+      const { errors } = await resolve({ vendorDir });
+      lowerLimits({ totalBytes: 8000 });
+      const { errors: errorsOfLess } = await resolve({ vendorDir });
+
+      expect(errors).toBe('');
+      expect(errorsOfLess).toContain('bytes to read');
     });
 
     it.each(['1.6.0', '1.4.0'])(
@@ -813,9 +992,9 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
     });
 
     it('should stop when the unsaved texts are too large together', async () => {
-      const count = Math.floor(EDITOR_LIMITS.totalBytes / EDITOR_LIMITS.fileBytes) + 1;
-      const names = Array.from({ length: count }, (_, index) => `f${index}`);
-      const text = `${META}\n#`.padEnd(EDITOR_LIMITS.fileBytes, ' ');
+      lowerLimits({ totalBytes: 5000 });
+      const names = ['f0', 'f1', 'f2'];
+      const text = `${META}\n#`.padEnd(2000, ' ');
       write(project, {
         ...Object.fromEntries(names.map((name) => [`${name}.prs`, META])),
         'project.prs': `${META}\n${names.map((name) => `@use ./${name}`).join('\n')}\n`,
@@ -829,9 +1008,9 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
     });
 
     it('should stop when the files are too large together', async () => {
-      const count = Math.floor(EDITOR_LIMITS.totalBytes / EDITOR_LIMITS.fileBytes) + 1;
-      const names = Array.from({ length: count }, (_, index) => `f${index}`);
-      const text = `${META}\n@context { a: "1" }\n#`.padEnd(EDITOR_LIMITS.fileBytes, ' ');
+      lowerLimits({ totalBytes: 5000 });
+      const names = ['f0', 'f1', 'f2'];
+      const text = `${META}\n@context { a: "1" }\n#`.padEnd(2000, ' ');
       write(project, {
         ...Object.fromEntries(names.map((name) => [`${name}.prs`, text])),
         'project.prs': `${META}\n${names.map((name) => `@use ./${name}`).join('\n')}\n`,

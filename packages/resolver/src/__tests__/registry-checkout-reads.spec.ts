@@ -12,7 +12,7 @@ import { isTempInRepository } from './temp-repository.js';
 import { editorWithEveryFile } from './editor-text.js';
 
 const ACME = 'https://github.com/acme/standards';
-import { expectNoGit } from './no-git.js';
+import { expectNoGit, skipWhereGitIsNotNoticed } from './no-git.js';
 
 const META = '@meta { id: "t" syntax: "1.6.0" }';
 const KEPT = 'KEPT-OUT';
@@ -47,6 +47,9 @@ describe.each([
       for (const folder of ['.git', '.GIT', 'sub/.git', '.promptscript-git']) {
         write(checkout, { [`${folder}/notes.md`]: skill('notes') + KEPT });
       }
+    });
+    beforeEach((context) => {
+      if (withoutGit) skipWhereGitIsNotNoticed(context);
     });
     afterEach(() => {
       rmSync(root, { recursive: true, force: true });
