@@ -43,8 +43,9 @@ export async function readBoundedRegularFile(
   const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
   const handle = await open(filePath, flags);
   try {
-    if (!(await handle.stat()).isFile()) throw notRegular();
-    count?.((await handle.stat()).size);
+    const stat = await handle.stat();
+    if (!stat.isFile()) throw notRegular();
+    count?.(stat.size);
     const content = await readUpTo(handle, maxBytes + 1);
     if (content.length > maxBytes) {
       throw new NotReadableFileError(`${description} exceeds ${maxBytes} bytes: ${filePath}`);
