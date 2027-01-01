@@ -106,6 +106,11 @@ function nameOf(
   return { path, note: repository ? ' of a repository (not verified)' : '' };
 }
 
+/** The names when there is one for each place. */
+function allOrNothing(names: (string | undefined)[] | undefined): string[] | undefined {
+  return names?.every((name) => name !== undefined) ? names : undefined;
+}
+
 /** What one entry of the project tells about its fields in the open file, by their offset. */
 function answersOf(file: string, result: Resolved, knowledge: WhoSetKnowledge) {
   const answers: { offset: number; path: string; answer?: Omit<WhoSet, keyof OffsetRange> }[] = [];
@@ -120,16 +125,15 @@ function answersOf(file: string, result: Resolved, knowledge: WhoSetKnowledge) {
     const here = entry.history.filter(({ source }) => source.file === file);
     if (here.length === 0) continue;
     const places = plain.has(entry.path) ? placesOf(entry) : undefined;
-    const names = places?.map(placeName);
-    const isKnown = names?.every((name) => name !== undefined);
+    const known = allOrNothing(places?.map(placeName));
     // A place in an open file always has an offset
     for (const offset of new Set(here.map(({ source }) => source.offset!))) {
       const isWinner = entry.source.file === file && entry.source.offset === offset;
-      const answer = isKnown && {
-        winner: isWinner ? undefined : names!.at(-1),
-        replaced: isWinner ? names!.slice(0, -1).reverse() : [],
+      const answer = known && {
+        winner: isWinner ? undefined : known.at(-1),
+        replaced: isWinner ? known.slice(0, -1).reverse() : [],
       };
-      answers.push({ offset, path: entry.path, answer: answer || undefined });
+      answers.push({ offset, path: entry.path, answer });
     }
   }
   return answers;
@@ -158,7 +162,7 @@ export function whoSet(
     // The field of the path has to be the one at this place
     const isSame = path.endsWith(`.${written}`);
     const said = found.get(offset) ?? new Set<string>();
-    found.set(offset, said.add(JSON.stringify((isSame && answer) || null)));
+    found.set(offset, said.add(JSON.stringify(isSame && answer ? answer : null)));
   }
   return [...found].flatMap(([offset, said]) => {
     const [first] = said;
@@ -174,5 +178,6 @@ export function whoSetText({ winner, replaced }: WhoSet): string {
   if (winner) return `**Not used here.** The value comes from ${winner}.`;
   const more = replaced.length - MAX_REPLACED;
   const list = replaced.slice(0, MAX_REPLACED).join(', ');
-  return `**Set here.** It replaces ${list}${more > 0 ? ` and ${more} more` : ''}.`;
+  const rest = more > 0 ? ` and ${more} more` : '';
+  return `**Set here.** It replaces ${list}${rest}.`;
 }
