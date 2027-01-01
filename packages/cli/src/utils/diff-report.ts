@@ -188,13 +188,16 @@ function reportSource(projectRoot: string, source: string): string {
 
 function parseMarkerMetadata(content: string): MarkerMetadata {
   for (const line of content.split(/\r?\n/).slice(0, 5)) {
+    // A file name can hold ` | target: `, so the last one names the target
     const htmlMatch =
-      /^<!-- PromptScript .+ \| source: (.+?) \| target: (.+?) - do not edit -->$/.exec(line);
+      /^<!-- PromptScript \S+ \| source: (.+) \| target: (.+?) - do not edit -->$/.exec(line);
     if (htmlMatch) {
       return { source: htmlMatch[1], target: htmlMatch[2] };
     }
 
-    const yamlMatch = /^# promptscript-generated: .+ \| source: (.+?) \| target: (.+?)$/.exec(line);
+    const yamlMatch = /^# promptscript-generated: \S+ \| source: (.+) \| target: ([^|]+)$/.exec(
+      line
+    );
     if (yamlMatch) {
       return { source: yamlMatch[1], target: yamlMatch[2] };
     }
