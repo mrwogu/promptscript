@@ -2105,7 +2105,7 @@ async function compileCommandWithResult(
           cleanupRecords(previousManifest, scope, useManifest),
           installedSkills.files
         ),
-        sharedSettings,
+        ...(sharedSettings.size > 0 ? { sharedSettings } : {}),
         header: config.output?.header,
       });
       if (!useManifest) return cleanup.removed;
@@ -2215,7 +2215,7 @@ async function compileCommandWithResult(
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
         recorded: previousManifest?.files,
         ...withKeptFiles(cleanupRecords(records, scope, useManifest), installedSkills.files),
-        sharedSettings,
+        ...(sharedSettings.size > 0 ? { sharedSettings } : {}),
         header: config.output?.header,
       });
       drift.push(...cleanupResult.removed, ...(cleanupResult.rewritten ?? []));

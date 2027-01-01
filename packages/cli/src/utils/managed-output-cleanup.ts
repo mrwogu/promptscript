@@ -377,18 +377,14 @@ export async function cleanupManagedOutputs(
     }
   }
 
-  for (const file of managedFiles) {
-    if (desiredFiles.has(file)) continue;
-    if (isSharedSettingsFile(file, outputRoot, options.sharedSettings)) continue;
-    await removeManagedFile(
-      file,
-      outputRoot,
-      options.dryRun === true,
-      { removed, rewritten, removedHooks },
-      reportUnresolvedWorker,
-      options.header
-    );
-  }
+  await removeObsoleteManagedFiles(
+    managedFiles,
+    desiredFiles,
+    outputRoot,
+    options,
+    { removed, rewritten, removedHooks },
+    reportUnresolvedWorker
+  );
 
   removed.push(
     ...(await removeRetiredFiles(outputs, desiredFiles, outputRoot, {
@@ -774,6 +770,28 @@ interface ManagedFileChanges {
   removed: string[];
   rewritten: string[];
   removedHooks: RemovedHooks[];
+}
+
+async function removeObsoleteManagedFiles(
+  managedFiles: readonly string[],
+  desiredFiles: ReadonlySet<string>,
+  outputRoot: string,
+  options: ManagedOutputCleanupOptions,
+  changes: ManagedFileChanges,
+  onUnresolvedWorker: () => void
+): Promise<void> {
+  for (const file of managedFiles) {
+    if (desiredFiles.has(file)) continue;
+    if (isSharedSettingsFile(file, outputRoot, options.sharedSettings)) continue;
+    await removeManagedFile(
+      file,
+      outputRoot,
+      options.dryRun === true,
+      changes,
+      onUnresolvedWorker,
+      options.header
+    );
+  }
 }
 
 async function removeManagedFile(
