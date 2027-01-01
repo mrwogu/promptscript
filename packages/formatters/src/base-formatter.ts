@@ -623,9 +623,8 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
-   * Read the `architecture` property of `@context`. Used as a fallback for
-   * sources that declare architecture as a property rather than as an
-   * `## Architecture` heading inside the block text.
+   * Read the `architecture` property of `@context`. It stands in the Architecture section in
+   * front of the `## Architecture` heading of the block text, when a source has both.
    */
   protected contextArchitectureProperty(ast: Program): string | null {
     const context = this.findBlock(ast, 'context');

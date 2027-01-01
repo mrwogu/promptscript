@@ -727,23 +727,21 @@ export abstract class MarkdownInstructionFormatter extends BaseFormatter {
 
     const text = this.extractText(context.content);
     const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-    if (!archMatch) {
-      const property = this.contextArchitectureProperty(ast);
-      if (!property) return null;
-      return (
-        renderer.renderSection(
-          this.getRenderedSectionName(ast, 'architecture', renderer),
-          property
-        ) + '\n'
+    const property = this.contextArchitectureProperty(ast);
+    const parts = property ? [property] : [];
+    if (archMatch) {
+      parts.push(
+        this.sectionBody(archMatch, '## Architecture', (part) =>
+          this.normalizeMarkdownForPrettier(part)
+        )
       );
     }
+    if (parts.length === 0) return null;
 
     return (
       renderer.renderSection(
         this.getRenderedSectionName(ast, 'architecture', renderer),
-        this.sectionBody(archMatch, '## Architecture', (part) =>
-          this.normalizeMarkdownForPrettier(part)
-        )
+        parts.join('\n\n')
       ) + '\n'
     );
   }

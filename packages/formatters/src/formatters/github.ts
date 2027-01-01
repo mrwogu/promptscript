@@ -1296,21 +1296,18 @@ export class GitHubFormatter extends BaseFormatter {
 
     const text = this.extractText(context.content);
     const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-    if (!archMatch) {
-      const property = this.contextArchitectureProperty(ast);
-      if (!property) return null;
-      return renderer.renderSection(
-        this.sectionTitle(ast, renderer, 'architecture', 'architecture'),
-        property
+    const property = this.contextArchitectureProperty(ast);
+    const parts = property ? [property] : [];
+    if (archMatch) {
+      parts.push(
+        this.sectionBody(archMatch, '## Architecture', (part) => this.stripAllIndent(part))
       );
     }
+    if (parts.length === 0) return null;
 
-    const content = this.sectionBody(archMatch, '## Architecture', (part) =>
-      this.stripAllIndent(part)
-    );
     return renderer.renderSection(
       this.sectionTitle(ast, renderer, 'architecture', 'architecture'),
-      content
+      parts.join('\n\n')
     );
   }
 

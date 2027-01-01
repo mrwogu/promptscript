@@ -1398,21 +1398,20 @@ export class ClaudeFormatter extends BaseFormatter {
 
     const text = this.extractText(context.content);
     const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-    if (!archMatch) {
-      const property = this.contextArchitectureProperty(ast);
-      if (!property) return null;
-      return (
-        renderer.renderSection(this.sectionTitle(ast, renderer, 'architecture'), property) + '\n'
-      );
-    }
-
-    return (
-      renderer.renderSection(
-        this.sectionTitle(ast, renderer, 'architecture'),
+    const property = this.contextArchitectureProperty(ast);
+    const parts = property ? [property] : [];
+    if (archMatch) {
+      parts.push(
         this.sectionBody(archMatch, '## Architecture', (part) =>
           this.normalizeMarkdownForPrettier(part)
         )
-      ) + '\n'
+      );
+    }
+    if (parts.length === 0) return null;
+
+    return (
+      renderer.renderSection(this.sectionTitle(ast, renderer, 'architecture'), parts.join('\n\n')) +
+      '\n'
     );
   }
 
