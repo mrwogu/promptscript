@@ -9,6 +9,7 @@ import {
 } from '@promptscript/core';
 import type { Block, Logger, Program, SourceLocation, Value } from '@promptscript/core';
 import { referencePlaces, type ReferencePlaces } from './reference-places.js';
+import { mayLookAt } from './repository-files.js';
 import { MAX_RESOURCE_COUNT, MAX_TOTAL_RESOURCE_SIZE } from './skill-resource-limits.js';
 import { toSkillResourceValues } from './skill-resources.js';
 import { normalizeSafeRelativePath, resolveSkillReferences, type SkillResource } from './skills.js';
@@ -61,9 +62,26 @@ function copiedFiles(resources: readonly Value[]): Map<string, CopiedFile> {
   return copied;
 }
 
+/**
+ * Name the other files with the same content in `equalOrigins` of a resource. An exclude can be for
+ * the file of an import only, so the validator has to know the one of the project too.
+ */
+function withEqualFiles(
+  resources: readonly Value[],
+  equal: ReadonlyMap<string, string[]>
+): Value[] {
+  return resources.map((resource) => {
+    const path = isRecord(resource) ? resource['relativePath'] : undefined;
+    const files = typeof path === 'string' ? equal.get(outputKey(path)) : undefined;
+    return files ? { ...(resource as Record<string, Value>), equalOrigins: files } : resource;
+  });
+}
+
 /** Collects the files of the `references` of one skill. */
 class ReferenceCollector {
   readonly added: SkillResource[] = [];
+  /** By output path, the other files with the same content as the copied one. */
+  readonly equal = new Map<string, string[]>();
   readonly files: string[] = [];
   private readonly copied: Map<string, CopiedFile>;
   private readonly written: ReferencePlaces;
@@ -108,7 +126,10 @@ class ReferenceCollector {
 
     const places = listedIn.map((source) => ({ source, file: resolve(dirname(source), path) }));
     this.files.push(...places.map(({ file }) => file));
-    const found = places.filter(({ file }) => existsSync(file));
+    // A link which an editor may not follow is refused when the file is added
+    const found = places.filter(
+      ({ source, file }) => !mayLookAt(file, dirname(source)) || existsSync(file)
+    );
     if (found.length === 0) {
       if (this.copied.has(outputKey(path))) return;
       // No file has it, so the error names the one with a known line
@@ -149,7 +170,10 @@ class ReferenceCollector {
           loc
         );
       }
-      if (other) continue;
+      if (other) {
+        this.equal.set(key, [...(this.equal.get(key) ?? []), place.file]);
+        continue;
+      }
       this.size += Buffer.byteLength(resource.content);
       if (this.size > MAX_TOTAL_RESOURCE_SIZE) {
         const limit = MAX_TOTAL_RESOURCE_SIZE / 1_048_576;
@@ -225,9 +249,10 @@ export async function withReferencedFiles(
       errors.push(error as ResolveError);
     }
     files.push(...collector.files);
-    if (collector.added.length === 0) return skill;
+    if (collector.added.length === 0 && collector.equal.size === 0) return skill;
 
-    return { ...skill, resources: [...own, ...toSkillResourceValues(collector.added)] };
+    const copied = [...own, ...toSkillResourceValues(collector.added)];
+    return { ...skill, resources: withEqualFiles(copied, collector.equal) };
   };
 
   const blocks: Block[] = [];

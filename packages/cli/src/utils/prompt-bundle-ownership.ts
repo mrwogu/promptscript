@@ -30,23 +30,43 @@ export function isVerifiedPromptBundleOutput(
   fileName: string,
   indexFile = PROMPT_BUNDLE_INDEX_FILE
 ): boolean {
-  if (!hasPromptBundleSchemaLine(content)) return false;
-  let parsed: Record<string, unknown>;
-  try {
-    // The file starts with an opening brace, so a valid parse is an object.
-    parsed = JSON.parse(content) as Record<string, unknown>;
-  } catch {
-    return false;
-  }
+  const parsed = readBundleFile(content);
+  if (!parsed) return false;
   if (parsed['$schema'] === PROMPT_BUNDLE_INDEX_SCHEMA_URL) {
     return Array.isArray(parsed['prompts']) && fileName === indexFile;
   }
+  const id = parsed['id'];
+  return (
+    hasOwnHash(parsed) && typeof id === 'string' && fileName === `${id.split('/').at(-1)}.json`
+  );
+}
+
+/**
+ * Whether compile can write over a bundle or index under any name. An index has no hash and is
+ * written as a whole, a bundle must hold what its `contentHash` says.
+ */
+export function isUneditedPromptBundle(content: string): boolean {
+  const parsed = readBundleFile(content);
+  if (!parsed) return false;
+  if (parsed['$schema'] === PROMPT_BUNDLE_INDEX_SCHEMA_URL) return Array.isArray(parsed['prompts']);
+  return hasOwnHash(parsed);
+}
+
+function readBundleFile(content: string): Record<string, unknown> | undefined {
+  if (!hasPromptBundleSchemaLine(content)) return undefined;
+  try {
+    // The file starts with an opening brace, so a valid parse is an object.
+    return JSON.parse(content.replace(/^\uFEFF/, '')) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+}
+
+function hasOwnHash(bundle: Record<string, unknown>): boolean {
   try {
     return (
-      typeof parsed['contentHash'] === 'string' &&
-      hashPromptBundle(parsed) === parsed['contentHash'] &&
-      typeof parsed['id'] === 'string' &&
-      fileName === `${parsed['id'].split('/').at(-1)}.json`
+      typeof bundle['contentHash'] === 'string' &&
+      hashPromptBundle(bundle) === bundle['contentHash']
     );
   } catch {
     return false;

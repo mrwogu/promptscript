@@ -287,6 +287,8 @@ For an initialized project:
 - Every effective top-level or build-profile entry gains one idempotent `@use` for the migrated
   project.
 - AI-assisted mode writes `.promptscript/migration-prompt.md` and installs the PromptScript skill.
+- Static import stops before it writes when it would change another existing file. `--force` or
+  `--backup` replaces it.
 - Existing instruction files remain unchanged.
 - No hooks are installed.
 
@@ -306,10 +308,17 @@ The reference stays in these cases:
 
 Files that only reference each other are an error. `prs init` uses the same rules.
 
+A `.ruler/` or `.rulesync/` folder is read as a whole project: rules, skills, subagents, MCP servers
+and the targets of its config, for rulesync also commands, hooks and permissions. What has no equal
+is named in a warning. See [Migrate from Ruler](../guides/migrate-from-ruler.md) and
+[Migrate from rulesync](../guides/migrate-from-rulesync.md). With `--files` or `--llm` only the rule files
+are used.
+
 `@identity` holds the longest identity. Paragraphs that only another identity has go to
 `@context`, so no text is lost.
 
-No detected candidates means success with zero writes. An empty interactive selection cancels
+Neither a detected candidate nor anything to take from a Ruler or rulesync project means success
+with zero writes. An empty interactive selection cancels
 successfully with zero writes. Unknown `--files`, unreadable inputs, or conflicting outputs fail
 before any project file is changed. Human-readable output uses stderr. Explicit `--llm` writes the
 generated prompt to stdout for shell pipelines.
@@ -654,7 +663,9 @@ prs validate --format json
 `prs validate` also shows the warnings of the resolver, such as an `@extend` whose target does not
 exist. They are those of `prs compile`. Each one is shown once, after the warnings of the
 rules. They have no rule, and `--strict` does not fail because of them. `prs validate --fix` shows
-those of the files it reads.
+those of the files it reads. What a security rule only prints for a
+[file of a skill](../guides/security.md#files-of-a-skill) has the heading `Security notes on skill files`
+and starts with the id of the rule. It does not fail `--strict` either.
 
 `prs validate` and `prs check` read the same files as `prs compile`, with the skills, commands and
 agents of the [universal directory](./config.md#universaldir). A `SKILL.md` there that
@@ -672,7 +683,8 @@ entry files, of the project and of its `builds`, are raised for what the directo
 With `--format json`, stdout holds one document that matches
 [`validate-report/v1.json`](json-output.md). It has `success`, `errors`, `warnings` and a `summary`
 with the counts. With `--strict`, a warning sets `success` to `false`, and it stays in `warnings`.
-Warnings of the resolver are strings in `resolverWarnings`. The field is absent when there are none,
+Warnings of the resolver, and the security notes on skill files, are strings in `resolverWarnings`. The
+string of a note starts with the id of its rule, such as `PS010: `. The field is absent when there are none,
 and they are not in `warningCount`.
 An error has a `code` when it is a PromptScript error (`PS` and three or four digits). The code is
 absent when the run stops before the compile with another error, such as a missing entry file.
@@ -924,6 +936,10 @@ A value which is gone has no entry. The value which had it gets a `removed` step
 `field!`, `@override`, a `!` reference of a skill or a block of the same name takes a list item, a
 field or a text away. The text output shows it as `took away <path> <- <source>`. An equal text
 which a list has only once after a merge is not removed.
+
+Two files can set a field to the same value. Then `source` is the place whose value is used, so a
+change there changes the result. It is the same place as for two different values. A list, a map and
+the text of a block are joined from both files, so they have no such place. The fields of a map do.
 
 When a `SKILL.md` file gives another value to a field of a skill, the step has the action `replaced`
 and names the place in this file.
@@ -1216,13 +1232,13 @@ prs import <file> [options]
 
 **Options:**
 
-| Option                  | Description                                     | Default         |
-| ----------------------- | ----------------------------------------------- | --------------- |
-| `-f, --format <format>` | Source format (claude, github, cursor, generic) | Auto-detected   |
-| `-o, --output <dir>`    | Output directory                                | `.promptscript` |
-| `--dry-run`             | Preview output without writing files            |                 |
-| `--validate`            | Run roundtrip validation after import           |                 |
-| `--force`               | Overwrite an existing `imported.prs` output     |                 |
+| Option                  | Description                                               | Default         |
+| ----------------------- | --------------------------------------------------------- | --------------- |
+| `-f, --format <format>` | Source format (claude, github, cursor, rulesync, generic) | Auto-detected   |
+| `-o, --output <dir>`    | Output directory                                          | `.promptscript` |
+| `--dry-run`             | Preview output without writing files                      |                 |
+| `--validate`            | Run roundtrip validation after import                     |                 |
+| `--force`               | Overwrite an existing `imported.prs` output               |                 |
 
 **Examples:**
 

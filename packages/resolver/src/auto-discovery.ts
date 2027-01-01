@@ -1,4 +1,4 @@
-import { readFile, readdir, access, lstat } from 'node:fs/promises';
+import { readdir, access, lstat } from 'node:fs/promises';
 import { resolve, basename } from 'node:path';
 import { dedentText, noopLogger, ResolveError } from '@promptscript/core';
 import type { Logger, Program, Block, TextContent, Value } from '@promptscript/core';
@@ -17,7 +17,8 @@ import type { MarkdownFrontmatter } from './skills.js';
 import { agentPropsFromFrontmatter } from './markdown-frontmatter.js';
 import { collectSkillResources, toSkillResourceValues } from './skill-resources.js';
 import { fileLoc, makeBlock, makeObjectContent, makeTextContent } from './ast-factory.js';
-import { hasGitSegment, LinkRefusedError } from './repository-files.js';
+import { hasGitSegment, LinkRefusedError, mayLookAt } from './repository-files.js';
+import { EditorLimitError, readSourceText } from './editor-limits.js';
 
 /** Context file names to look for when synthesizing a @context block. */
 const CONTEXT_FILES = ['CLAUDE.md', '.clinerules', '.cursorrules'] as const;
@@ -35,6 +36,14 @@ async function fileExists(path: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether a file exists, or is a link which an editor does not follow to find out. Ask `mayRead`
+ * before the read, which refuses such a link.
+ */
+async function mayExist(path: string, root: string): Promise<boolean> {
+  return !mayLookAt(path, root) || (await fileExists(path));
 }
 
 function addParsedSkillMetadata(
@@ -80,7 +89,7 @@ async function buildDiscoveredSkill(
   if (!(await mayRead(skillMdPath))) {
     throw new LinkRefusedError(skillMdPath);
   }
-  const raw = await readFile(skillMdPath, 'utf-8');
+  const raw = await readSourceText(skillMdPath);
   const parsed = parseSkillMd(raw, skillMdPath, skillFileWarnings(logger ?? noopLogger));
 
   const skillProps: Record<string, Value> = {};
@@ -106,10 +115,14 @@ async function buildDiscoveredSkill(
 }
 
 /** The SKILL.md of a skill folder, or its `<folder name>.md`. */
-async function findSkillFile(folder: string, name: string): Promise<string | undefined> {
+async function findSkillFile(
+  folder: string,
+  name: string,
+  root: string
+): Promise<string | undefined> {
   for (const fileName of ['SKILL.md', `${name}.md`]) {
     const path = resolve(folder, fileName);
-    if (await fileExists(path)) return path;
+    if (await mayExist(path, root)) return path;
   }
   return undefined;
 }
@@ -136,7 +149,7 @@ async function discoverSkills(
   for (const entry of entries) {
     if (!entry.isDirectory() || hasGitSegment(entry.name)) continue;
 
-    const skillMdPath = await findSkillFile(resolve(dir, entry.name), entry.name);
+    const skillMdPath = await findSkillFile(resolve(dir, entry.name), entry.name, root);
     if (!skillMdPath) continue;
 
     try {
@@ -165,7 +178,7 @@ async function discoverRootSkill(
   mayRead: MayRead
 ): Promise<Record<string, Value> | null> {
   const skillMdPath = resolve(dir, 'SKILL.md');
-  if (!(await fileExists(skillMdPath))) return null;
+  if (!(await mayExist(skillMdPath, dir))) return null;
 
   try {
     const skill = await buildDiscoveredSkill(skillMdPath, logger, mayRead, dir);
@@ -217,8 +230,9 @@ async function readMarkdownFiles(dir: string, logger?: Logger): Promise<Markdown
 async function readPlainFile(path: string): Promise<string | undefined> {
   try {
     if ((await lstat(path)).isSymbolicLink()) return undefined;
-    return await readFile(path, 'utf-8');
-  } catch {
+    return await readSourceText(path);
+  } catch (error) {
+    if (error instanceof EditorLimitError) throw error;
     return undefined;
   }
 }
@@ -305,18 +319,19 @@ async function discoverContext(
 ): Promise<TextContent | null> {
   for (const fileName of CONTEXT_FILES) {
     const fullPath = resolve(dir, fileName);
-    if (!(await fileExists(fullPath))) continue;
+    if (!(await mayExist(fullPath, dir))) continue;
     if (!(await mayRead(fullPath))) {
       logger?.warn?.(`Skipped ${fullPath}: it links outside the repository.`);
       continue;
     }
 
     try {
-      const content = await readFile(fullPath, 'utf-8');
+      const content = await readSourceText(fullPath);
       if (content.trim()) {
         return makeTextContent(dedentText(content), fullPath, content);
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof EditorLimitError) throw error;
       // Skip unreadable files
     }
   }

@@ -1,4 +1,4 @@
-import { dirname, relative, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import {
   compareVersions,
   getLatestSyntaxVersion,
@@ -17,6 +17,7 @@ import {
   detectAITools,
   type AIToolTarget,
   type MigrationCandidate,
+  type AIToolsDetection,
 } from '../utils/ai-tools-detector.js';
 import { createBackup, isGitRepo } from '../utils/backup.js';
 import { copyToClipboard } from '../utils/clipboard.js';
@@ -24,17 +25,62 @@ import { generateMigrationPrompt } from '../utils/migration-prompt.js';
 import {
   assertSafeWritePath,
   executeWritePlan,
+  type PlannedFile,
   type PlannedWrite,
   type WritePlanResult,
 } from '../utils/write-plan.js';
-import { getSkillWrites, initCommand, selectMigrationStrategy } from './init.js';
+import {
+  printForeignNotes,
+  printForeignSteps,
+  printRulesOnly,
+  targetNames,
+  type ForeignProject,
+  type ForeignSource,
+  type RulePlan,
+  byFullPath,
+  RULES_FOR_ALL,
+} from '../migrate-sources/foreign-project.js';
+import { filesOfBlocks, withoutOwnEntries } from '../migrate-sources/foreign-blocks.js';
+import {
+  blockFiles,
+  markedMigration,
+  newEntry,
+  onCurrentFiles,
+  staleNotes,
+  toUsePath,
+  withImports,
+} from '../migrate-sources/entry-file.js';
+import {
+  BLOCK_NAMES,
+  blockPath,
+  blocksForText,
+  lostLines,
+  MIGRATED_DIR,
+  readProjectFacts,
+  type ProjectFacts,
+} from '../migrate-sources/project-facts.js';
+import {
+  folderNotes,
+  unwrittenNotes,
+  versionNotes,
+  withoutOffKinds,
+  withoutUnlimitedAgents,
+} from '../migrate-sources/foreign-targets.js';
+import { permissionWarnings } from '../migrate-sources/foreign-permissions.js';
+import { defaultTargets, getSkillWrites, initCommand, selectMigrationStrategy } from './init.js';
 import { CONFIG_FILES } from '../config/loader.js';
+import { loadUserAndSystemConfig } from '../config/user-config.js';
 import { parseConfigYaml } from '../config/env-yaml.js';
 import { assertCompleteImport } from '../utils/import-result.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
-import { isTargetConfig, parseTargetEntries } from '../utils/target-config.js';
+import { isTargetConfig, parseTargetEntries, type ParsedTarget } from '../utils/target-config.js';
 import { scopedRuleWarning } from '../utils/scoped-rules.js';
-import { readImports } from '../utils/use-imports.js';
+import {
+  neededSyntax,
+  raisedSyntax,
+  syntaxOfCopies,
+  TARGET_LIST_SYNTAX,
+} from '../utils/needed-syntax.js';
 import { readDeclaredSyntax, type DeclaredSyntax } from '../utils/declared-syntax.js';
 
 export async function migrateCommand(
@@ -55,19 +101,51 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
     validateOptions(options);
 
     const detection = await detectAITools(services);
-    const candidates = selectRequestedCandidates(detection.migrationCandidates, options.files);
-    if (candidates.length === 0) {
+    const found = selectRequestedCandidates(detection, options.files);
+    // Named files are all that the user wants
+    const isWhole = !options.files?.length;
+    const foreign = isWhole ? detection.foreign : undefined;
+    const configPath = findProjectConfig(services);
+    // Without a config `init` leaves them out, when it knows the targets
+    const ownConfig =
+      detection.foreign && configPath ? await readProjectConfig(configPath, services) : undefined;
+    // Also for named files, because each rule keeps its targets
+    const rulePlan =
+      detection.foreign && ownConfig
+        ? detection.foreign.planRules(
+            parseTargetEntries(getConfiguredTargetEntries(ownConfig)),
+            found.map(({ path }) => path)
+          )
+        : RULES_FOR_ALL;
+    printForeignNotes(rulePlan);
+    const candidates = found.filter(({ path }) => !rulePlan.leftOut.includes(path));
+    if (candidates.length === 0 && options.llm && foreign) {
+      // A prompt takes only rules, so nothing else is read
+      printForeignNotes(foreign);
+      printRulesOnly(foreign);
       ConsoleOutput.info('No migration candidates found. No files changed.');
       return;
     }
+    if (candidates.length === 0) {
+      const names = foreign ? targetsAfter(foreign, ownConfig) : [];
+      const project = await foreign?.read(
+        options.targets ?? (names.length > 0 ? names : await targetsOfInit(detection))
+      );
+      if (!foreign || !project || !hasExtras(project)) {
+        if (foreign && project) [foreign, project].forEach(printForeignNotes);
+        if (isWhole && !options.llm) printWarnings(await staleNotes([], services));
+        ConsoleOutput.info('No migration candidates found. No files changed.');
+        return;
+      }
+    }
 
-    const configPath = findProjectConfig(services);
     if (!configPath) {
       await initCommand(
         {
           _forceMigrate: true,
           _forceLlm: options.llm === true,
           _migrateFiles: candidates.map((candidate) => candidate.path),
+          _migrateRulesOnly: !isWhole,
           yes: options.static === true || options.llm === true,
           autoImport: options.static === true,
           targets: options.targets,
@@ -95,7 +173,7 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
       strategy === 'llm' ? extractTargetNames(getConfiguredTargetEntries(config)) : [];
 
     let selectedCandidates = candidates;
-    if (strategy === 'static' && !options.static && !options.files) {
+    if (strategy === 'static' && !options.static && !options.files && candidates.length > 0) {
       const selectedPaths = await services.prompts.checkbox({
         message: 'Select files to import:',
         choices: candidates.map((candidate) => ({
@@ -111,10 +189,27 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
       selectedCandidates = candidates.filter((candidate) => selectedPaths.includes(candidate.path));
     }
 
-    const writes =
-      strategy === 'static'
-        ? await createStaticMigrationWrites(selectedCandidates, config, entryPaths, services)
-        : createLlmMigrationWrites(selectedCandidates, targets, entryPaths);
+    const facts =
+      strategy === 'static' ? await readProjectFacts(entryPaths, config, services) : undefined;
+    const project = facts && (await foreign?.read(targetsAfter(foreign, config), facts));
+    const planned: PlannedFile[] = facts
+      ? await createStaticMigrationWrites(
+          selectedCandidates,
+          config,
+          entryPaths,
+          { facts, onlyFor: rulePlan.onlyFor },
+          services,
+          project
+        )
+      : createLlmMigrationWrites(
+          withoutTargetLists(selectedCandidates, rulePlan),
+          targets,
+          entryPaths
+        );
+    const writes = await onCurrentFiles(planned, services);
+    if (foreign && strategy === 'llm') printRulesOnly(foreign);
+    if (foreign) printForeignNotes(foreign);
+    if (project) printForeignNotes(project);
 
     if (!isGitRepo(services)) {
       ConsoleOutput.warn('Not a git repository. Changes are not version-controlled.');
@@ -152,24 +247,23 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
       dryRun: options.dryRun,
       force: options.force === true || shouldBackup,
       canOverwrite: (path) => strategy === 'static' && overwritableEntries.has(path),
+      trustsMarker: () => strategy !== 'static',
     });
 
-    if (options.dryRun) {
-      spinner.succeed('Migration plan ready');
-      printWriteSummary(result, true);
-      return;
+    spinner.succeed(options.dryRun ? 'Migration plan ready' : 'Migration complete');
+    printWriteSummary(result, options.dryRun === true);
+    if (facts && isWhole) printWarnings(await staleNotes(writes, services));
+    if (options.dryRun) return;
+    if (facts && facts.problem === undefined) {
+      printWarnings(await lostLines(rulesOf(writes), entryPaths, config, services));
     }
-
-    spinner.succeed('Migration complete');
-    printWriteSummary(result, false);
 
     if (strategy === 'llm') {
       const prompt = writes.find((write) => write.path === '.promptscript/migration-prompt.md');
       if (prompt) {
-        const promptContent = prompt.content.replace(
-          /^<!-- PromptScript migration prompt - do not edit -->\n\n/,
-          ''
-        );
+        const promptContent = prompt.content
+          .toString()
+          .replace(/^<!-- PromptScript migration prompt - do not edit -->\n\n/, '');
         if (options.llm) {
           console.log(promptContent);
         } else if (copyToClipboard(promptContent)) {
@@ -181,6 +275,7 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
     ConsoleOutput.newline();
     ConsoleOutput.muted('Run: prs validate --strict');
     ConsoleOutput.muted('Run: prs compile --dry-run');
+    if (project) printForeignSteps(project);
   } catch (error) {
     if (error instanceof Error && error.name === 'ExitPromptError') {
       ConsoleOutput.info('Migration cancelled. No files changed.');
@@ -212,12 +307,13 @@ function normalizeRequestedPath(path: string): string {
 }
 
 function selectRequestedCandidates(
-  candidates: MigrationCandidate[],
+  { migrationCandidates, outputs = [] }: AIToolsDetection,
   requestedFiles: string[] | undefined
 ): MigrationCandidate[] {
   if (!requestedFiles || requestedFiles.length === 0) {
-    return candidates;
+    return migrationCandidates;
   }
+  const candidates = [...migrationCandidates, ...outputs];
 
   const requested = requestedFiles.map(normalizeRequestedPath);
   const available = new Map(
@@ -379,107 +475,205 @@ async function createStaticMigrationWrites(
   candidates: MigrationCandidate[],
   config: PromptScriptConfig,
   entryPaths: string[],
+  context: RuleContext,
+  services: CliServices,
+  foreign?: ForeignProject
+): Promise<PlannedFile[]> {
+  const { facts } = context;
+  const targets = parseTargetEntries(getConfiguredTargetEntries(config));
+  if (entryPaths.some((entryPath) => entryPath.startsWith(`${MIGRATED_DIR}/`))) {
+    throw new Error('Project entries cannot be inside the reserved migration output directory');
+  }
+  const { blocks, copies } = await foreignParts(foreign, targets, config, facts, services);
+  const rules =
+    candidates.length > 0
+      ? await importedRules(candidates, config, targets, context, services)
+      : [];
+  const files = [...rules, ...blocks];
+  const hasTargetLists = foreign?.hasTargetLists === true && copies.length > 0;
+  const copiesSyntax = syntaxOfCopies(copies.map(({ path }) => path));
+
+  // The validator reads the syntax version of the entry, and the new blocks can need a newer one
+  const needed = raisedSyntax(
+    hasTargetLists ? TARGET_LIST_SYNTAX : copiesSyntax,
+    neededSyntax(files.map(({ content }) => content))
+  );
+  await assertRaiseKeepsMeaning(entryPaths, needed, services);
+  const writes: PlannedWrite[] = [...files];
+  const imported = [
+    ...(rules.length > 0 ? [`${MIGRATED_DIR}/project.prs`] : []),
+    ...blocks.map(({ path }) => path),
+  ];
+  // Copies alone need no entry, but one which is there has to allow them
+  const isEntryNeeded = files.length > 0 || hasTargetLists;
+  for (const entryPath of entryPaths) {
+    if (!isEntryNeeded && !services.fs.existsSync(entryPath)) continue;
+    const usePaths = imported.map((path) => toUsePath(entryPath, path));
+    const content = await migratedEntry(entryPath, usePaths, config, needed, services);
+    if (content !== undefined) writes.push({ path: entryPath, ...content });
+  }
+
+  return [...deduplicateWrites(writes), ...copies];
+}
+
+/** The blocks of another tool as files, and the copies which they and its config allow. */
+async function foreignParts(
+  foreign: ForeignProject | undefined,
+  targets: ParsedTarget[],
+  config: PromptScriptConfig,
+  facts: ProjectFacts,
+  services: CliServices
+): Promise<{ blocks: PlannedWrite[]; copies: PlannedFile[] }> {
+  if (!foreign) return { blocks: [], copies: [] };
+  const warnings = [
+    ...missingTargets(foreign, targets),
+    ...permissionWarnings(foreign.toolName, foreign.permissions, targets),
+    ...(await folderNotes(targets, services)),
+  ];
+  const allowed = withoutOffKinds(foreign, targets, warnings);
+  const { files } = withoutUnlimitedAgents(allowed, targets, warnings);
+  const written = { ...foreign, files };
+  warnings.push(...versionNotes(written, targets), ...unwrittenNotes(written, targets));
+  const blocks = withoutOwnEntries(foreign.blocks, facts, warnings);
+  printWarnings(warnings);
+  return {
+    copies: [...files, ...filesOfBlocks(blocks)],
+    blocks: blockFiles(blocks, config.id, config.syntax),
+  };
+}
+
+/** Whether a project of another tool holds anything that is not a rule file. */
+function hasExtras(foreign: ForeignProject): boolean {
+  return foreign.files.length + foreign.blocks.length > 0 || foreign.permissions !== undefined;
+}
+
+/** The targets which the project has after the migration. A config stays as it is. */
+function targetsAfter(foreign: ForeignSource, config: PromptScriptConfig | undefined): string[] {
+  return targetNames(config ? { targets: getConfiguredTargetEntries(config) } : foreign);
+}
+
+/** What `init` takes when neither a config nor the other tool names a target. */
+async function targetsOfInit({ detected, foreign }: AIToolsDetection): Promise<string[]> {
+  const offTargets = foreign?.offTargets ?? [];
+  return (
+    defaultTargets(await loadUserAndSystemConfig(), offTargets) ??
+    detected.filter((name) => !offTargets.includes(name))
+  );
+}
+
+/** The config stays as it is, so the user adds the other targets. */
+function missingTargets(foreign: ForeignProject, targets: ParsedTarget[]): string[] {
+  const configured = new Set(targets.map(({ name }) => name));
+  const missing = targetNames(foreign).filter((name) => !configured.has(name));
+  if (missing.length === 0) return [];
+  return [
+    `${foreign.toolName} also wrote files for ${missing.join(', ')}. ` +
+      'Add these targets to promptscript.yaml if you need them.',
+  ];
+}
+
+/** The rules among the planned files. */
+function rulesOf(writes: readonly PlannedFile[]): PlannedWrite[] {
+  const isRules = ({ path }: PlannedFile): boolean =>
+    path.startsWith(`${MIGRATED_DIR}/`) && !BLOCK_NAMES.some((name) => path === blockPath(name));
+  return writes.filter(isRules).map(({ path, content }) => ({ path, content: content.toString() }));
+}
+
+/** Say where the text went, or that nobody knows whether the project keeps it. */
+function movedNotes(blockFor: Record<string, string>, { problem }: ProjectFacts): string[] {
+  if (problem !== undefined) {
+    return [
+      `The project does not resolve, so it is not known whether it keeps all imported rules: ` +
+        `${problem}. Run prs validate, then run prs migrate again.`,
+    ];
+  }
+  return Object.entries(blockFor).map(
+    ([from, to]) =>
+      `The project has @${from} in a shape which takes no other text, so the text for it is in ` +
+      `@${to} of ${MIGRATED_DIR}.`
+  );
+}
+
+/** What is known about the project and about the targets of the rules. */
+interface RuleContext {
+  facts: ProjectFacts;
+  onlyFor: RulePlan['onlyFor'];
+}
+
+/** The rules as `.prs` files, with their entry `project.prs`. */
+async function importedRules(
+  candidates: MigrationCandidate[],
+  config: PromptScriptConfig,
+  targets: ParsedTarget[],
+  { facts, onlyFor }: RuleContext,
   services: CliServices
 ): Promise<PlannedWrite[]> {
-  const result = await importMultipleFiles(
-    candidates.map((candidate) => resolve(services.cwd, candidate.path)),
-    {
-      projectName: config.id,
-      syntaxVersion: config.syntax || getLatestSyntaxVersion(),
-    }
-  );
-
+  const paths = candidates.map((candidate) => resolve(services.cwd, candidate.path));
+  const options = {
+    projectName: config.id,
+    syntaxVersion: config.syntax || getLatestSyntaxVersion(),
+    takenGuards: facts.names('guards'),
+    onlyFor: byFullPath(onlyFor, services.cwd),
+  };
+  const planned = await importMultipleFiles(paths, options);
+  const blockFor = blocksForText([...planned.files.values()], facts);
+  const result =
+    Object.keys(blockFor).length > 0
+      ? await importMultipleFiles(paths, { ...options, blockFor })
+      : planned;
   assertCompleteImport(result, candidates.length);
-
-  const targets = parseTargetEntries(getConfiguredTargetEntries(config));
   printWarnings([
+    ...movedNotes(blockFor, facts),
     ...result.warnings,
     ...scopedRuleWarning(result.scopedRules, services.cwd, targets),
   ]);
-
-  if (entryPaths.some((entryPath) => entryPath.startsWith('.promptscript/migrated/'))) {
-    throw new Error('Project entries cannot be inside the reserved migration output directory');
+  if (!result.files.get('project.prs')) {
+    throw new Error('Importer did not produce a project entry file');
   }
-  // A long fence needs a newer syntax, and the validator reads the version of the entry
-  const needsLongFence = [...result.files.values()].some((content) => /^[ \t]*""""/m.test(content));
-  if (needsLongFence) await assertRaiseKeepsMeaning(entryPaths, services);
-  const writes: PlannedWrite[] = [];
-  let importedProject: string | undefined;
-
-  for (const [fileName, content] of result.files) {
-    if (fileName === 'project.prs') {
-      importedProject = content;
-      continue;
-    }
+  return [...result.files].map(([fileName, content]) => {
     if (fileName.includes('/') || fileName.includes('\\') || fileName.includes('..')) {
       throw new Error(`Importer returned unsafe output path: ${fileName}`);
     }
-    writes.push({
-      path: `.promptscript/migrated/${fileName}`,
-      content: markMigrationOutput(content),
-    });
-  }
-
-  if (!importedProject) {
-    throw new Error('Importer did not produce a project entry file');
-  }
-
-  const migratedProjectPath = '.promptscript/migrated/project.prs';
-  writes.push({ path: migratedProjectPath, content: markMigrationOutput(importedProject) });
-
-  for (const entryPath of entryPaths) {
-    const usePath = toUsePath(entryPath, migratedProjectPath);
-    const content = await migratedEntry(entryPath, usePath, config, needsLongFence, services);
-    if (content !== undefined) writes.push({ path: entryPath, content });
-  }
-
-  return deduplicateWrites(writes);
+    return { path: `${MIGRATED_DIR}/${fileName}`, content: markedMigration(content) };
+  });
 }
 
-/** The new text of an entry that imports the migrated project, or undefined to leave it. */
+/** The new text of an entry that imports the migrated files, or undefined to leave it. */
 async function migratedEntry(
   entryPath: string,
-  usePath: string,
+  usePaths: string[],
   config: PromptScriptConfig,
-  needsLongFence: boolean,
+  needed: string,
   services: CliServices
-): Promise<string | undefined> {
-  const useLine = `@use ${usePath}`;
+): Promise<Omit<PlannedWrite, 'path'> | undefined> {
   if (!services.fs.existsSync(entryPath)) {
-    const syntax = needsLongFence ? longFenceSyntax(config.syntax) : config.syntax;
-    return [
-      '# promptscript-generated: migration',
-      '@meta {',
-      `  id: ${JSON.stringify(config.id)}`,
-      `  syntax: ${JSON.stringify(syntax)}`,
-      '}',
-      '',
-      useLine,
-      '',
-    ].join('\n');
+    return { content: newEntry(config.id, raisedSyntax(config.syntax, needed), usePaths) };
   }
 
   const existing = await services.fs.readFile(entryPath, 'utf-8');
-  const upgraded = needsLongFence ? withLongFenceSyntax(existing, entryPath) : existing;
-  const { uses } = readImports(existing, entryPath);
-  if (!uses.some((use) => use.topLevel && use.path === usePath)) {
-    return `${upgraded.trimEnd()}\n\n${useLine}\n`;
-  }
-  return upgraded === existing ? undefined : upgraded;
+  const upgraded = withNeededSyntax(existing, entryPath, needed);
+  const changed = withImports(upgraded, entryPath, usePaths);
+  if (changed === existing) return undefined;
+  return { content: changed, before: existing };
 }
 
 /**
- * An entry of syntax 1.7.0 uses declaration order, which came in 1.5.0. Stop when
- * an entry is older than that.
+ * Declaration order came in syntax 1.5.0. Stop when an entry is older than that and the
+ * migrated text needs a version which has it.
  */
-async function assertRaiseKeepsMeaning(entryPaths: string[], services: CliServices): Promise<void> {
+async function assertRaiseKeepsMeaning(
+  entryPaths: string[],
+  needed: string,
+  services: CliServices
+): Promise<void> {
   const ordered = getMinimumVersionForFeature(SYNTAX_FEATURES.ORDERED_OPERATIONS)!;
+  if (compareVersions(needed, ordered) < 0) return;
   for (const path of entryPaths) {
     if (!services.fs.existsSync(path)) continue;
-    const declared = readDeclaredSyntax(await services.fs.readFile(path, 'utf-8'), path);
-    const reason = tooOld(declared, ordered);
+    const content = await services.fs.readFile(path, 'utf-8');
+    const declared = readDeclaredSyntax(content, path);
+    const reason = tooOld(declared, ordered) ?? withoutLists(content, declared, needed);
     if (reason) {
-      const needed = getMinimumVersionForFeature(SYNTAX_FEATURES.LONG_TEXT_FENCE)!;
       const advice = declared
         ? `From syntax ${ordered} a program is read in another way, so raising the version can ` +
           `change the output. Raise the version in ${path}, check the compiled output ` +
@@ -493,6 +687,36 @@ async function assertRaiseKeepsMeaning(entryPaths: string[], services: CliServic
   }
 }
 
+/**
+ * Whether the lists of targets would not count, because nobody can raise the version. Each entry
+ * would go to every target then.
+ */
+function withoutLists(
+  content: string,
+  declared: DeclaredSyntax | undefined,
+  needed: string
+): string | undefined {
+  const syntax = declared?.syntax;
+  if (compareVersions(needed, TARGET_LIST_SYNTAX) < 0 || syntax === undefined) return undefined;
+  if (!isValidVersion(syntax)) return `declares the unknown syntax "${syntax}"`;
+  if (compareVersions(syntax, needed) >= 0) return undefined;
+  const raised = raisedContent(content, syntax, needed, declared?.metaOffset);
+  return raised === undefined ? `declares syntax "${syntax}", which cannot be raised` : undefined;
+}
+
+/** The entry with this version, or undefined when it can read another way then. */
+function raisedContent(
+  content: string,
+  declared: string,
+  target: string,
+  metaOffset?: number
+): string | undefined {
+  // Four quotes in the entry may read another way under a version with long fences
+  const longFence = getMinimumVersionForFeature(SYNTAX_FEATURES.LONG_TEXT_FENCE)!;
+  if (compareVersions(target, longFence) >= 0 && content.includes('""""')) return undefined;
+  return fixSyntaxVersion(content, declared, target, metaOffset) ?? undefined;
+}
+
 /** Why an entry cannot take a newer syntax, if it cannot. */
 function tooOld(declared: DeclaredSyntax | undefined, ordered: string): string | undefined {
   if (!declared) return 'does not parse';
@@ -502,30 +726,34 @@ function tooOld(declared: DeclaredSyntax | undefined, ordered: string): string |
   return older ? `declares syntax "${syntax}"` : undefined;
 }
 
-function longFenceSyntax(declared: string | undefined): string {
-  const minimum = getMinimumVersionForFeature(SYNTAX_FEATURES.LONG_TEXT_FENCE)!;
-  return declared && isValidVersion(declared) && compareVersions(declared, minimum) > 0
-    ? declared
-    : minimum;
-}
-
-/** The entry with a syntax version that allows the long fences of the migrated files. */
-function withLongFenceSyntax(content: string, entryPath: string): string {
+/** The entry with a syntax version that allows the blocks and fences of the migrated files. */
+function withNeededSyntax(content: string, entryPath: string, needed: string): string {
   const { syntax: declared, metaOffset } = readDeclaredSyntax(content, entryPath) ?? {};
   // An invalid version stays for `prs validate` to report
   if (declared === undefined || !isValidVersion(declared)) return content;
-  const target = longFenceSyntax(declared);
+  const target = raisedSyntax(declared, needed);
   if (target === declared) return content;
-  // Four quotes in the entry may read another way under the new version
-  const fixed = content.includes('""""')
-    ? null
-    : fixSyntaxVersion(content, declared, target, metaOffset);
+  const fixed = raisedContent(content, declared, target, metaOffset);
   if (!fixed) {
     ConsoleOutput.warn(`Set syntax "${target}" in ${entryPath}: the migrated text needs it.`);
     return content;
   }
   ConsoleOutput.info(`Syntax ${declared} -> ${target} in ${entryPath}, for the migrated text`);
   return fixed;
+}
+
+/** The prompt has no place for the targets of a rule. */
+function withoutTargetLists(
+  candidates: MigrationCandidate[],
+  { onlyFor }: RulePlan
+): MigrationCandidate[] {
+  const limited = Object.keys(onlyFor);
+  if (limited.length === 0) return candidates;
+  ConsoleOutput.warn(
+    `The prompt does not have the rules for some targets only: ${limited.join(', ')}. Run ` +
+      '"prs migrate --static" to take them.'
+  );
+  return candidates.filter(({ path }) => !limited.includes(path));
 }
 
 function createLlmMigrationWrites(
@@ -552,16 +780,6 @@ function createLlmMigrationWrites(
     },
     ...getSkillWrites(targets),
   ]);
-}
-
-function markMigrationOutput(content: string): string {
-  return `# promptscript-generated: migration\n${content}`;
-}
-
-function toUsePath(entryPath: string, targetPath: string): string {
-  const withoutExtension = targetPath.replace(/\.prs$/, '');
-  const path = relative(dirname(entryPath), withoutExtension).replace(/\\/g, '/');
-  return path.startsWith('./') || path.startsWith('../') ? path : `./${path}`;
 }
 
 function validateProjectPath(path: string): string {

@@ -482,6 +482,10 @@ $ prs validate --strict
 | PS014 | Bidi controls and marks, zero-width and tag characters, homoglyphs                                        |
 | PS010 | Plain HTTP links, link shorteners, and credentials in URLs                                                |
 
+The reference texts and scripts of a skill are scanned too, not only its `SKILL.md`. A hidden payload
+or a hidden character there counts. What is often normal in such a file, like an `http://` link in a
+script, is only printed. A scan does not tell if a script is safe to run.
+
 `--strict` turns validation warnings into errors. Run it in CI so a poisoned skill fails the build, not
 the agent. Warnings about imports and overlays are printed, but do not fail it. See
 the [security guide](https://getpromptscript.dev/guides/security/).
@@ -593,10 +597,14 @@ prs migrate --static
 prs migrate --llm
 ```
 
+`prs migrate` also reads a whole [Ruler](docs/guides/migrate-from-ruler.md) or
+[rulesync](docs/guides/migrate-from-rulesync.md) project, with its skills, subagents, MCP servers and
+targets.
+
 Import existing Claude Code, GitHub Copilot, Cursor, AGENTS.md, and other instruction files. Review
 the generated `.prs` source, preview output with `prs compile --dry-run`, then migrate targets at
 your own pace. Migration preserves existing PromptScript configuration and source instructions;
-if no candidates are detected, it changes nothing.
+when it finds neither instruction files nor a Ruler or rulesync project, it changes nothing.
 
 Targets with native skill support can also receive the bundled PromptScript language skill. This
 lets compatible agents read and maintain `.prs` files from plain-language requests. Disable it

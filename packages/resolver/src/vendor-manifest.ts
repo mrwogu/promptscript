@@ -14,8 +14,9 @@ import {
   shownRefusedUrl,
 } from './git-url-utils.js';
 import { lockRepositoryUrl } from './lock-credentials.js';
-import { isRepositoryTarget } from './repository-files.js';
+import { isRepositoryTarget, mayLookAt } from './repository-files.js';
 import { MAX_SMALL_FILE_BYTES, readBoundedRegularFile } from './regular-file.js';
+import { countBoundedBytes, makeOnce, readBytesToHash } from './editor-limits.js';
 
 export const VENDOR_MANIFEST_FILE = '.vendor-manifest.json';
 export const VENDOR_GIT_DIR = '.promptscript-git';
@@ -96,6 +97,11 @@ async function readGitBooleanConfig(
   }
 }
 
+function linkOutsideError(path: string, cause?: unknown): Error {
+  const message = `Symbolic links must resolve inside vendor repositories: ${path}`;
+  return cause === undefined ? new Error(message) : new Error(message, { cause });
+}
+
 async function resolveSafeRepositorySymlink(
   symlinkPath: string,
   repositoryRoot: string,
@@ -105,9 +111,7 @@ async function resolveSafeRepositorySymlink(
   try {
     targetPath = await realpath(symlinkPath);
   } catch (error) {
-    throw new Error(`Symbolic links must resolve inside vendor repositories: ${symlinkPath}`, {
-      cause: error,
-    });
+    throw linkOutsideError(symlinkPath, error);
   }
   if (
     targetPath === repositoryRoot ||
@@ -115,7 +119,7 @@ async function resolveSafeRepositorySymlink(
     isInsideCachePath(targetPath, gitMetadataRoot) ||
     !isRepositoryTarget(targetPath, repositoryRoot)
   ) {
-    throw new Error(`Symbolic links must resolve inside vendor repositories: ${symlinkPath}`);
+    throw linkOutsideError(symlinkPath);
   }
   const targetMetadata = await lstat(targetPath);
   if (!targetMetadata.isFile()) {
@@ -293,6 +297,7 @@ export async function hashVendorRepository(directory: string): Promise<string> {
       const entryPath = join(currentDirectory, entry.name);
       const relativePath = posix.join(prefix, entry.name);
       if (entry.isSymbolicLink()) {
+        if (!mayLookAt(entryPath, directory)) throw linkOutsideError(entryPath);
         await resolveSafeRepositorySymlink(entryPath, repositoryRoot, gitMetadataRoot);
         // Hash link text so retargeting changes integrity without following external content.
         hash.update(`symlink:${relativePath}\0`);
@@ -303,7 +308,7 @@ export async function hashVendorRepository(directory: string): Promise<string> {
         await visit(entryPath, relativePath);
       } else if (entry.isFile()) {
         hash.update(`file:${relativePath}\0`);
-        hash.update(await readFile(entryPath));
+        hash.update(await readBytesToHash(entryPath));
         hash.update('\0');
       } else {
         throw new Error(`Unsupported vendor repository entry: ${entryPath}`);
@@ -413,6 +418,15 @@ async function rejectMetadataSymlinks(currentDirectory: string): Promise<void> {
       await rejectMetadataSymlinks(entryPath);
     }
   }
+}
+
+/** The Git data must be a folder of its own, without links. */
+async function rejectLinkedMetadata(gitDir: string): Promise<void> {
+  const gitMetadata = await lstat(gitDir);
+  if (!gitMetadata.isDirectory() || gitMetadata.isSymbolicLink()) {
+    throw new Error(`Invalid vendor Git metadata directory: ${gitDir}`);
+  }
+  await rejectMetadataSymlinks(gitDir);
 }
 
 async function rejectMetadataPath(
@@ -782,11 +796,7 @@ export async function verifyGitRepositoryCheckout(
   const allowPartial = options.allowPartial === true;
   const isVendored = options.isVendored === true;
   const gitDir = join(directory, gitDirectoryName);
-  const gitMetadata = await lstat(gitDir);
-  if (!gitMetadata.isDirectory() || gitMetadata.isSymbolicLink()) {
-    throw new Error(`Invalid vendor Git metadata directory: ${gitDir}`);
-  }
-  await rejectMetadataSymlinks(gitDir);
+  await rejectLinkedMetadata(gitDir);
   await rejectExternalGitSources(directory, gitDir, allowPartial);
   await rejectMetadataPath(gitDir, 'commondir', 'Git common directories are not allowed');
   await rejectMetadataPath(
@@ -829,6 +839,18 @@ export async function verifyGitRepositoryCheckout(
   if (isVendored) lostExecutables.set(await realpath(directory), new Set(files.lostExecutables));
 }
 
+/** The commit which a clone in the cache has checked out, when Git can tell it. */
+export async function readCheckedOutCommit(directory: string): Promise<string | undefined> {
+  const { args, env } = openCheckout(directory, join(directory, '.git'), '');
+  try {
+    const head = await execFileAsync(getGitCommand(), [...args, 'rev-parse', 'HEAD'], { env });
+    const commit = head.stdout.trim();
+    return /^[0-9a-f]{40}$/.test(commit) ? commit : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function verifyVendoredGitRepository(
   directory: string,
   expectedCommit: string
@@ -838,26 +860,31 @@ export async function verifyVendoredGitRepository(
   });
 }
 
-export async function loadVendorManifest(vendorDir: string): Promise<VendorManifest | null> {
+/** The manifest of a vendor folder, or `null` without one. One call of an editor reads it once. */
+export function loadVendorManifest(vendorDir: string): Promise<VendorManifest | null> {
+  return makeOnce(`manifest ${vendorDir}`, () => readVendorManifest(vendorDir));
+}
+
+function parseVendorManifest(raw: string, path: string): VendorManifest {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(`Invalid vendor manifest: ${path}`, { cause: error });
+  }
+  if (!isValidVendorManifest(parsed)) throw new Error(`Invalid vendor manifest: ${path}`);
+  return parsed;
+}
+
+async function readVendorManifest(vendorDir: string): Promise<VendorManifest | null> {
   try {
     const content = await readBoundedRegularFile(
       join(vendorDir, VENDOR_MANIFEST_FILE),
       MAX_VENDOR_MANIFEST_BYTES,
-      'Vendor manifest'
+      'Vendor manifest',
+      countBoundedBytes
     );
-    const raw = content.toString('utf-8');
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch (error) {
-      throw new Error(`Invalid vendor manifest: ${join(vendorDir, VENDOR_MANIFEST_FILE)}`, {
-        cause: error,
-      });
-    }
-    if (!isValidVendorManifest(parsed)) {
-      throw new Error(`Invalid vendor manifest: ${join(vendorDir, VENDOR_MANIFEST_FILE)}`);
-    }
-    return parsed;
+    return parseVendorManifest(content.toString('utf-8'), join(vendorDir, VENDOR_MANIFEST_FILE));
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
       const parentDir = dirname(vendorDir);
@@ -887,11 +914,31 @@ export async function loadVendorManifest(vendorDir: string): Promise<VendorManif
   }
 }
 
+/** Refuse a link among the folders of a vendored copy, without a look at its target. */
+async function rejectLinkOnTheWay(vendorDir: string, path: string, repoUrl: string): Promise<void> {
+  let folder = vendorDir;
+  for (const name of path.split('/')) {
+    folder = join(folder, name);
+    const metadata = await lstat(folder).catch(() => undefined);
+    if (metadata?.isSymbolicLink()) {
+      throw new Error(`Vendored dependency is reached through a link: ${redactRepoUrl(repoUrl)}`);
+    }
+  }
+}
+
+/**
+ * The folder of a vendored repository, after all checks.
+ *
+ * @param options.withoutGit - Do not compare the files with the commit, which needs Git. All
+ *   other checks stay, also the one of the hash in the manifest.
+ * @param options.onRead - Called before the files of the repository are read. Their check can fail
+ */
 export async function resolveVendoredRepository(
   vendorDir: string,
   repoUrl: string,
   expectedVersion: string,
-  expectedCommit: string | null
+  expectedCommit: string | null,
+  { withoutGit = false, onRead }: { withoutGit?: boolean; onRead?: () => void } = {}
 ): Promise<string | null> {
   const manifest = await loadVendorManifest(vendorDir);
   if (!manifest) {
@@ -912,6 +959,7 @@ export async function resolveVendoredRepository(
     );
   }
   const fullPath = join(vendorDir, entry.path);
+  if (withoutGit) await rejectLinkOnTheWay(vendorDir, entry.path, repoUrl);
   try {
     const [vendorRealPath, repositoryRealPath, metadata] = await Promise.all([
       realpath(vendorDir),
@@ -937,8 +985,11 @@ export async function resolveVendoredRepository(
     }
     throw error;
   }
-  await verifyVendoredGitRepository(fullPath, entry.commit);
-  if ((await hashVendorRepository(fullPath)) !== entry.integrity) {
+  if (withoutGit) await rejectLinkedMetadata(join(fullPath, VENDOR_GIT_DIR));
+  else await verifyVendoredGitRepository(fullPath, entry.commit);
+  onRead?.();
+  const integrity = await makeOnce(`hash ${fullPath}`, () => hashVendorRepository(fullPath));
+  if (integrity !== entry.integrity) {
     throw new Error(
       `Vendored dependency contents do not match the manifest: ${redactRepoUrl(repoUrl)}`
     );

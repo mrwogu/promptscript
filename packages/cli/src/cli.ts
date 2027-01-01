@@ -292,7 +292,7 @@ program
 program
   .command('import <file>')
   .description('Import AI instruction file to PromptScript format')
-  .option('-f, --format <format>', 'Source format (claude, github, cursor, generic)')
+  .option('-f, --format <format>', 'Source format (claude, github, cursor, rulesync, generic)')
   // No default value here, the command has to know whether the user named the folder
   .option('-o, --output <dir>', 'Output directory (default: ".promptscript")')
   .option('--dry-run', 'Preview output without writing files')

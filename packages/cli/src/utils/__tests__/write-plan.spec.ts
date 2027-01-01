@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { CliServices } from '../../services.js';
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getSkillWrites } from '../../commands/init.js';
+import { createDefaultServices, type CliServices } from '../../services.js';
 import { executeWritePlan } from '../write-plan.js';
 
 function createServices(files: Record<string, string>): {
@@ -80,6 +84,29 @@ describe('executeWritePlan', () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
+  it('rejects a link without its target, also with force', async () => {
+    const { services, writeFile } = createServices({});
+    services.fs.realpath = vi.fn(async (path) => String(path));
+    services.fs.lstat = vi.fn().mockResolvedValue({ isSymbolicLink: () => true });
+
+    await expect(
+      executeWritePlan([{ path: 'a.md', content: 'new' }], services, { force: true })
+    ).rejects.toThrow('Refusing to replace symbolic link: a.md');
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it('names an error when a path cannot be looked at', async () => {
+    const { services } = createServices({});
+    services.fs.realpath = vi.fn(async (path) => String(path));
+    services.fs.lstat = vi
+      .fn()
+      .mockRejectedValue(Object.assign(new Error('no'), { code: 'EACCES' }));
+
+    await expect(executeWritePlan([{ path: 'a.md', content: 'new' }], services)).rejects.toThrow(
+      'no'
+    );
+  });
+
   it('rejects an existing symbolic-link destination', async () => {
     const files: Record<string, string> = {};
     const { services, writeFile } = createServices(files);
@@ -118,16 +145,31 @@ describe('executeWritePlan', () => {
   });
 
   it('allows managed PromptScript files to be updated', async () => {
-    const files = { 'managed.md': '<!-- PromptScript generated -->\nold' };
+    const marker = '<!-- PromptScript 2026-01-01T00:00:00.000Z - do not edit -->';
+    const files = { 'managed.md': `${marker}\nold` };
     const { services } = createServices(files);
 
     const result = await executeWritePlan(
-      [{ path: 'managed.md', content: '<!-- PromptScript generated -->\nnew' }],
+      [{ path: 'managed.md', content: `${marker}\nnew` }],
       services
     );
 
     expect(result.updated).toEqual(['managed.md']);
     expect(files['managed.md']).toContain('new');
+  });
+
+  it('keeps a SKILL.md of the user which mentions the marker of init', async () => {
+    const path = '.promptscript/skills/promptscript/SKILL.md';
+    const own = '---\nname: promptscript\n---\n\n```yaml\n# promptscript-generated: true\n```\n';
+    const files = { [path]: own };
+    const { services, writeFile } = createServices(files);
+
+    await expect(executeWritePlan(getSkillWrites([]), services)).rejects.toThrow(
+      'Refusing to overwrite'
+    );
+
+    expect(writeFile).not.toHaveBeenCalled();
+    expect(files[path]).toBe(own);
   });
 
   it('does not treat prose that mentions a marker as managed content', async () => {
@@ -155,6 +197,35 @@ describe('executeWritePlan', () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
+  it('stops when a file is not the one of the plan any more', async () => {
+    const files: Record<string, string> = { 'a.md': 'new text' };
+    const { services, writeFile } = createServices(files);
+
+    await expect(
+      executeWritePlan([{ path: 'a.md', content: 'x', before: 'old text' }], services, {
+        force: true,
+      })
+    ).rejects.toThrow('a.md was changed while the command was running');
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps what somebody else writes between the renames', async () => {
+    const files: Record<string, string> = { 'a.md': 'a', 'b.md': 'b', 'c.md': 'c' };
+    const { services } = createServices(files);
+    services.fs.rename = vi.fn(async (from, to) => {
+      files[String(to)] = files[String(from)]!;
+      delete files[String(from)];
+      if (to === 'b.md') Object.assign(files, { 'b.md': 'other b', 'c.md': 'other c' });
+    });
+    const writes = ['a.md', 'b.md', 'c.md'].map((path) => ({ path, content: 'new' }));
+
+    await expect(executeWritePlan(writes, services, { force: true })).rejects.toThrow(
+      /^c\.md was changed.*Rollback failed for 1 operation/
+    );
+
+    expect(files).toEqual({ 'a.md': 'a', 'b.md': 'other b', 'c.md': 'other c' });
+  });
+
   it('skips byte-identical files', async () => {
     const files = { 'same.md': 'same' };
     const { services, writeFile } = createServices(files);
@@ -163,6 +234,44 @@ describe('executeWritePlan', () => {
 
     expect(result.unchanged).toEqual(['same.md']);
     expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  it('leaves a file which differs only in its line ends', async () => {
+    const files = { 'crlf.md': 'a\r\nb\r\n', 'lf.md': 'a\nb\n' };
+    const { services, writeFile } = createServices(files);
+
+    const result = await executeWritePlan(
+      [
+        { path: 'crlf.md', content: 'a\nb\n' },
+        { path: 'lf.md', content: 'a\r\nb\r\n' },
+      ],
+      services
+    );
+
+    expect(result.unchanged).toEqual(['crlf.md', 'lf.md']);
+    expect(writeFile).not.toHaveBeenCalled();
+  });
+
+  async function copyOver(current: Buffer, next: Buffer): Promise<string[]> {
+    const { services } = createServices({});
+    services.fs.existsSync = vi.fn().mockReturnValue(true);
+    services.fs.readFile = vi.fn().mockResolvedValue(current);
+    const result = await executeWritePlan([{ path: 'copy.sh', content: next }], services);
+    return result.unchanged;
+  }
+
+  it('leaves a copy of a text which differs only in its line ends', async () => {
+    expect(await copyOver(Buffer.from('ż\r\n'), Buffer.from('ż\n'))).toEqual(['copy.sh']);
+  });
+
+  it.each([
+    ['another text', [0x61, 0x0d, 0x0a], [0x62, 0x0a]],
+    ['a zero byte', [0x00, 0x0d, 0x0a], [0x00, 0x0a]],
+    ['bytes which are no UTF-8', [0xff, 0x0d, 0x0a], [0xff, 0x0a]],
+  ])('compares a copy with %s byte for byte', async (_name, current, next) => {
+    await expect(copyOver(Buffer.from(current), Buffer.from(next))).rejects.toThrow(
+      'copy.sh. Use --force'
+    );
   });
 
   it('rolls back earlier writes when a later write fails', async () => {
@@ -273,5 +382,119 @@ describe('executeWritePlan', () => {
     await expect(
       executeWritePlan([{ path: 'partial.md', content: 'new' }], services)
     ).rejects.toThrow('disk full. Rollback failed for 1 operation(s).');
+  });
+});
+
+// Windows has no bit for programs
+describe.skipIf(process.platform === 'win32')('executeWritePlan with file modes', () => {
+  const originalCwd = process.cwd();
+  const script = Buffer.from('#!/bin/sh\necho old\n');
+  let projectDir: string;
+
+  beforeEach(async () => {
+    projectDir = await mkdtemp(join(tmpdir(), 'promptscript-modes-'));
+    process.chdir(projectDir);
+  });
+
+  afterEach(async () => {
+    process.chdir(originalCwd);
+    await rm(projectDir, { recursive: true, force: true });
+  });
+
+  async function modeOf(path: string): Promise<number> {
+    return (await stat(path)).mode & 0o777;
+  }
+
+  it('restores the mode of a script after a failed write', async () => {
+    await writeFile('run.sh', script);
+    await chmod('run.sh', 0o755);
+    const services = createDefaultServices();
+    const { rename } = services.fs;
+    const failing: typeof rename = async (from, to) => {
+      if (to === 'second.md') throw new Error('disk full');
+      await rename!(from, to);
+    };
+
+    const run = executeWritePlan(
+      [
+        { path: 'run.sh', content: Buffer.from('new') },
+        { path: 'second.md', content: 'new' },
+      ],
+      { ...services, fs: { ...services.fs, rename: failing } },
+      { force: true }
+    );
+
+    await expect(run).rejects.toThrow('disk full');
+    expect(await readFile('run.sh')).toEqual(script);
+    expect(await modeOf('run.sh')).toBe(0o755);
+  });
+
+  it('keeps a mode which somebody else has set since the write', async () => {
+    await writeFile('run.sh', script);
+    await chmod('run.sh', 0o755);
+    const services = createDefaultServices();
+    const { rename } = services.fs;
+    const failing: typeof rename = async (from, to) => {
+      if (to === 'second.md') {
+        await chmod('run.sh', 0o600);
+        throw new Error('disk full');
+      }
+      await rename!(from, to);
+    };
+
+    const run = executeWritePlan(
+      [
+        { path: 'run.sh', content: Buffer.from('new') },
+        { path: 'second.md', content: 'new' },
+      ],
+      { ...services, fs: { ...services.fs, rename: failing } },
+      { force: true }
+    );
+
+    await expect(run).rejects.toThrow('disk full');
+    expect(await readFile('run.sh')).toEqual(script);
+    expect(await modeOf('run.sh')).toBe(0o600);
+  });
+
+  it('restores the bytes of a text in another encoding after a failed write', async () => {
+    const text = Buffer.from([0x43, 0x61, 0x66, 0xe9]);
+    await writeFile('first.md', text);
+    const services = createDefaultServices();
+    const { rename } = services.fs;
+    const failing: typeof rename = async (from, to) => {
+      if (to === 'second.md') throw new Error('disk full');
+      await rename!(from, to);
+    };
+
+    const run = executeWritePlan(
+      [
+        { path: 'first.md', content: 'new' },
+        { path: 'second.md', content: 'new' },
+      ],
+      { ...services, fs: { ...services.fs, rename: failing } },
+      { force: true }
+    );
+
+    await expect(run).rejects.toThrow('disk full');
+    expect(await readFile('first.md')).toEqual(text);
+  });
+
+  it('counts a script which cannot run as a changed file', async () => {
+    await writeFile('run.sh', script);
+    await chmod('run.sh', 0o644);
+    const plan = [{ path: 'run.sh', content: script, mode: 0o755 }];
+    const services = createDefaultServices();
+
+    await expect(executeWritePlan(plan, services)).rejects.toThrow(
+      'Refusing to overwrite existing files: run.sh'
+    );
+    expect(await modeOf('run.sh')).toBe(0o644);
+
+    const forced = await executeWritePlan(plan, services, { force: true });
+    expect(forced.updated).toEqual(['run.sh']);
+    expect(await modeOf('run.sh')).toBe(0o755);
+
+    const again = await executeWritePlan(plan, services);
+    expect(again.unchanged).toEqual(['run.sh']);
   });
 });

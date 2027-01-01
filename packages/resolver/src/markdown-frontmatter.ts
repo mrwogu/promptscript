@@ -1,4 +1,9 @@
-import { ONLY_FOR_FRONTMATTER_KEY, ResolveError, splitToolList } from '@promptscript/core';
+import {
+  ONLY_FOR_FRONTMATTER_KEY,
+  ResolveError,
+  splitToolList,
+  valueKind,
+} from '@promptscript/core';
 import type { SourceLocation, Value } from '@promptscript/core';
 
 /**
@@ -14,7 +19,12 @@ const AGENT_STRING_FIELDS = [
   'memory',
   'isolation',
 ] as const;
-const AGENT_LIST_FIELDS = ['disallowedTools', 'skills', 'mcpServers'] as const;
+/** The list fields, with what their items name. */
+const AGENT_LIST_FIELDS = [
+  ['disallowedTools', 'tool'],
+  ['skills', 'skill'],
+  ['mcpServers', 'MCP server'],
+] as const;
 const AGENT_TARGET_FIELDS = ['tools', 'disallowedTools', 'model', 'reasoningEffort'] as const;
 
 function fileLocation(file: string): SourceLocation {
@@ -30,13 +40,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * A single name without commas stays a string, because Factory uses it for
  * tool categories such as `read-only`.
  *
+ * @param label - The field as a message names it, for example `Agent field tools`
+ * @param named - What the items of the list name
  * @throws ResolveError when the value is not a string or a list of strings
  * @internal
  */
 export function readToolsField(
   value: unknown,
-  field: string,
-  sourceFile: string
+  label: string,
+  sourceFile: string,
+  named = 'tool'
 ): string | string[] | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value === 'string') {
@@ -47,10 +60,10 @@ export function readToolsField(
   }
   if (Array.isArray(value)) {
     const items: string[] = [];
-    for (const item of value) {
+    for (const [index, item] of value.entries()) {
       if (typeof item !== 'string') {
         throw new ResolveError(
-          `${field} must be a list of tool names, found ${JSON.stringify(item)}`,
+          `${label} must be a list of ${named} names, found ${valueKind(item)} as item ${index + 1}`,
           fileLocation(sourceFile)
         );
       }
@@ -59,25 +72,30 @@ export function readToolsField(
     return items;
   }
   throw new ResolveError(
-    `${field} must be a list of tool names or a comma separated string, found ${JSON.stringify(value)}`,
+    `${label} must be a list of ${named} names or a comma separated string, found ${valueKind(value)}`,
     fileLocation(sourceFile)
   );
 }
 
-function readStringField(value: unknown, field: string, sourceFile: string): string | undefined {
+function readStringField(value: unknown, label: string, sourceFile: string): string | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value === 'string') return value.trim() === '' ? undefined : value.trim();
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   throw new ResolveError(
-    `${field} must be a string, found ${JSON.stringify(value)}`,
+    `${label} must be a string, found ${valueKind(value)}`,
     fileLocation(sourceFile)
   );
 }
 
-function readListField(value: unknown, field: string, sourceFile: string): string[] | undefined {
-  const tools = readToolsField(value, field, sourceFile);
-  if (tools === undefined) return undefined;
-  return typeof tools === 'string' ? splitToolList(tools) : tools;
+function readListField(
+  value: unknown,
+  label: string,
+  sourceFile: string,
+  named: string
+): string[] | undefined {
+  const names = readToolsField(value, label, sourceFile, named);
+  if (names === undefined) return undefined;
+  return typeof names === 'string' ? splitToolList(names) : names;
 }
 
 /**
@@ -103,7 +121,7 @@ function readTargetOverrides(
   if (value === undefined || value === null) return undefined;
   if (!isRecord(value)) {
     throw new ResolveError(
-      `targets must be a mapping of target name to overrides, found ${JSON.stringify(value)}`,
+      `Agent field targets must be a mapping of target name to overrides, found ${valueKind(value)}`,
       fileLocation(sourceFile)
     );
   }
@@ -121,7 +139,7 @@ function readTargetEntry(
 ): Record<string, Value> {
   if (!isRecord(overrides)) {
     throw new ResolveError(
-      `targets.${target} must be a mapping, found ${JSON.stringify(overrides)}`,
+      `Agent field targets.${target} must be a mapping, found ${valueKind(overrides)}`,
       fileLocation(sourceFile)
     );
   }
@@ -129,10 +147,11 @@ function readTargetEntry(
   for (const field of AGENT_TARGET_FIELDS) {
     if (!(field in overrides)) continue;
     const raw = overrides[field];
+    const label = `Agent field targets.${target}.${field}`;
     const parsed =
       field === 'tools' || field === 'disallowedTools'
-        ? readToolsField(raw, `targets.${target}.${field}`, sourceFile)
-        : readStringField(raw, `targets.${target}.${field}`, sourceFile);
+        ? readToolsField(raw, label, sourceFile)
+        : readStringField(raw, label, sourceFile);
     if (parsed !== undefined) entry[field] = parsed;
   }
   return entry;
@@ -149,18 +168,18 @@ export function agentPropsFromFrontmatter(
   sourceFile: string
 ): Record<string, Value> {
   const props: Record<string, Value> = {};
-  const description = readStringField(fields['description'], 'description', sourceFile);
+  const description = readStringField(fields['description'], 'Agent field description', sourceFile);
   if (description !== undefined) props['description'] = description;
 
-  const tools = readToolsField(fields['tools'], 'tools', sourceFile);
+  const tools = readToolsField(fields['tools'], 'Agent field tools', sourceFile);
   if (tools !== undefined) props['tools'] = tools;
 
   for (const field of AGENT_STRING_FIELDS) {
-    const value = readStringField(fields[field], field, sourceFile);
+    const value = readStringField(fields[field], `Agent field ${field}`, sourceFile);
     if (value !== undefined) props[field] = value;
   }
-  for (const field of AGENT_LIST_FIELDS) {
-    const value = readListField(fields[field], field, sourceFile);
+  for (const [field, named] of AGENT_LIST_FIELDS) {
+    const value = readListField(fields[field], `Agent field ${field}`, sourceFile, named);
     if (value !== undefined) props[field] = value;
   }
   if (typeof fields['maxTurns'] === 'number') props['maxTurns'] = fields['maxTurns'];
@@ -183,13 +202,26 @@ export function commandPropsFromFrontmatter(
   sourceFile: string
 ): Record<string, Value> {
   const props: Record<string, Value> = {};
-  const description = readStringField(fields['description'], 'description', sourceFile);
+  const description = readStringField(
+    fields['description'],
+    'Command field description',
+    sourceFile
+  );
   if (description !== undefined) props['description'] = description;
-  const argumentHint = readStringField(fields['argument-hint'], 'argument-hint', sourceFile);
+  const argumentHint = readStringField(
+    fields['argument-hint'],
+    'Command field argument-hint',
+    sourceFile
+  );
   if (argumentHint !== undefined) props['argumentHint'] = argumentHint;
-  const allowedTools = readListField(fields['allowed-tools'], 'allowed-tools', sourceFile);
+  const allowedTools = readListField(
+    fields['allowed-tools'],
+    'Command field allowed-tools',
+    sourceFile,
+    'tool'
+  );
   if (allowedTools !== undefined) props['allowedTools'] = allowedTools;
-  const model = readStringField(fields['model'], 'model', sourceFile);
+  const model = readStringField(fields['model'], 'Command field model', sourceFile);
   if (model !== undefined) props['model'] = model;
   const onlyFor = readTargetList(fields);
   if (onlyFor !== undefined) props['onlyFor'] = onlyFor;

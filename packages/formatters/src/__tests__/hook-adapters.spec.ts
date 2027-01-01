@@ -509,6 +509,25 @@ describe('hook-adapters', () => {
   });
 
   describe('generateCursorHooks', () => {
+    it('should match each name of the terminal tool by default and allow an override', () => {
+      const hooks: HookDefinition[] = [
+        { id: 'default', event: 'pre-terminal-command', command: ['echo', 'default'] },
+        {
+          id: 'override',
+          event: 'pre-terminal-command',
+          command: ['echo', 'override'],
+          targets: { cursor: { matcher: 'CustomShell' } },
+        },
+      ];
+
+      const { preToolUse } = generateCursorHooks(hooks)['hooks'] as Record<string, unknown>;
+
+      expect(preToolUse).toEqual([
+        expect.objectContaining({ matcher: 'Shell|run_terminal_cmd' }),
+        expect.objectContaining({ matcher: 'CustomShell' }),
+      ]);
+    });
+
     it('should generate enabled hooks with Cursor options', () => {
       const hooks = extractHooks(
         makeHooksBlock({

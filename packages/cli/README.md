@@ -541,10 +541,15 @@ prs migrate --static
 prs migrate --llm
 ```
 
+`prs migrate` also reads a whole [Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/) or
+[rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/) project, with its skills, subagents, MCP
+servers and targets.
+
 Static migration deterministically imports detected instruction files. AI-assisted migration
 generates a migration prompt and installs the PromptScript skill. Existing source instructions
 remain untouched, and existing PromptScript configuration is preserved byte-for-byte. Static
-output is isolated under `.promptscript/migrated/`; no detected candidates means no writes.
+output is isolated under `.promptscript/migrated/`; without
+instruction files and without a Ruler or rulesync project nothing is written.
 A line that only references another imported file, such as `@AGENTS.md` in `CLAUDE.md`, is left
 out of the static output, so those rules appear once.
 
@@ -600,6 +605,10 @@ $ prs validate --strict
 | PS013 | Path traversal in `@use` declarations                                                                     |
 | PS014 | Bidi controls and marks, zero-width and tag characters, homoglyphs                                        |
 | PS010 | Plain HTTP links, link shorteners, and credentials in URLs                                                |
+
+The reference texts and scripts of a skill are scanned too, not only its `SKILL.md`. A hidden payload
+or a hidden character there counts. What is often normal in such a file, like an `http://` link in a
+script, is only printed. A scan does not tell if a script is safe to run.
 
 `--strict` turns validation warnings into errors. Run `prs validate --strict` in CI so a poisoned
 skill fails the build, not the agent. Warnings about imports and overlays are printed, but do not fail

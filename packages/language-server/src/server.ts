@@ -9,9 +9,10 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import { completions } from './completion.js';
 import { diagnose } from './diagnostics.js';
 import { formatEdits } from './format.js';
-import { hoverAt } from './hover.js';
+import { hoverAt, withWhoSet } from './hover.js';
 import { NAVIGATION_CAPABILITIES, provideNavigation } from './navigation-provider.js';
 import { clampSymbols, outline } from './outline.js';
+import { NO_PROJECT, provideProjects, type ProjectOptions } from './project-provider.js';
 import { splitLines } from './range.js';
 
 const DEBOUNCE_MS = 200;
@@ -31,15 +32,18 @@ function fileNameOf(uri: string): string {
   }
 }
 
-/** Connect the analysis functions to an LSP connection. */
-export function startServer(connection: Connection): void {
+/**
+ * Connect the analysis functions to an LSP connection.
+ *
+ * @param options - How to resolve projects. Without it the server knows only single files
+ */
+export function startServer(connection: Connection, options?: ProjectOptions): void {
   const documents = new TextDocuments(TextDocument);
   const timers = new Map<string, NodeJS.Timeout>();
   /** The last outline without errors, kept while the text is broken. */
   const outlines = new Map<string, DocumentSymbol[]>();
   /** The refusal to format which was shown last, so that format on save does not repeat it. */
   const refusals = new Map<string, string>();
-  const navigation = provideNavigation(connection, documents);
   let diagnosticsEnabled = true;
   let snippets = false;
 
@@ -66,7 +70,10 @@ export function startServer(connection: Connection): void {
     let diagnostics: ReturnType<typeof diagnose> = [];
     if (diagnosticsEnabled) {
       try {
-        diagnostics = diagnose(document.getText(), fileNameOf(uri));
+        diagnostics = [
+          ...diagnose(document.getText(), fileNameOf(uri)),
+          ...projects.findingsOf(document),
+        ];
       } catch (error) {
         // A half typed file must never stop the server
         connection.console.error(`Diagnostics of ${uri} failed: ${String(error)}`);
@@ -89,7 +96,11 @@ export function startServer(connection: Connection): void {
     );
   };
 
+  const projects = options ? provideProjects(connection, documents, options, schedule) : NO_PROJECT;
+  const navigation = provideNavigation(connection, documents, projects);
+
   connection.onInitialize((params) => {
+    projects.initialize(params);
     navigation.initialize(params);
     const { capabilities, initializationOptions } = params;
     snippets = capabilities.textDocument?.completion?.completionItem?.snippetSupport === true;
@@ -103,9 +114,12 @@ export function startServer(connection: Connection): void {
         hoverProvider: true,
         completionProvider: { triggerCharacters: ['@', '.'] },
         ...NAVIGATION_CAPABILITIES,
+        workspace: { workspaceFolders: { supported: true, changeNotifications: true } },
       },
     };
   });
+
+  connection.onInitialized(() => projects.initialized());
 
   connection.onDidChangeConfiguration(({ settings }) => {
     const { promptscript } = (settings ?? {}) as { promptscript?: Settings };
@@ -149,7 +163,11 @@ export function startServer(connection: Connection): void {
 
   connection.onHover(({ textDocument, position }) => {
     const document = documents.get(textDocument.uri);
-    return document && hoverAt(document, position);
+    if (!document) return undefined;
+    const hover = hoverAt(document, position);
+    const found = projects.whoSetAt(document, document.offsetAt(position));
+    if (found) return withWhoSet(document, hover, found);
+    return hover ?? navigation.hoverAt(document, position);
   });
 
   connection.onDocumentFormatting(({ textDocument }) => {
@@ -168,6 +186,7 @@ export function startServer(connection: Connection): void {
   });
 
   connection.onShutdown(() => {
+    projects.close();
     for (const uri of timers.keys()) cancel(uri);
   });
 

@@ -2,7 +2,7 @@ import { EDITOR_CATALOGUE } from '@promptscript/core';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import type { MarkupContent } from 'vscode-languageserver';
 import { describe, expect, it } from 'vitest';
-import { hoverAt } from './hover.js';
+import { hoverAt, withWhoSet } from './hover.js';
 
 const TEXT = `@use ./base as b
 @guards {
@@ -149,5 +149,24 @@ describe('hoverAt', () => {
     ['a bracket', '@custom', '{'],
   ])('shows nothing for %s', (_, line, word) => {
     expect(hover(line, word, word.startsWith('"') ? 3 : 1)).toBeNull();
+  });
+});
+
+describe('the place which sets a value', () => {
+  it('should come after the text about the field', () => {
+    const text = '@agents {\n  a: { description: "d" content: "c" model: "x" }\n}\n';
+    const document = TextDocument.create('file:///a.prs', 'promptscript', 1, text);
+    const start = text.indexOf('model');
+    const known = hoverAt(document, document.positionAt(start));
+
+    const { contents } = withWhoSet(document, known, {
+      start,
+      end: start + 'model'.length,
+      replaced: ['`base.prs:3`'],
+    });
+
+    expect((contents as MarkupContent).value).toBe(
+      `${(known!.contents as MarkupContent).value}\n\n---\n\n**Set here.** It replaces \`base.prs:3\`.`
+    );
   });
 });

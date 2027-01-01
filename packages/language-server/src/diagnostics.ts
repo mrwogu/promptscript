@@ -61,7 +61,9 @@ function validate(program: Program, fileName: string, lines: readonly string[]):
     .validate(ast)
     .all.filter(
       (found) =>
-        // `${VAR}` is not filled in here, so a finding which quotes one can be wrong
+        // `${VAR}` and parameters are not filled in here, so a finding about such a value, or
+        // one which quotes `${VAR}`, can be wrong
+        !found.placeholders?.some((name) => name === '${' || facts.params.has(name)) &&
         !found.message.includes('${') &&
         !RULE_READINGS[found.ruleId]?.skip?.(found.message, facts) &&
         shared.every((keys) => keys.has(key(found)))

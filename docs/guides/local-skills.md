@@ -201,7 +201,7 @@ There is one exception. When a file which you `@inherit` declares a skill with t
 
 Local skills take priority over registry skills with the same name, letting you override or customize registry-provided skills per project.
 
-When a local `SKILL.md` replaces an imported skill, `disable-model-invocation: true` and `user-invocable: false` of that skill stay. Write `disable-model-invocation: false` or `user-invocable: true` in your file to change this. A key without a value does not change it and gives a warning. From a registry skill which is only the fallback for the name nothing stays, because it is not read next to your file.
+When a local `SKILL.md` replaces an imported skill, `disable-model-invocation: true` and `user-invocable: false` of that skill stay. Write `disable-model-invocation: false` or `user-invocable: true` in your file to change this. A key without a value does not change it and gives a warning. A quoted `disable-model-invocation: 'true'` or `user-invocable: 'false'` in the imported skill is a string, not a boolean, so it does not stay; it gives a warning when neither the replacement file nor a `.prs` override sets that flag. The other quoted values (`disable-model-invocation: 'false'` and `user-invocable: 'true'`) are dropped without a warning. From a registry skill which is only the fallback for the name nothing stays, because it is not read next to your file.
 
 A declared skill with no `SKILL.md` and no `content` in the declaration is reported as `PS049`. It is a warning, so `prs validate --strict` fails on it. Before, such a skill was written as an empty stub with only its description.
 
@@ -230,7 +230,15 @@ universalDir: false
 
 Skills from `.agents/skills/` are used as a fallback after `.promptscript/skills/` but before the registry. Commands from `.agents/commands/` are merged into `@shortcuts` (explicit declarations take precedence).
 
-Some targets, such as Codex, Amp and OpenClaw, write their skills to `.agents/skills/` too. A skill which is installed there is then already in its place. `prs compile` leaves its `SKILL.md` as it is, also with `--force`, and `prs compile --check` does not count it as out of date.
+A skill, command or agent file with a generated header is the output of a compile, so it is not read
+as a source. A file which only mentions the marker, for example in a code block, is read like any
+other.
+
+Some targets, such as Codex, Amp and OpenClaw, write their skills to `.agents/skills/` too. A skill which is installed there is then already in its place. A skill is installed when the `SKILL.md` in that folder is its own source. `prs compile` writes, changes and deletes nothing in its folder, also with `--force`, and `prs compile --check` does not count the folder as out of date.
+
+So compile adds no files of `.promptscript/shared/` or listed `references` there. The targets with another skill folder get the whole skill with them. Compile warns when a listed file is missing in the folder, or a shared one which a file of the skill names with `@shared/`. To have the files there too, move the folder to `.promptscript/skills/<name>`. An update by the installer does not reach it there any more.
+
+Earlier versions have written such files into the folder. They stay, compile names them, and you can delete them.
 
 When a `.prs` file changes such a skill, for example with `@extend skills.commit { content: ... }`, the change goes to the targets with another skill folder, such as `.claude/skills/`. The installed file does not get it. Compile gives a warning when the description or the text of the skill is another one. A change of other fields, such as `allowedTools`, has no warning. To have the change in `.agents/skills/` too, move the folder to `.promptscript/skills/commit`, delete links to the old folder and compile again. `.agents/skills/commit` is then generated from it.
 

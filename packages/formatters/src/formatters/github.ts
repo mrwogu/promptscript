@@ -211,7 +211,9 @@ function agentMcpServers(
   omittedMcp: NonNullable<AgentMcpServers['omitted']>;
   droppedMcp: NonNullable<AgentMcpServers['dropped']>;
 } {
-  const entries = parseAgentMcpEntries(mcpServers).filter((entry) => !entry.unknownTransport);
+  const entries = parseAgentMcpEntries(mcpServers).filter(
+    (entry) => entry.unknownTransport === undefined
+  );
   const named = new Map(
     entries.filter((entry) => !entry.server).map((entry) => [entry.name, entry.limits])
   );
@@ -1160,6 +1162,16 @@ export class GitHubFormatter extends BaseFormatter {
     if (examples) sections.push(examples);
   }
 
+  private architecture(ast: Program, renderer: ConventionRenderer): string | null {
+    const body = this.architectureBody(ast, (part) => this.stripAllIndent(part));
+    if (body === null) return null;
+
+    return renderer.renderSection(
+      this.sectionTitle(ast, renderer, 'architecture', 'architecture'),
+      body
+    );
+  }
+
   private header(_ast: Program): string {
     return `# GitHub Copilot Instructions`;
   }
@@ -1288,30 +1300,6 @@ export class GitHubFormatter extends BaseFormatter {
     }
 
     return items;
-  }
-
-  private architecture(ast: Program, renderer: ConventionRenderer): string | null {
-    const context = this.findBlock(ast, 'context');
-    if (!context) return null;
-
-    const text = this.extractText(context.content);
-    const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-    if (!archMatch) {
-      const property = this.contextArchitectureProperty(ast);
-      if (!property) return null;
-      return renderer.renderSection(
-        this.sectionTitle(ast, renderer, 'architecture', 'architecture'),
-        property
-      );
-    }
-
-    const content = this.sectionBody(archMatch, '## Architecture', (part) =>
-      this.stripAllIndent(part)
-    );
-    return renderer.renderSection(
-      this.sectionTitle(ast, renderer, 'architecture', 'architecture'),
-      content
-    );
   }
 
   private contextSection(ast: Program, renderer: ConventionRenderer): string | null {

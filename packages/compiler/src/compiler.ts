@@ -25,6 +25,7 @@ import {
   withoutRepeated,
   describeOutputCollision,
   describeOverlongOutputs,
+  hasMarkerHeader,
   truncateToUtf8Bytes,
 } from '@promptscript/core';
 import {
@@ -39,6 +40,7 @@ import {
   type LoadedFormatter,
 } from '@promptscript/formatters';
 import {
+  assertVerifiedResolution,
   getVendoredRepositoryPath,
   loadVendorManifest,
   RegistryCache,
@@ -225,20 +227,18 @@ function addMarkerToOutput(
 
   // TOML takes a comment before the first key. A string further down may quote a marker.
   if (isMarkedTomlPath(path)) {
-    return content.startsWith('# promptscript-generated: ')
+    return hasMarkerHeader(content)
       ? output
       : { ...output, content: `${generateYamlMarker(source, target, mode)}\n${content}` };
   }
 
-  // Skip if marker already present within the portion that survives truncation
+  // Skip if a marker header is within the portion that survives truncation. A marker which the
+  // text only mentions is not the one of this file
   const searchable =
     output.truncateToMaxBytes && output.maxBytes !== undefined
       ? truncateToUtf8Bytes(content, output.maxBytes)
       : content;
-  if (
-    searchable.includes('<!-- PromptScript') ||
-    searchable.includes('# promptscript-generated:')
-  ) {
+  if (hasMarkerHeader(searchable)) {
     return output;
   }
 
@@ -378,6 +378,7 @@ export class Compiler {
   private readonly resolvedDependencies = new Map<string, Set<string>>();
 
   constructor(private readonly options: CompilerOptions) {
+    assertVerifiedResolution(options.resolver);
     this.logger = options.logger ?? noopLogger;
     this.models = options.validator?.models ?? options.models;
     this.resolver = new Resolver({ ...options.resolver, logger: this.logger });

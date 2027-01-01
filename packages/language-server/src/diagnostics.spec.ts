@@ -181,6 +181,31 @@ describe('diagnose', () => {
     expect(codes(META + agent.replace('${E}', 'huge'))).toEqual(['PS033']);
   });
 
+  const agent = (field: string): string =>
+    `@agents {\n  a: { description: "d" content: "c" ${field} }\n}\n`;
+  const PARAMS = META.replace('\n}\n', '\n  params: { level: string }\n}\n');
+
+  it.each([
+    'reasoningEffort: "{{level}}"',
+    'reasoningEffort: {{level}}',
+    'reasoningEffort: "very {{level}} of 10"',
+    'reasoningEffort: "${LEVEL_1}"',
+    'sandboxMode: "${E}"',
+    'tools: ["${A}, ${B}"]',
+    'tools: ["Read 1, {{level}} 2"]',
+    'nicknameCandidates: ["${N}", "${N}"]',
+    'mcpServers: { s: { transport: "${T}" command: ["x"] } }',
+  ])('keeps quiet about a value which gets its text later: %s', (field) => {
+    expect(codes(PARAMS + agent(field))).toEqual([]);
+  });
+
+  it.each([
+    '@hooks {\n  a: { event: "${E}" command: ["x"] }\n}\n',
+    '@mcpServers {\n  s: { transport: "${T}" command: ["x"] }\n}\n',
+  ])('keeps quiet about a later value in %j', (block) => {
+    expect(codes(META + block)).toEqual([]);
+  });
+
   it('reads @commands like the resolver does', () => {
     expect(codes(`${META}@commands {\n  "/a": "x"\n}\n@shortcuts {\n  "/b": "y"\n}\n`)).toEqual([]);
   });

@@ -17,12 +17,17 @@ projects [Upgrade 1.29 or 1.30 to 2.0](upgrade-1-29-to-2-0.md).
 
 ## Choose a Migration Command
 
-| Need                                      | Command                          |
-| ----------------------------------------- | -------------------------------- |
-| Convert all detected project instructions | `prs migrate --static --dry-run` |
-| Generate an AI-assisted migration prompt  | `prs migrate --llm`              |
-| Convert one known file                    | `prs import <file> --dry-run`    |
-| Upgrade existing `.prs` syntax            | `prs upgrade --dry-run`          |
+| Need                                      | Command                                           |
+| ----------------------------------------- | ------------------------------------------------- |
+| Convert all detected project instructions | `prs migrate --static --dry-run`                  |
+| Generate an AI-assisted migration prompt  | `prs migrate --llm`                               |
+| Move a project from Ruler                 | [Migrate from Ruler](migrate-from-ruler.md)       |
+| Move a project from rulesync              | [Migrate from rulesync](migrate-from-rulesync.md) |
+| Convert one known file                    | `prs import <file> --dry-run`                     |
+| Upgrade existing `.prs` syntax            | `prs upgrade --dry-run`                           |
+
+When you run `prs migrate --static` again and it would change files of the first run, it stops and names
+them. Use `--force` or `--backup` to replace them.
 
 Prefer `prs migrate` for project adoption. Use `prs import` as a lower-level
 single-file tool.

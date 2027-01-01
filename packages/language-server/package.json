@@ -12,6 +12,7 @@
     "@promptscript/validator": "workspace:*",
     "@swc/helpers": "~0.5.24",
     "vscode-languageserver": "9.0.1",
-    "vscode-languageserver-textdocument": "1.0.16"
+    "vscode-languageserver-textdocument": "1.0.16",
+    "yaml": "^2.9.1"
   }
 }
