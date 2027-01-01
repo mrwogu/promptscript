@@ -431,6 +431,15 @@ export interface HttpRegistryOptions {
 
 export { IMPORT_MARKER_PREFIX }
 
+// @public
+export class ImportTargets {
+    // @internal (undocumented)
+    add(path: WrittenImport, target: string): void;
+    // @internal
+    include(targets: ImportTargets | undefined): void;
+    targetOf(path: WrittenImport): string | undefined;
+}
+
 export { interpolateAST }
 
 export { interpolateContent }
@@ -710,6 +719,7 @@ export interface ResolvedAST {
     contributions?: ProvenanceTrace;
     dependencies?: string[];
     errors: ResolveError[];
+    imports?: ImportTargets;
     origins?: OriginRecord;
     provenance: ProvenanceTrace;
     sources: string[];
@@ -968,5 +978,13 @@ export function waitForCheckout(checkout: string, timeout: number): Promise<void
 
 // @public
 export function warnFallbackUsed(url: string, fallbackUrl: string): void;
+
+// @public
+export interface WrittenImport {
+    // (undocumented)
+    readonly loc: Readonly<Pick<SourceLocation, 'file' | 'line' | 'column'>>;
+    // (undocumented)
+    readonly raw: string;
+}
 
 ```

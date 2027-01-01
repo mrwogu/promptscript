@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { reachedPositions, wildcardParts } from '@promptscript/core';
 import { GovernanceError, PS5106_CODEOWNERS_UNMANAGED } from '../../utils/governance-error.js';
 import { stripControlCharacters } from '../release/git.js';
 
@@ -9,8 +10,7 @@ const MARKER_SUFFIX = ' | do not edit below';
 const BOM = '\u00EF\u00BB\u00BF';
 // GitLab merges sections of the same name, so a hand-written one could add exceptions to ours.
 const PROMPTSCRIPT_SECTION_RE = /^\^?\[\s*promptscript\s*\]/i;
-// Each wildcard multiplies the backtracking by the name length, and a pull request
-// controls both the lines and the file names, so the overlap check stops at three.
+// A line with more wildcards gets no overlap warning
 const MAX_PATTERN_WILDCARDS = 3;
 
 /** Where a host looks for CODEOWNERS, decided by the output location. */
@@ -140,31 +140,16 @@ export function sameContent(a: string, b: string): boolean {
 }
 
 /**
- * A hand-written CODEOWNERS pattern as a regular expression over root-relative paths
- * without the leading `/`. Covers `*`, `**`, `?`, anchoring and directory patterns,
- * enough to tell which hand-written lines also match a generated path.
+ * The matcher of a hand-written CODEOWNERS pattern for root-relative paths without the
+ * leading `/`. Covers `*`, `**`, `?`, anchoring and directory patterns, enough to tell
+ * which hand-written lines also match a generated path.
  */
-function patternMatcher(pattern: string): RegExp {
+function patternMatcher(pattern: string): (path: string) => boolean {
   const anchored = pattern.startsWith('/') || pattern.slice(0, -1).includes('/');
   const body = pattern.replace(/^\//, '').replace(/\/$/, '');
-  let source = '';
-  for (let index = 0; index < body.length; index++) {
-    const char = body.charAt(index);
-    if (body.startsWith('**/', index)) {
-      source += '(?:.*/)?';
-      index += 2;
-    } else if (body.startsWith('**', index)) {
-      source += '.*';
-      index += 1;
-    } else if (char === '*') {
-      source += '[^/]*';
-    } else if (char === '?') {
-      source += '[^/]';
-    } else {
-      source += char.replace(/[.+^${}()|[\]\\]/g, String.raw`\$&`);
-    }
-  }
-  return new RegExp(`^${anchored ? '' : '(?:.*/)?'}${source}(?:/.*)?$`);
+  const parts = wildcardParts(`${anchored ? '' : '**/'}${body}`, true);
+  const below = [...parts, ...wildcardParts('/**')];
+  return (path) => [parts, below].some((way) => reachedPositions(way, path).at(-1) === true);
 }
 
 /** The pattern of a hand-written line, or undefined for a comment, a blank or a section line. */
@@ -198,8 +183,8 @@ export function overlapWarnings(
     if (pattern === undefined || pattern.replaceAll(/[^*?]/g, '').length > MAX_PATTERN_WILDCARDS) {
       continue;
     }
-    const matcher = patternMatcher(pattern);
-    const matched = promptPaths.filter((path) => matcher.test(path.slice(1)));
+    const matches = patternMatcher(pattern);
+    const matched = promptPaths.filter((path) => matches(path.slice(1)));
     if (matched.length === 0) continue;
     const text = `The line "${stripControlCharacters(line.trim())}" in ${file}`;
     warnings.push(
