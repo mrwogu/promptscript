@@ -11,11 +11,16 @@ import { withoutGit } from './without-git.js';
  * result to a formatter, so do not do this.
  *
  * `registryPath` has to be in the Git repository of the project, in the cache or in a checkout of
- * `registryRepository` or `referenceRoots`. A file has to be a regular one of at most 1 MB. One call
- * resolves at most 500 files and found skills with 20 MB together, 50 levels deep, in 10 seconds.
- * The vendored copies which it uses can have 100 MB together, since their hash needs all files. The
- * limits are for normal mistakes. One large step can still take long, so run it in a process which can be stopped.
- * What is refused is an error in the result, `resolve` does not throw it.
+ * `registryRepository` or `referenceRoots`. Write it in the same way as the path of the project or
+ * of the copy, with the same letter case and the same links on the way, since it is compared
+ * without a look at the disk. Another way to write the same place is refused.
+ *
+ * A file has to be a regular one of at most 1 MB. One call resolves at most 500 files and found
+ * skills with 20 MB together, 50 levels deep, in 10 seconds. The result of a file can be used again
+ * in other places, up to 5,000 times with all files below it. The vendored copies which it uses can
+ * have 100 MB together, since their hash needs all files. The limits are for normal mistakes. One
+ * large step can still take long, so run it in a process which can be stopped. What is refused is
+ * an error in the result, `resolve` does not throw it.
  *
  * @param options - Resolver options. `readOnly` is always on.
  * @returns A new Resolver instance

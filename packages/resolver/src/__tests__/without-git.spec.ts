@@ -846,7 +846,7 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
     });
 
     it('should stop when too many files are resolved', async () => {
-      lowerLimits({ files: 12 });
+      lowerLimits({ files: 6 });
       const uses = [0, 1, 2];
       const layer = (next: string): string =>
         `${META}\n@skills {\n  s: { description: "d" content: "x" }\n${
@@ -866,9 +866,7 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       const { errors, result } = await resolve({}, resolver);
       const small = await resolver.resolve(join(project, 'b0.prs'));
 
-      expect(errors).toBe(
-        'Too much work for an editor: more than 12 files to resolve, counted for each use.'
-      );
+      expect(errors).toBe('Too much work for an editor: more than 6 files to resolve.');
       expect(result.ast).toBeNull();
       expect(small.errors).toEqual([]);
     });
@@ -1022,7 +1020,8 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       [META, ...files.map((file) => `@use ${file}`), ''].join('\n');
 
     it.each([
-      ['files', { files: 7 }, { files: 6 }, 'more than 6 files to resolve'],
+      ['files', { files: 5, uses: 2 }, { files: 4 }, 'more than 4 files to resolve'],
+      ['uses', { files: 5, uses: 2 }, { uses: 1 }, 'files which are used again more than 1 times'],
       ['depth', { depth: 5 }, { depth: 4 }, 'more than 4 files deep'],
     ])('should count a file which is used again with all below it: %s', async (...given) => {
       const [, enough, low, message] = given;
@@ -1049,13 +1048,47 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       const again = '@acme/a@v1.0.0';
       write(project, { 'project.prs': uses(again, again, again) });
 
-      lowerLimits({ files: 4 });
+      lowerLimits({ files: 2, uses: 2 });
       const { errors } = await resolve();
-      lowerLimits({ files: 3 });
+      lowerLimits({ uses: 1 });
       const { errors: errorsOfLess } = await resolve();
 
       expect(errors).toBe('');
-      expect(errorsOfLess).toContain('more than 3 files to resolve');
+      expect(errorsOfLess).toContain('used again more than 1 times');
+    });
+
+    it('should resolve many files which share a file with many parts', async () => {
+      const numbers = (count: number): number[] => Array.from({ length: count }, (_, i) => i);
+      write(project, {
+        'project.prs': uses(...numbers(40).map((index) => `./topic${index}`)),
+        'common.prs': uses(...numbers(20).map((index) => `./part${index}`)),
+        ...Object.fromEntries(numbers(40).map((i) => [`topic${i}.prs`, uses('./common')])),
+        ...Object.fromEntries(numbers(20).map((i) => [`part${i}.prs`, META])),
+      });
+
+      const { errors, result } = await resolve();
+
+      expect(errors).toBe('');
+      expect(result.sources).toHaveLength(62);
+    });
+
+    it('should stop when a few files use each other very often', async () => {
+      const files = Array.from({ length: 14 }, (_, index) => index);
+      write(project, {
+        'project.prs': uses('./f0'),
+        ...Object.fromEntries(
+          files.map((index) => [
+            `f${index}.prs`,
+            index < 13 ? uses(`./f${index + 1} as a`, `./f${index + 1} as b`) : META,
+          ])
+        ),
+      });
+
+      const { errors } = await resolve();
+
+      expect(errors).toBe(
+        'Too much work for an editor: files which are used again more than 5000 times.'
+      );
     });
 
     it('should count the result of an earlier call', async () => {
@@ -1063,11 +1096,11 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       const resolver = editorResolver();
 
       const { errors } = await resolve({}, resolver);
-      lowerLimits({ files: 2 });
+      lowerLimits({ uses: 2 });
       const { errors: errorsOfLess } = await resolve({}, resolver);
 
       expect(errors).toBe('');
-      expect(errorsOfLess).toContain('more than 2 files to resolve');
+      expect(errorsOfLess).toContain('used again more than 2 times');
     });
 
     it('should count the manifest of the vendor folder, once for all imports', async () => {
