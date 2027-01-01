@@ -61,6 +61,7 @@ import {
 } from '../migrate-sources/project-facts.js';
 import {
   folderNotes,
+  installedSkillNotes,
   sharedOutputNotes,
   unwrittenNotes,
   versionNotes,
@@ -541,7 +542,8 @@ async function foreignParts(
   warnings.push(
     ...versionNotes(written, targets),
     ...unwrittenNotes(written, targets),
-    ...sharedOutputNotes(written, targets)
+    ...sharedOutputNotes(written, targets),
+    ...(await installedSkillNotes(written, targets, services))
   );
   const blocks = withoutOwnEntries(foreign.blocks, facts, warnings);
   printWarnings(warnings);

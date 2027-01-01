@@ -26,9 +26,8 @@ revert, above all in nested folders. Compare them with `git status`, then use
 `prs compile --force`. The command also names old rule files which are still in the folder of a tool, for
 example in `.cursor/rules/`. Their text is there twice until you delete them.
 
-When `.agents/skills/` has an installed skill with the same name as one of yours, and a target writes
-there, `prs compile --force` replaces its `SKILL.md` with yours. Rename one of them before when you need
-both.
+`--force` also replaces the `SKILL.md` of an installed skill in `.agents/skills/` with the name of one of
+yours. A warning names them, so rename one of the two when you need both.
 
 An agent or a skill can have a text such as "read `.ruler/...`", and this does not work any more without the
 folder. A warning names the new files with such a text. Look at them first, and delete `.ruler/` after that.

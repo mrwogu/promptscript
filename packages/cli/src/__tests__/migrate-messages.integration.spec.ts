@@ -183,6 +183,63 @@ describe('messages of a migration from another tool', () => {
     });
   });
 
+  describe('installed skills with the name of a migrated one', () => {
+    const skill = (name: string, text = 'Old.', more = ''): string =>
+      `---\nname: ${name}\ndescription: About ${name}\n${more}---\n\n${text}\n`;
+    const installed = (): string[] => warnings.filter((text) => text.includes('already has these'));
+    const MESSAGE =
+      '.agents/skills already has these skills with another text: one, two. prs compile --force ' +
+      'would replace the SKILL.md there. Rename one of them when you need both.';
+
+    async function skills(folder: string): Promise<void> {
+      const names = ['one', 'two', 'same', 'ours', 'new', 'linked', 'broken'];
+      for (const name of names) await put(`${folder}/${name}/SKILL.md`, skill(name));
+      await put(`${folder}/one/more.md`, 'More.\n');
+      for (const name of ['one', 'two', 'other']) {
+        await put(`.agents/skills/${name}/SKILL.md`, skill(name, 'Installed Kite9.'));
+      }
+      await put('.agents/skills/same/SKILL.md', skill('same', 'Old.', 'license: MIT\n'));
+      const marker = '# promptscript-generated: static | source: a.prs | target: codex\n';
+      const generated = skill('ours', 'Generated.').replace('---\n', `---\n${marker}`);
+      await put('.agents/skills/ours/SKILL.md', generated);
+      await put('elsewhere/SKILL.md', skill('linked', 'Installed.'));
+      await symlink(resolve('elsewhere'), '.agents/skills/linked', 'junction');
+      await put('.agents/skills/broken/SKILL.md', '---\nname: [\n---\n\nText.\n');
+    }
+
+    it.each([false, true])('are named in one line, own config: %j', async (isOwn) => {
+      await rulesync(['codexcli', 'claudecode']);
+      if (isOwn) await ownProject('codex', 'claude');
+      await skills('.rulesync/skills');
+
+      await migrate();
+
+      expect(installed()).toEqual([MESSAGE]);
+    });
+
+    it('are named for Ruler, in the version which it gives to the target', async () => {
+      await ruler('default_agents = ["cursor"]');
+      await skills('.ruler/skills');
+
+      await migrate();
+
+      expect(installed()).toEqual([MESSAGE]);
+    });
+
+    it('are not named when no target writes them there', async () => {
+      await rulesync(['codexcli', 'claudecode']);
+      await put(
+        'promptscript.yaml',
+        'id: own\nsyntax: "1.6.0"\ntargets:\n  - claude\n  - codex: { includeSkills: [same] }\n'
+      );
+      await skills('.rulesync/skills');
+
+      await migrate();
+
+      expect(installed()).toEqual([]);
+    });
+  });
+
   it('names all hooks with a file in the old folder in one line', async () => {
     await rulesync(['claudecode']);
     await put(

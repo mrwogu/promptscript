@@ -8,10 +8,14 @@ import {
   type KnownTarget,
   type TargetEntry,
 } from '@promptscript/core';
+import { parseSkillMd } from '@promptscript/resolver';
 import type { CliServices } from '../services.js';
+import { isBelowLink } from '../utils/linked-skills.js';
+import { hasPromptScriptMarker } from '../utils/output-ownership.js';
 import { parseTargetEntries, type ParsedTarget } from '../utils/target-config.js';
 import type { ForeignBlock } from './foreign-blocks.js';
-import type { ForeignProject, SharedOutput } from './foreign-project.js';
+import { isOwnFile, type ForeignProject, type SharedOutput } from './foreign-project.js';
+import { readSource } from './source-files.js';
 
 const KIND_OF_BLOCK: Record<ForeignBlock['name'], string> = { mcpServers: 'mcp', hooks: 'hooks' };
 
@@ -156,6 +160,53 @@ export function sharedOutputNotes(
   return [
     `None of your targets writes ${missed.join(' or ')}. ${toolName} does, for every tool which ` +
       'reads it. Add a target which does too, for example codex, when you still need it.',
+  ];
+}
+
+const SHARED_SKILLS = '.agents/skills';
+
+/** What a person reads in a skill. The other keys can differ in a copy of the same skill. */
+function skillText(content: string): string {
+  const { description, content: body } = parseSkillMd(
+    content.replaceAll('\r\n', '\n'),
+    undefined,
+    () => undefined
+  );
+  return `${description?.trim()}\n${body.trim()}`;
+}
+
+/** Whether a folder has another skill, which compile has not written. */
+async function isOtherSkill(path: string, own: string, services: CliServices): Promise<boolean> {
+  // Compile does not write through a link
+  if (isBelowLink(services.cwd, path) || !(await isOwnFile(path, services))) return false;
+  try {
+    const content = await readSource(path, services);
+    return !hasPromptScriptMarker(content) && skillText(content) !== skillText(own);
+  } catch {
+    // It is only named, so one which cannot be read must not stop the command
+    return false;
+  }
+}
+
+/** Name the installed skills which a compile would replace with the skills of the other tool. */
+export async function installedSkillNotes(
+  { files }: Pick<ForeignProject, 'files'>,
+  targets: readonly ParsedTarget[],
+  services: CliServices
+): Promise<string[]> {
+  const writers = targets.filter((target) => writesShared(SHARED_SKILLS, target));
+  const names: string[] = [];
+  for (const { path, content } of files) {
+    const name = /^\.promptscript\/skills\/([^/]+)\/SKILL\.md$/.exec(path)?.[1];
+    if (name === undefined) continue;
+    if (!writers.some(({ config }) => isSkillIncluded(name, config))) continue;
+    const installed = `${SHARED_SKILLS}/${name}/SKILL.md`;
+    if (await isOtherSkill(installed, content.toString(), services)) names.push(name);
+  }
+  if (names.length === 0) return [];
+  return [
+    `${SHARED_SKILLS} already has these skills with another text: ${names.join(', ')}. ` +
+      'prs compile --force would replace the SKILL.md there. Rename one of them when you need both.',
   ];
 }
 

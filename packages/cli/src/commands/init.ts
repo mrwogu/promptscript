@@ -57,6 +57,7 @@ import { folderMentions, oldFileSteps, rulesInMainFile } from '../migrate-source
 import {
   folderNotes,
   agentLimitNotes,
+  installedSkillNotes,
   sharedOutputNotes,
   unwrittenNotes,
   withForeignSettings,
@@ -302,7 +303,15 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
         }
       }
       planned.push(...(await programWrites(imported, aiToolsDetection, project, config, services)));
-      if (project) printForeignNotes({ notes: folderMentions(project, planned) });
+      if (project) {
+        const targets = parseTargetEntries(withForeignSettings(config.targets, project));
+        printForeignNotes({
+          notes: [
+            ...folderMentions(project, planned),
+            ...(await installedSkillNotes(project, targets, services)),
+          ],
+        });
+      }
     } else {
       planned.push({
         path: '.promptscript/project.prs',
