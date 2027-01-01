@@ -166,6 +166,10 @@ describe('a password beside a reference', () => {
     ['curl -u "$USER:$PASS"; run', 'curl -u "$USER:demo"; run'],
     ['curl --user ${USER}:${PASS} x', 'curl --user ${USER}:demo x'],
     ['curl --user bob:${PASS} x', 'curl --user bob:${PASS}demo x'],
+    ['mysql -p${PASS} db', 'mysql -p${PASS}demo db'],
+    ['sshpass -p ${PASS} ssh x', 'sshpass -p ${PASS}demo ssh x'],
+    ['redis-cli -p 6379', 'redis-cli -a 6379'],
+    ['redis-cli -a ${PASS} -p 6379', 'redis-cli -a ${PASS}demo -p 6379'],
     ['docker run -u 1000:1000 x', 'docker run -u 1000:1000demo x'],
     ['docker run -u $(id -u):$(id -g) x', 'docker run -u $(id -u):demo x'],
   ])('takes %s, but not %s', (valid, literal) => {
@@ -193,6 +197,12 @@ describe('a password beside a reference', () => {
       canCommandHaveSecret([text]);
     }
     expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('is found in many texts with a lot of names', () => {
+    const start = performance.now();
+    for (let count = 0; count < 50; count += 1) canHaveSecret('a:'.repeat(4095));
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 });
 
@@ -274,6 +284,83 @@ describe('the command which has the option -p', () => {
       ['db-mcp', '-p', 'demo'],
     ],
   ])('takes %j, but not %j', (valid, literal) => {
+    expect(canCommandHaveSecret(valid)).toBe(false);
+    expect(canCommandHaveSecret(literal)).toBe(true);
+  });
+
+  it.each([
+    [
+      ['db-mcp', '-p=${PASS}'],
+      ['db-mcp', '-p=${PASS}demo'],
+    ],
+    [
+      ['db-mcp', '-p', '${PASS}'],
+      ['db-mcp', '-p', '${PASS}1234'],
+    ],
+    [
+      ['docker', '-p', '${PORT}:80'],
+      ['docker', '-p', '${PORT}:demo'],
+    ],
+    [
+      ['docker', '-p', '127.0.0.1:${PORT}:80'],
+      ['docker', '-p', '127.0.0.1:${PORT}80'],
+    ],
+    [
+      ['docker', '-p', '127.0.0.1:8080:80'],
+      ['docker', '-p', '127.0.0.1:demo:80'],
+    ],
+    [
+      ['serve', '-p', '${DIR}/x'],
+      ['serve', '-p', '${DIR}x'],
+    ],
+    [
+      ['uvx', '-p', '3.12'],
+      ['uvx', '-p', '3.12demo'],
+    ],
+    [
+      ['redis-cli', '-p', '6379'],
+      ['redis-cli', '-p', 'demo'],
+    ],
+  ])('takes the value in %j, but not in %j', (valid, literal) => {
+    expect(canCommandHaveSecret(valid)).toBe(false);
+    expect(canCommandHaveSecret(literal)).toBe(true);
+  });
+
+  it.each([
+    [
+      ['sh', '-c', 'mkdir -p x;run'],
+      ['sh', '-c', 'mkdir -p x;db-mcp -p demo'],
+    ],
+    [
+      ['sh', '-c', 'mkdir -p x&&run'],
+      ['sh', '-c', 'mkdir -p x&&db-mcp -p demo'],
+    ],
+    [
+      ['sh', '-c', 'mkdir -p x|run'],
+      ['sh', '-c', 'mkdir -p x|db-mcp -p demo'],
+    ],
+    [
+      ['sh', '-c', 'mkdir -p "$(run x)"'],
+      ['sh', '-c', 'mkdir -p "$(db-mcp -p demo)"'],
+    ],
+    [
+      ['sh', '-c', 'mkdir -p `run x`'],
+      ['sh', '-c', 'mkdir -p `db-mcp -p demo`'],
+    ],
+    [['mkdir -p demo'], ['db-mcp "a;mkdir" -p demo']],
+    [
+      ['cmd', '/c', 'cd', 'x', '&&', 'npx', '-p', 'demo'],
+      ['cmd', '/c', 'mkdir', '-p', 'x', '&&', 'db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['CMD.EXE', '/c', 'mkdir', '-p', 'x&&run'],
+      ['CMD.EXE', '/c', 'mkdir', '-p', 'x&&db-mcp', '-p', 'demo'],
+    ],
+    [
+      ['mkdir', '-p', 'x', '&&', 'run'],
+      ['mkdir', '-p', 'x', '&&', 'db-mcp', '-p', 'demo'],
+    ],
+  ])('takes the line %j, but not %j', (valid, literal) => {
     expect(canCommandHaveSecret(valid)).toBe(false);
     expect(canCommandHaveSecret(literal)).toBe(true);
   });

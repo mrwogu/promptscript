@@ -232,8 +232,8 @@ that is left out is printed as a warning. These are the common ones:
 - **How a secret is found.** For a name such as `--token`, `password=` or `licenseKey` every literal value
   counts, also `true` or a number. Without such a name the command looks for the usual forms of keys and
   for long random words. A new variable never has a name which a file of your project already reads. No
-  such check is complete, so look over `@mcpServers`, the scripts and `promptscript.yaml` before you
-  commit them.
+  such check is complete, so look over the new files before you commit them, above all `@mcpServers`,
+  the scripts and `promptscript.yaml`.
 - **Files of a skill.** `.git` folders are not copied, and no files which usually hold a secret: `.env`,
   `.envrc`, `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `credentials.json` and key files such as
   `id_rsa` or `*.pem`. A secret in another file is copied with it. Binary files and files over 1 MB are
