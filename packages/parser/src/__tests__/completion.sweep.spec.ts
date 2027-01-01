@@ -1,8 +1,7 @@
-import { InsertTextFormat, type CompletionItem, type TextEdit } from 'vscode-languageserver';
-import { TextDocument } from 'vscode-languageserver-textdocument';
-import { parse, tokenize } from '@promptscript/parser';
 import { describe, expect, it } from 'vitest';
-import { completions } from './completion.js';
+import { getCompletions, type CompletionEntry } from '../editor.js';
+import { tokenize } from '../lexer/index.js';
+import { parse } from '../parse.js';
 
 /** Small valid files, so that each place of each can be asked in a short time. */
 const SOURCES: Readonly<Record<string, string>> = {
@@ -44,7 +43,7 @@ function written(source: string, start: number, end: number): string[] {
 }
 
 /** What the inserted text doubles with the text behind it, if anything. */
-function doubled(item: CompletionItem, inserted: string, behind: string): string | undefined {
+function doubled(item: CompletionEntry, inserted: string, behind: string): string | undefined {
   const [first, second] = imagesOf(behind);
   if (first === undefined) return undefined;
   const isDirective = inserted.startsWith('@');
@@ -53,17 +52,14 @@ function doubled(item: CompletionItem, inserted: string, behind: string): string
     return isDirective ? 'makes a field of a directive' : undefined;
   }
   if (ENDS.has(first) || isSeparator(second)) return undefined;
-  if (item.insertTextFormat === InsertTextFormat.Snippet) return 'writes a second argument';
+  if (item.isSnippet) return 'writes a second argument';
   const isName = !inserted.endsWith(':') && !isDirective;
   return isName && /^["\w]/.test(first) ? 'writes a second name or value' : undefined;
 }
 
 /** What the edit of the item damages or doubles, if anything. */
-function problemOf(document: TextDocument, item: CompletionItem): string | undefined {
-  const source = document.getText();
-  const { range, newText } = item.textEdit as TextEdit;
-  const start = document.offsetAt(range.start);
-  const end = document.offsetAt(range.end);
+function problemOf(source: string, item: CompletionEntry): string | undefined {
+  const { start, end, insertText: newText } = item;
   const before = source.slice(0, start);
   if (!/^@?[\w.-]*$/.test(source.slice(start, end))) return 'replaces more than a word';
   if (newText.endsWith(': ') && written(source, start, end).includes(item.label)) {
@@ -77,15 +73,13 @@ function problemOf(document: TextDocument, item: CompletionItem): string | undef
 describe('completions at each place of a valid file', () => {
   it.each(Object.entries(SOURCES))('damage nothing in %s', (_, source) => {
     expect(parse(source).errors).toEqual([]);
-    const document = TextDocument.create('file:///a.prs', 'promptscript', 1, source);
     const problems = new Set<string>();
     for (let offset = 0; offset <= source.length; offset++) {
-      const position = document.positionAt(offset);
       // Between CR and LF there is no position of its own
-      if (document.offsetAt(position) !== offset) continue;
+      if (source.startsWith('\r\n', offset - 1)) continue;
       for (const snippets of [true, false]) {
-        for (const item of completions(document, position, snippets)) {
-          const problem = problemOf(document, item);
+        for (const item of getCompletions(source, offset, { snippets })) {
+          const problem = problemOf(source, item);
           if (problem) {
             const marked = `${source.slice(0, offset)}|${source.slice(offset)}`;
             problems.add(`${problem}: ${item.label} at ${JSON.stringify(marked)}`);
