@@ -105,8 +105,12 @@ function writeOptions(write: PlannedFile): { encoding?: 'utf-8'; mode?: number }
 }
 
 async function writeInPlace(write: PlannedFile, services: CliServices): Promise<void> {
-  const isText = typeof write.content === 'string' && write.mode === undefined;
-  await services.fs.writeFile(write.path, write.content, isText ? 'utf-8' : writeOptions(write));
+  const { path, content, mode } = write;
+  const isText = typeof content === 'string' && mode === undefined;
+  const isReplaced = services.fs.existsSync(path);
+  await services.fs.writeFile(path, content, isText ? 'utf-8' : writeOptions(write));
+  // The mode of a write counts only for a new file
+  if (isReplaced && mode !== undefined) await services.fs.chmod?.(path, mode);
 }
 
 type FileContent = string | Buffer | undefined;
@@ -180,8 +184,8 @@ async function restore(
   }
   const shared = current & mode;
   const last = current === writtenMode ? mode : shared;
-  // Nobody new can read the old text while it is written, and we still can write it
-  const during = shared | (current & CAN_WRITE);
+  // Nobody new can read the old text while it is written, and we can write also a read-only file
+  const during = shared | CAN_WRITE;
   if (during !== current) await services.fs.chmod?.(path, during);
   await services.fs.writeFile(path, bytes, 'utf-8');
   if (last !== during) await services.fs.chmod?.(path, last);
@@ -282,6 +286,7 @@ export async function executeWritePlan(
       } else {
         committed.push(write);
         await writeInPlace(write, services);
+        writtenModes.set(write.path, await modeOf(write.path, services));
       }
     }
 

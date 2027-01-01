@@ -14,7 +14,7 @@ import { isBelowLink } from '../utils/linked-skills.js';
 import { hasPromptScriptMarker } from '../utils/output-ownership.js';
 import { parseTargetEntries, type ParsedTarget } from '../utils/target-config.js';
 import type { ForeignBlock } from './foreign-blocks.js';
-import { isOwnFile, type ForeignProject, type SharedOutput } from './foreign-project.js';
+import { isOwnFile, plainPath, type ForeignProject, type SharedOutput } from './foreign-project.js';
 import { readSource } from './source-files.js';
 
 const KIND_OF_BLOCK: Record<ForeignBlock['name'], string> = { mcpServers: 'mcp', hooks: 'hooks' };
@@ -138,9 +138,11 @@ export function unwrittenNotes(
 
 /** Whether a target writes a file or folder which many tools read. */
 function writesShared(output: SharedOutput, { name, config }: ParsedTarget): boolean {
-  if (output === 'AGENTS.md') return (config?.output ?? DEFAULT_OUTPUT_PATHS[name]) === output;
+  if (output === 'AGENTS.md') {
+    return plainPath(config?.output ?? DEFAULT_OUTPUT_PATHS[name] ?? '') === output;
+  }
   if (!Object.hasOwn(TARGET_CAPABILITIES, name) || config?.includeSkills === false) return false;
-  if (config?.skillBaseDir) return config.skillBaseDir === output;
+  if (config?.skillBaseDir) return plainPath(config.skillBaseDir) === output;
   const definition = getTargetDefinition(name as KnownTarget);
   const version = resolveTargetVersion(definition, config?.version);
   return definition.resources.some(
@@ -173,9 +175,9 @@ function skillText(content: string): string {
 
 /** Whether a folder has another skill, which compile has not written. */
 async function isOtherSkill(path: string, own: string, services: CliServices): Promise<boolean> {
-  // Compile does not write through a link
-  if (isBelowLink(services.cwd, path) || !(await isOwnFile(path, services))) return false;
   try {
+    // Compile does not write through a link
+    if (isBelowLink(services.cwd, path) || !(await isOwnFile(path, services))) return false;
     const content = await readSource(path, services);
     return !hasPromptScriptMarker(content) && skillText(content) !== skillText(own);
   } catch {

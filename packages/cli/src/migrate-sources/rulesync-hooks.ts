@@ -1,5 +1,5 @@
 import type { ForeignBlock, ForeignEntry } from './foreign-blocks.js';
-import { canCommandHaveSecret, canLineHaveSecret } from './mcp-secrets.js';
+import { canCommandHaveSecret, canHaveSecret } from './mcp-secrets.js';
 import { isTable, quoted, tableOf, type Table } from './foreign-project.js';
 import { factoryMatcher, isUnclearList, opencodeMatcher, sharedMatcher } from './hook-matchers.js';
 import { isNameList } from './rulesync-header.js';
@@ -195,10 +195,11 @@ function hookEntry(
     notes.push(`The hook ${name} was not taken: only hooks with a command have a place.`);
     return undefined;
   }
-  if (canLineHaveSecret(command)) {
+  if (canHaveSecret(command)) {
     notes.push(
-      `The hook ${name} was not taken: its command in ${placeOf(command, source)} has a literal ` +
-        'secret or a webhook address. Read the value from a variable there and run the command again.'
+      `The hook ${name} was not taken: its command in ${placeOf(command, source)} can have a ` +
+        'literal secret or a webhook address. Read the value from a variable there and run the ' +
+        'command again, or write the hook into @hooks yourself.'
     );
     return undefined;
   }

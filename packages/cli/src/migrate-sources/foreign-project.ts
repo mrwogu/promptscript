@@ -1,5 +1,6 @@
-import { resolve } from 'node:path';
+import { posix, resolve } from 'node:path';
 import type { TargetEntry } from '@promptscript/core';
+import { stripControlCharacters } from '../commands/release/git.js';
 import { ConsoleOutput } from '../output/console.js';
 import type { CliServices } from '../services.js';
 import { parseTargetEntries, type ParsedTarget } from '../utils/target-config.js';
@@ -412,6 +413,11 @@ export function targetNames(source: { targets: TargetEntry[] }): string[] {
   return parseTargetEntries(source.targets).map(({ name }) => name);
 }
 
+/** A path of a config as a compile writes it, so `AGENTS.md` for `./AGENTS.md`. */
+export function plainPath(path: string): string {
+  return posix.join(path.replaceAll('\\', '/'), '.');
+}
+
 /** Whether a file exists and is no link, which could lead out of the project. */
 export async function isOwnFile(path: string, services: CliServices): Promise<boolean> {
   if (!services.fs.existsSync(path)) return false;
@@ -441,11 +447,23 @@ export function printRulesOnly({ toolName }: ForeignSource): void {
   );
 }
 
+/** The names in a warning are of files which anybody can have made. */
+export function printWarnings(warnings: readonly string[]): void {
+  for (const warning of warnings) ConsoleOutput.warn(stripControlCharacters(warning));
+}
+
+/** The same for warnings with lines to copy. */
+export function printWarningsWithLines(warnings: readonly string[]): void {
+  for (const warning of warnings) {
+    ConsoleOutput.warn(warning.split('\n').map(stripControlCharacters).join('\n'));
+  }
+}
+
 export function printForeignNotes({ notes }: { notes: string[] }): void {
-  for (const note of notes) ConsoleOutput.warn(note);
+  printWarnings(notes);
 }
 
 export function printForeignSteps(project: ForeignProject): void {
   ConsoleOutput.newline();
-  for (const step of project.nextSteps) ConsoleOutput.info(step);
+  for (const step of project.nextSteps) ConsoleOutput.info(stripControlCharacters(step));
 }

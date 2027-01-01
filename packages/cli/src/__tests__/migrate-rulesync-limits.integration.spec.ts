@@ -426,7 +426,8 @@ describe('what the import of a rulesync project never makes wider', () => {
       return outputs('.promptscript');
     }
 
-    it('runs a command with its arguments as they are', async () => {
+    // Windows has no /bin/sh
+    it.skipIf(process.platform === 'win32')('runs a command with its arguments', async () => {
       const args = ['guard.sh', "it's", 'a  b', '`id`', '*', '"q"', '\\', ''];
       await put('show', '#!/bin/sh\nfor arg in "$@"; do printf "<%s>" "$arg"; done\n');
       await chmod('show', 0o755);

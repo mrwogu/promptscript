@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { compileCommand } from '../commands/compile.js';
@@ -151,7 +151,7 @@ describe('messages of a migration from another tool', () => {
     });
 
     it('of Ruler are known by their first line', async () => {
-      await ruler('default_agents = ["cursor", "windsurf"]');
+      await ruler('default_agents = ["cursor", "windsurf", "trae"]');
       await put('.ruler/AGENTS.md', 'Use tabs.\n');
       const old = '<!-- Source: .ruler/AGENTS.md -->\n\nUse tabs.\n';
       await put(
@@ -162,7 +162,8 @@ describe('messages of a migration from another tool', () => {
       await put('.kiro/steering/ruler.md', old);
       await put('elsewhere/a.md', old);
       await symlink(resolve('elsewhere'), '.windsurf', 'junction');
-      await put('.windsurf/rules/b.md', `${old}${'x'.repeat(1024 * 1024)}`);
+      await put('elsewhere/rules/b.md', old);
+      await put('.trae/rules/large.md', `${old}${'x'.repeat(1024 * 1024)}`);
 
       await migrate();
 
@@ -173,6 +174,56 @@ describe('messages of a migration from another tool', () => {
       ]);
     });
 
+    it('of rulesync are not looked for below a link', async () => {
+      await rulesync(['claudecode']);
+      await put('.rulesync/rules/git.md', 'Rule for Git.\n');
+      await put('elsewhere/rules/git.md', 'Rule for Git.\n');
+      await symlink(resolve('elsewhere'), '.claude', 'junction');
+
+      await migrate();
+
+      expect(oldFiles()).toEqual([]);
+    });
+
+    it('are not named when a config writes the output in another way', async () => {
+      await rulesync(['cursor']);
+      await put(
+        'promptscript.yaml',
+        'id: own\nsyntax: "1.6.0"\ntargets:\n  - cursor: { output: ./.cursor/rules/git.mdc }\n'
+      );
+      await put('.rulesync/rules/git.md', 'Rule for Git.\n');
+      await put('.cursor/rules/git.mdc', 'Rule for Git.\n');
+
+      await migrate();
+
+      expect(oldFiles()).toEqual([]);
+    });
+
+    it
+      .skipIf(process.platform === 'win32' || process.getuid?.() === 0)
+      .each(['.windsurf/rules/closed', '.qwen', '.agents/skills/s'])(
+      'do not stop the command when nobody can read %s',
+      async (closed) => {
+        await ruler('default_agents = ["cursor", "windsurf", "codex"]');
+        await put('.ruler/AGENTS.md', 'Use tabs.\n');
+        await put('.ruler/skills/s/SKILL.md', '---\nname: s\ndescription: S\n---\n\nText.\n');
+        const old = '<!-- Source: .ruler/AGENTS.md -->\n\nUse tabs.\n';
+        await put('.cursor/rules/old.mdc', old);
+        await put(`${closed}/rules/old.md`, old);
+        await chmod(closed, 0o000);
+        try {
+          await migrate();
+        } finally {
+          await chmod(closed, 0o755);
+        }
+
+        expect(oldFiles()).toEqual([
+          expect.stringContaining('the new ones: .cursor/rules/old.mdc. '),
+        ]);
+        expect(existsSync('.promptscript/project.prs')).toBe(true);
+      }
+    );
+
     it('are not named when no rule was taken', async () => {
       await ruler('default_agents = ["cursor"]', '[mcp_servers.a]', 'command = "a"');
       await put('.cursor/rules/old.mdc', '<!-- Source: .ruler/AGENTS.md -->\n\nUse tabs.\n');
@@ -181,6 +232,46 @@ describe('messages of a migration from another tool', () => {
 
       expect(oldFiles()).toEqual([]);
     });
+  });
+
+  // Windows has no such names
+  describe.skipIf(process.platform === 'win32')('file names with control characters', () => {
+    const NAME = 'a\u001B[2J\u202E\nb';
+
+    it.each([false, true])('are printed without them, own config: %j', async (isOwn) => {
+      const lines: string[] = [];
+      for (const method of ['success', 'muted'] as const) {
+        vi.spyOn(ConsoleOutput, method).mockImplementation((text) => {
+          lines.push(text);
+        });
+      }
+      await ruler('default_agents = ["cursor"]');
+      if (isOwn) await ownProject('cursor');
+      await put(`.ruler/${NAME}.md`, 'Rules are in `.ruler/`.\n');
+      await put(`.ruler/${NAME}.txt`, 'Text.\n');
+      await put('.ruler/skills/s/SKILL.md', '---\nname: s\ndescription: S\n---\n\nText.\n');
+      await put(`.ruler/skills/s/${NAME}.md`, 'See .ruler/.\n');
+      await put(`.cursor/rules/${NAME}.mdc`, '<!-- Source: .ruler/a.md -->\n\nUse tabs.\n');
+
+      await migrate();
+
+      expect(oldFiles()).toEqual([expect.stringContaining('.cursor/rules/a[2Jb.mdc')]);
+      expect(mentions()).toEqual([expect.stringContaining('skills/s/a[2Jb.md')]);
+      expect(lines.join()).toContain('skills/s/a[2Jb.md');
+      // eslint-disable-next-line no-control-regex
+      expect([...warnings, ...infos, ...lines].join()).not.toMatch(/[\u0000-\u001F\u202E]/);
+    });
+  });
+
+  it('keeps the lines of the permissions to copy', async () => {
+    await rulesync(['claudecode']);
+    await ownProject('claude');
+    await put('.rulesync/permissions.json', '{"permission":{"bash":{"rm *":"deny"}}}');
+
+    await migrate();
+
+    const texts = warnings.filter((text) => text.includes('nothing enforces them'));
+    expect(texts).toEqual([expect.stringMatching(/to its target:\n[^]*\n[^]*rm \*/)]);
   });
 
   describe('installed skills with the name of a migrated one', () => {
@@ -278,7 +369,7 @@ describe('messages of a migration from another tool', () => {
 
     it('know the settings of an existing project', async () => {
       await rulesync(['agentsmd', 'agentsskills', 'claudecode']);
-      const settings = '{ output: docs/A.md, skillBaseDir: .agents/skills }';
+      const settings = '{ output: docs/A.md, skillBaseDir: ./.agents/skills/ }';
       await put(
         'promptscript.yaml',
         `id: own\nsyntax: "1.6.0"\ntargets:\n  - claude: { includeSkills: false }\n  - codex: ${settings}\n`
@@ -287,6 +378,18 @@ describe('messages of a migration from another tool', () => {
       await migrate();
 
       expect(shared()).toEqual([expect.stringContaining('writes AGENTS.md. rulesync does')]);
+    });
+
+    it('know an output which is written in another way', async () => {
+      await rulesync(['agentsmd', 'claudecode']);
+      await put(
+        'promptscript.yaml',
+        'id: own\nsyntax: "1.6.0"\ntargets:\n  - codex: { output: ./AGENTS.md }\n'
+      );
+
+      await migrate();
+
+      expect(shared()).toEqual([]);
     });
 
     it('are enough to take the rules, and only these', async () => {

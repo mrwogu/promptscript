@@ -42,6 +42,8 @@ import {
 import {
   printForeignNotes,
   printForeignSteps,
+  printWarnings,
+  printWarningsWithLines,
   printRulesOnly,
   targetNames,
   type ForeignProject,
@@ -66,6 +68,7 @@ import { permissionWarnings, withPermissions } from '../migrate-sources/foreign-
 import { FormatterRegistry } from '@promptscript/formatters';
 import { findPrettierConfig } from '../prettier/loader.js';
 import { hooksCommand } from './hooks.js';
+import { stripControlCharacters } from './release/git.js';
 import { getToolConfig } from '../hooks/tool-configs/index.js';
 
 /**
@@ -418,10 +421,10 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     ConsoleOutput.newline();
     ConsoleOutput.stats('Created:');
     for (const path of writeResult.created) {
-      ConsoleOutput.success(path);
+      ConsoleOutput.success(stripControlCharacters(path));
     }
     for (const path of writeResult.updated) {
-      ConsoleOutput.success(`${path} (updated)`);
+      ConsoleOutput.success(`${stripControlCharacters(path)} (updated)`);
     }
     ConsoleOutput.newline();
     ConsoleOutput.stats('Configuration:');
@@ -540,7 +543,8 @@ async function showGatewayPrompt(
   ConsoleOutput.newline();
   ConsoleOutput.stats('Found existing instruction files:');
   for (const c of detection.migrationCandidates) {
-    ConsoleOutput.muted(`  ${c.path} (${c.sizeHuman}, ${c.toolName})`);
+    const path = stripControlCharacters(c.path);
+    ConsoleOutput.muted(`  ${path} (${c.sizeHuman}, ${c.toolName})`);
   }
   ConsoleOutput.newline();
 
@@ -665,25 +669,25 @@ async function handleStaticMigration(
   ConsoleOutput.newline();
   ConsoleOutput.stats('Import Summary:');
   for (const report of result.perFileReports) {
+    const name = stripControlCharacters(basename(report.file));
     if (report.pointsTo) {
-      const targets = report.pointsTo.map((file) => basename(file)).join(', ');
-      ConsoleOutput.muted(`  ${basename(report.file)} -> only references ${targets}, skipped`);
+      const files = report.pointsTo.map((file) => basename(file)).join(', ');
+      const targets = stripControlCharacters(files);
+      ConsoleOutput.muted(`  ${name} -> only references ${targets}, skipped`);
       continue;
     }
     if (report.empty) {
-      ConsoleOutput.muted(`  ${basename(report.file)} -> no text, skipped`);
+      ConsoleOutput.muted(`  ${name} -> no text, skipped`);
       continue;
     }
     const pct = Math.round(report.confidence * 100);
-    ConsoleOutput.muted(`  ${basename(report.file)} -> ${report.sectionCount} sections (${pct}%)`);
+    ConsoleOutput.muted(`  ${name} -> ${report.sectionCount} sections (${pct}%)`);
   }
   ConsoleOutput.muted(`  Overall confidence: ${Math.round(result.overallConfidence * 100)}%`);
   if (result.deduplicatedCount > 0) {
     ConsoleOutput.muted(`  Deduplicated: ${result.deduplicatedCount} lines`);
   }
-  for (const w of result.warnings) {
-    ConsoleOutput.warn(w);
-  }
+  printWarnings(result.warnings);
 
   return result;
 }
@@ -1214,10 +1218,10 @@ function configForImport(
     ...(foreign ? agentLimitNotes(foreign, parsed) : []),
     ...(foreign ? unwrittenNotes(foreign, parsed) : []),
     ...(foreign ? sharedOutputNotes(foreign, parsed) : []),
-    ...(foreign ? permissionWarnings(foreign.toolName, foreign.permissions, parsed) : []),
   ];
-  for (const warning of warnings) {
-    ConsoleOutput.warn(warning);
+  printWarnings(warnings);
+  if (foreign) {
+    printWarningsWithLines(permissionWarnings(foreign.toolName, foreign.permissions, parsed));
   }
   return generateConfig(config, targets);
 }

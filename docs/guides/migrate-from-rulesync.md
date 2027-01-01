@@ -232,9 +232,11 @@ that is left out is printed as a warning. These are the common ones:
   secret in its command, its arguments or its `url` is left out as a whole, and the warning names its
   file. Read the secret from a variable there and run the command again, or write the server into
   `@mcpServers` yourself.
-- **Hooks and permissions with a literal secret or a webhook address.** They are not taken. Their
-  commands are checked like those of MCP servers. For a hook the warning has the file and line. Read the
-  value from a variable first. `$(command)` is no literal secret.
+- **Hooks and permissions which can have a literal secret or a webhook address.** They are not taken. For
+  a hook the warning has the file and line. Read the value from a variable first, or write the hook into
+  `@hooks` yourself. `$(command)` is no literal secret. A short `-p` counts only for programs which
+  take a password there, such as `mysql` or `docker login`. In the command of an MCP server it also counts
+  for a program which the command does not know.
 - **How a secret is found.** For a name such as `--token`, `password=` or `licenseKey` every literal value
   counts, also `true` or a number. Without such a name the command looks for the usual forms of keys and
   for long random words. A new variable never has a name which a file of your project already reads. No
@@ -311,10 +313,10 @@ before you compile, because `prs compile --force` replaces the file:
 prs import CLAUDE.md
 ```
 
-Then add `@use ./imported` to your entry file. This is `.promptscript/project.prs`, unless
-`promptscript.yaml` has another one in `input.entry` or in the `entry` of a build. With more than one
-entry file add it to each one which needs the text, with a path relative to that file. For a second file
-use another folder, for example `prs import AGENTS.md --output .promptscript/agents-md`.
+Then add `@use ./imported` to `.promptscript/project.prs`. When `promptscript.yaml` has another entry
+file, in `input.entry` or in the `entry` of a build, add it there, with a path relative to that file. For
+an entry file in the project root it is `@use ./.promptscript/imported`. With more than one entry file add
+it to each one which needs the text. For a second file use another folder, for example `prs import AGENTS.md --output .promptscript/agents-md`.
 
 The rules of rulesync in this file are there twice then, so remove them from the imported `.prs` file.
 `prs migrate --files <file>` takes the file as it is too.

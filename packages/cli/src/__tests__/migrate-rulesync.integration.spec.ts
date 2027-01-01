@@ -983,7 +983,9 @@ describe('migrate a rulesync project', () => {
               { command: "API_KEY='$(s3cret7' ./run.sh" },
               { command: 'curl -u 4711:471147 https://example.com' },
               { command: 'docker run --rm --user=1000:1000 tool' },
-              { command: 'tool -p s3cret8' },
+              { command: 'docker login -u bob -p s3cret8' },
+              { command: 'cargo test -p core' },
+              { command: 'bash -c "mkdir -p dist"' },
             ],
           },
         },
@@ -1005,6 +1007,8 @@ describe('migrate a rulesync project', () => {
     expect(await read('.promptscript/scripts/stop-4.sh')).toContain('$(gh auth token)');
     expect(existsSync('.promptscript/scripts/stop-5.sh')).toBe(true);
     expect(await read('.promptscript/scripts/stop-9.sh')).toContain('--user=1000:1000');
+    expect(await read('.promptscript/scripts/stop-11.sh')).toContain('cargo test -p core');
+    expect(await read('.promptscript/scripts/stop-12.sh')).toContain('mkdir -p dist');
     for (const name of ['stop-6', 'stop-7', 'stop-8', 'stop-10']) {
       expectWarning(`The hook ${name} was not taken`, 'literal secret');
       expect(existsSync(`.promptscript/scripts/${name}.sh`)).toBe(false);
@@ -1018,7 +1022,7 @@ describe('migrate a rulesync project', () => {
     const curl = 'curl -H "Authorization: Bearer s3cret" *';
     const bash = {
       [curl]: 'allow',
-      'tool -p s3cret *': 'allow',
+      'docker login -p s3cret *': 'allow',
       'gh --token *': 'deny',
       'rm *': 'deny',
     };

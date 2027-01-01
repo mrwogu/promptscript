@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   canCommandHaveSecret,
   canHaveSecret,
-  canLineHaveSecret,
   entryValue,
   newVariable,
   withVariable,
@@ -155,23 +154,58 @@ describe('a short option for a password', () => {
 describe('a line of a shell', () => {
   it.each([
     'mkdir -p dist && cp -p a b',
+    'bash -c "mkdir -p dist"',
+    'cargo test -p core',
+    'turbo run build -p web',
+    'nx run-many -p web api',
+    'pytest -p xdist',
+    'unzip -p a.zip notes.txt',
+    'tar -p -xf a.tar',
+    'rsync -p a b',
+    'node -p "1 + 1"',
+    'docker compose -p app up',
+    'docker run -p 8080:80 x',
     'git diff -p main',
     'claude -p "Check it"',
-    'read -p "Go on?" answer',
-    'ps -p 4711',
+    'npm run login -p web',
+    'cargo test -p login',
+    'docker login -u bob --password-stdin',
+    'docker login -u bob -p "$PASS"',
+    'docker login -u bob && mkdir -p dist',
+    'docker ps; cargo test -p login',
+    'cqlsh -p',
+    'cqlsh -p -u bob',
     'session_id=$(echo "$INPUT" | jq -r .session_id)',
-    'tool -p "$PASS"',
-    'docker run -p 8080:80 x',
   ])('takes %s', (line) => {
-    expect(canLineHaveSecret(line)).toBe(false);
+    expect(canHaveSecret(line)).toBe(false);
   });
 
   it.each([
-    ['a short option', 'tool -p demo'],
-    ['a short option of a second command', 'mkdir -p dist && tool -p demo'],
+    ['a login to a registry', 'docker login -u bob -p demo'],
+    ['a login with a number', 'podman login -u bob -p 1234'],
+    ['a login in the same word', 'helm registry login -u bob -pdemo'],
+    ['a login in a shell', 'bash -c "cd x && docker login -p demo"'],
+    ['a login beside a reference', 'docker login -p ${PASS}demo'],
+    ['a program for a database', '/usr/bin/cqlsh -u bob -p=demo'],
+    ['an archive', '7z x -pdemo a.7z'],
+    ['a second command', 'mkdir -p dist && mysql -pdemo'],
     ['a named option', 'tool --password demo'],
   ])('finds a password in %s', (_name, line) => {
-    expect(canLineHaveSecret(line)).toBe(true);
+    expect(canHaveSecret(line)).toBe(true);
+    expect(canCommandHaveSecret(['sh', '-c', line])).toBe(true);
+  });
+
+  it('counts an unknown option only in the command of a server', () => {
+    expect(canHaveSecret('tool -p demo')).toBe(false);
+    expect(canCommandHaveSecret(['tool', '-p', 'demo'])).toBe(true);
+  });
+
+  it('is read within a second when it is long', () => {
+    const start = performance.now();
+    for (const part of ['-p a ', 'docker login -p ', '7z ', 'docker ', 'login ', '- ']) {
+      canHaveSecret(part.repeat(8192 / part.length));
+    }
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });
 
@@ -204,9 +238,18 @@ describe('the user of a container', () => {
     'run --pids-limit 100 --memory-swap 1g',
     'run --cidfile x.cid --stop-timeout 5',
     'create --name x',
+    'run --cpu-shares 512 --ipc host',
+    'run -c 512 -l a=b -itl c=d -a stdout',
+    'run --ip6 ::1 --no-healthcheck --userns=keep-id',
   ])('is known after %s', (start) => {
     expect(canHaveSecret(`docker ${start} -u 1000:1000 x`)).toBe(false);
     expect(canHaveSecret(`docker ${start} x tool -u 1000:1000`)).toBe(true);
+  });
+});
+
+describe('podman exec', () => {
+  it('has no value after -l, which is the last container', () => {
+    expect(canHaveSecret('podman exec -l tool -u 1000:1000')).toBe(true);
   });
 });
 

@@ -1,4 +1,5 @@
 import { isContainerUser } from './container-user.js';
+import { hasKnownPassword } from './known-password.js';
 import { hasShortPassword } from './short-password.js';
 
 /** Names of secrets. A word such as `licenseKey` counts by its end, and `author` is no `auth`. */
@@ -171,14 +172,10 @@ export function canHaveSecret(text: string): boolean {
         (REDIS.test(form) && REDIS_OPTION.test(form)) ||
         (PASSWORD_INPUT.test(form) && PRINTED_TEXT.test(form)) ||
         hasLoginOption(form) ||
+        hasKnownPassword(form) ||
         hasRandomWord(form) ||
         hasSecretPair(form)
     );
-}
-
-/** The same for a whole line of a shell, where `-p` can have a password. */
-export function canLineHaveSecret(line: string): boolean {
-  return canHaveSecret(line) || hasShortPassword([masked(line)]);
 }
 
 /** `--name=value`, `name:value`, or the name of an option or a setting before its value */

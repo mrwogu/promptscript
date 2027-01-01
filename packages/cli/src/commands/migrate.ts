@@ -32,6 +32,8 @@ import {
 import {
   printForeignNotes,
   printForeignSteps,
+  printWarnings,
+  printWarningsWithLines,
   printRulesOnly,
   targetNames,
   type ForeignProject,
@@ -71,6 +73,7 @@ import {
 import { folderMentions, oldFileSteps, rulesInMainFile } from '../migrate-sources/old-files.js';
 import { permissionWarnings } from '../migrate-sources/foreign-permissions.js';
 import { defaultTargets, getSkillWrites, initCommand, selectMigrationStrategy } from './init.js';
+import { stripControlCharacters } from './release/git.js';
 import { CONFIG_FILES } from '../config/loader.js';
 import { loadUserAndSystemConfig } from '../config/user-config.js';
 import { parseConfigYaml } from '../config/env-yaml.js';
@@ -470,12 +473,6 @@ function extractTargetNames(targets: TargetEntry[]): AIToolTarget[] {
   return Array.from(new Set(names));
 }
 
-function printWarnings(warnings: string[]): void {
-  for (const warning of warnings) {
-    ConsoleOutput.warn(warning);
-  }
-}
-
 async function createStaticMigrationWrites(
   candidates: MigrationCandidate[],
   config: PromptScriptConfig,
@@ -531,11 +528,7 @@ async function foreignParts(
   services: CliServices
 ): Promise<{ blocks: PlannedWrite[]; copies: PlannedFile[] }> {
   if (!foreign) return { blocks: [], copies: [] };
-  const warnings = [
-    ...missingTargets(foreign, targets),
-    ...permissionWarnings(foreign.toolName, foreign.permissions, targets),
-    ...(await folderNotes(targets, services)),
-  ];
+  const warnings = [...missingTargets(foreign, targets), ...(await folderNotes(targets, services))];
   const allowed = withoutOffKinds(foreign, targets, warnings);
   const { files } = withoutUnlimitedAgents(allowed, targets, warnings);
   const written = { ...foreign, files };
@@ -546,6 +539,7 @@ async function foreignParts(
     ...(await installedSkillNotes(written, targets, services))
   );
   const blocks = withoutOwnEntries(foreign.blocks, facts, warnings);
+  printWarningsWithLines(permissionWarnings(foreign.toolName, foreign.permissions, targets));
   printWarnings(warnings);
   return {
     copies: [...files, ...filesOfBlocks(blocks)],
@@ -827,14 +821,16 @@ function deduplicateWrites(writes: PlannedWrite[]): PlannedWrite[] {
 function printWriteSummary(result: WritePlanResult, dryRun: boolean): void {
   ConsoleOutput.newline();
   ConsoleOutput.stats(dryRun ? 'Planned changes:' : 'Changed files:');
-  for (const path of result.created) {
+  const created = result.created.map(stripControlCharacters);
+  const updated = result.updated.map(stripControlCharacters);
+  for (const path of created) {
     if (dryRun) {
       ConsoleOutput.dryRun(`create ${path}`);
     } else {
       ConsoleOutput.success(path);
     }
   }
-  for (const path of result.updated) {
+  for (const path of updated) {
     if (dryRun) {
       ConsoleOutput.dryRun(`update ${path}`);
     } else {
@@ -842,6 +838,6 @@ function printWriteSummary(result: WritePlanResult, dryRun: boolean): void {
     }
   }
   for (const path of result.unchanged) {
-    ConsoleOutput.unchanged(path);
+    ConsoleOutput.unchanged(stripControlCharacters(path));
   }
 }

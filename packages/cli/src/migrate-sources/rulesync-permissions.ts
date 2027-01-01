@@ -1,6 +1,6 @@
 import { isTable, tableOf, type Table } from './foreign-project.js';
 import type { ToolPermissions } from './foreign-permissions.js';
-import { canLineHaveSecret } from './mcp-secrets.js';
+import { canHaveSecret } from './mcp-secrets.js';
 import { targetOf } from './rulesync-tools.js';
 
 const TOOLS = new Map(
@@ -201,10 +201,11 @@ function noteWideRules(
 /** Why a rule has no place in the settings, if it has none. */
 function ruleProblem(category: string, pattern: string, action: unknown): string | undefined {
   // Without the wildcards, because `--token *` has no value
-  if (canLineHaveSecret(pattern.replaceAll('*', ''))) {
+  if (canHaveSecret(pattern.replaceAll('*', ''))) {
     return (
-      `A permission of ${category} was not taken, because its pattern has a literal secret or a ` +
-      'webhook address. Write the rule again without it.'
+      `A permission of ${category} was not taken, because its pattern can have a literal secret or ` +
+      'a webhook address. Write the rule again without it, or add it to settings.permissions of the ' +
+      'claude target yourself.'
     );
   }
   // A compile puts the value of the variable there, and without one the rule gets wider

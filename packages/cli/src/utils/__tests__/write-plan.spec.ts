@@ -473,7 +473,12 @@ describe.skipIf(process.platform === 'win32')('executeWritePlan with file modes'
     expect(await modeOf('a.yaml')).toBe(mode);
   });
 
-  it.each(['600', '444'])('shows a text with the mode %s to nobody new', async (octal) => {
+  it.each([
+    { octal: '600', next: { mode: 0o755 } },
+    { octal: '444', next: { mode: 0o755 } },
+    { octal: '444', next: {} },
+    { octal: '400', next: {} },
+  ])('puts back a text with the mode $octal, after one with $next', async ({ octal, next }) => {
     const mode = Number.parseInt(octal, 8);
     await writeFile('run.sh', script);
     await chmod('run.sh', mode);
@@ -492,7 +497,7 @@ describe.skipIf(process.platform === 'win32')('executeWritePlan with file modes'
       }) as typeof write,
     };
     const plan = [
-      { path: 'run.sh', content: 'new', mode: 0o755 },
+      { path: 'run.sh', content: 'new', ...next },
       { path: 'second.md', content: 'new' },
     ];
 
@@ -500,6 +505,39 @@ describe.skipIf(process.platform === 'win32')('executeWritePlan with file modes'
 
     await expect(run).rejects.toThrow('disk full');
     expect(during).toEqual([mode | 0o200]);
+    expect(await readFile('run.sh')).toEqual(script);
+    expect(await modeOf('run.sh')).toBe(mode);
+  });
+
+  it.each(['644', '755'])('sets and restores a mode without a rename, old: %s', async (octal) => {
+    const mode = Number.parseInt(octal, 8);
+    await writeFile('run.sh', script);
+    await chmod('run.sh', mode);
+    const services = createDefaultServices();
+    const { writeFile: write } = services.fs;
+    const during: number[] = [];
+    const fs = {
+      ...services.fs,
+      rename: undefined,
+      writeFile: (async (path, ...rest) => {
+        if (path === 'second.md') {
+          during.push(await modeOf('run.sh'));
+          throw new Error('disk full');
+        }
+        await write(path, ...rest);
+      }) as typeof write,
+    };
+    const plan = [
+      { path: 'run.sh', content: 'new', mode: 0o700 },
+      { path: 'second.md', content: 'new' },
+    ];
+
+    const run = executeWritePlan(plan, { ...services, fs } as unknown as typeof services, {
+      force: true,
+    });
+
+    await expect(run).rejects.toThrow('disk full');
+    expect(during).toEqual([0o700]);
     expect(await readFile('run.sh')).toEqual(script);
     expect(await modeOf('run.sh')).toBe(mode);
   });

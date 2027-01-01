@@ -63,10 +63,10 @@ Import it before you compile, because `ruler revert` or `prs compile --force` re
 prs import CLAUDE.md
 ```
 
-Then add `@use ./imported` to your entry file. This is `.promptscript/project.prs`, unless
-`promptscript.yaml` has another one in `input.entry` or in the `entry` of a build. With more than one
-entry file add it to each one which needs the text, with a path relative to that file. For a second file
-use another folder, for example `prs import AGENTS.md --output .promptscript/agents-md`.
+Then add `@use ./imported` to `.promptscript/project.prs`. When `promptscript.yaml` has another entry
+file, in `input.entry` or in the `entry` of a build, add it there, with a path relative to that file. For
+an entry file in the project root it is `@use ./.promptscript/imported`. With more than one entry file add
+it to each one which needs the text. For a second file use another folder, for example `prs import AGENTS.md --output .promptscript/agents-md`.
 
 The rules of Ruler in this file are there twice then, so remove them from the imported `.prs` file.
 

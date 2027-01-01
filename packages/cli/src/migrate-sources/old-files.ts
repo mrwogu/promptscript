@@ -1,10 +1,11 @@
-import { resolve } from 'node:path';
+import { posix, resolve } from 'node:path';
 import { DEFAULT_OUTPUT_PATHS } from '@promptscript/core';
 import type { CliServices } from '../services.js';
+import { isBelowLink } from '../utils/linked-skills.js';
 import type { ScopedRule } from '../utils/scoped-rules.js';
 import { parseTargetEntries, type ParsedTarget } from '../utils/target-config.js';
 import type { PlannedFile } from '../utils/write-plan.js';
-import { isOwnFile, listFiles, type ForeignProject } from './foreign-project.js';
+import { isOwnFile, listFiles, plainPath, type ForeignProject } from './foreign-project.js';
 import { readSource } from './source-files.js';
 
 /** A file which the other tool has written for one rule or more. */
@@ -54,6 +55,22 @@ const RULE_FOLDERS: readonly RuleFolder[] = [
   rulesIn('windsurf', '.windsurf/rules'),
 ];
 
+/**
+ * These files are only named, so a folder which cannot be read must not stop the command. What is
+ * behind a link belongs to another place, so nobody looks there.
+ */
+async function unlessLinked(
+  folder: string,
+  look: () => Promise<OldFile[]>,
+  services: CliServices
+): Promise<OldFile[]> {
+  try {
+    return isBelowLink(services.cwd, `${folder}/file`) ? [] : await look();
+  } catch {
+    return [];
+  }
+}
+
 /** The files with the name of a rule in the folders of the tools. */
 export async function copiesOfRules(
   rules: readonly { file: string; name: string }[],
@@ -65,7 +82,9 @@ export async function copiesOfRules(
     if (!isWriter(target)) continue;
     for (const { file, name } of rules) {
       const path = `${folder}/${name}${extension}`;
-      if (await isOwnFile(path, services)) found.push({ path, target, rule: file });
+      const look = async (): Promise<OldFile[]> =>
+        (await isOwnFile(path, services)) ? [{ path, target, rule: file }] : [];
+      found.push(...(await unlessLinked(posix.dirname(path), look, services)));
     }
   }
   return found;
@@ -77,14 +96,24 @@ export async function filesWithMarker(
   services: CliServices
 ): Promise<OldFile[]> {
   const found: OldFile[] = [];
-  for (const { target, folder, extension } of RULE_FOLDERS) {
-    if (!(await isFolder(folder, services))) continue;
-    const { files } = await listFiles(folder, services);
-    for (const path of files.filter((file) => file.endsWith(extension))) {
-      // These files are only named, so one which cannot be read must not stop the command
-      const content = await readSource(path, services).catch(() => '');
-      if (hasMarker(content)) found.push({ path, target });
-    }
+  for (const ruleFolder of RULE_FOLDERS) {
+    const look = (): Promise<OldFile[]> => markedFiles(ruleFolder, hasMarker, services);
+    found.push(...(await unlessLinked(ruleFolder.folder, look, services)));
+  }
+  return found;
+}
+
+async function markedFiles(
+  { target, folder, extension }: RuleFolder,
+  hasMarker: (content: string) => boolean,
+  services: CliServices
+): Promise<OldFile[]> {
+  if (!(await isFolder(folder, services))) return [];
+  const found: OldFile[] = [];
+  const { files } = await listFiles(folder, services);
+  for (const path of files.filter((file) => file.endsWith(extension))) {
+    const content = await readSource(path, services).catch(() => '');
+    if (hasMarker(content)) found.push({ path, target });
   }
   return found;
 }
@@ -125,7 +154,8 @@ export function oldFileSteps(
 }
 
 function outputOf({ name, config }: ParsedTarget): string | undefined {
-  return config?.output ?? DEFAULT_OUTPUT_PATHS[name];
+  const output = config?.output ?? DEFAULT_OUTPUT_PATHS[name];
+  return output === undefined ? undefined : plainPath(output);
 }
 
 /** Hook scripts have a message of their own. */
