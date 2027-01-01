@@ -90,6 +90,10 @@ universalDir: false
     ['a Git registry', 'registry: { git: { url: https://github.com/a/b }, path: ./x }'],
     ['an HTTP registry', 'registry: { url: https://example.com }'],
     ['a registry out of the workspace', 'registry: { path: ../shared }'],
+    ['an entry out of the workspace', 'builds: { a: { entry: ../a.prs }, b: { entry: b.prs } }'],
+    ['an entry which is no text', 'builds: { a: { entry: 5 }, b: { entry: b.prs } }'],
+    ['a build which is no mapping', 'builds: { a: main.prs, b: { entry: b.prs } }'],
+    ['builds which are no mapping', 'builds: [main.prs]'],
   ])('should not be complete with %s', async (_name, config) => {
     expect((await read(config)).isComplete).toBe(false);
   });

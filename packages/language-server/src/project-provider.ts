@@ -19,6 +19,7 @@ import {
   type ProjectPlace,
 } from './project-place.js';
 import { splitLines } from './range.js';
+import type { WhoSet } from './who-set.js';
 import type { ProjectJob, ProjectResult } from './resolve-project.js';
 import { isInCopy, isVendored } from './repository-copy.js';
 import { StoppedProjects } from './stopped-projects.js';
@@ -63,6 +64,8 @@ export interface ProjectAnswers {
   initialized(): void;
   findingsOf(document: TextDocument): Diagnostic[];
   linkOf(document: TextDocument, raw: string): ImportLink | undefined;
+  /** Only when no file changed since the result, since each change can move the places. */
+  whoSetAt(document: TextDocument, offset: number): WhoSet | undefined;
   /** Whether a file is in a copy of a repository. It needs no trust and no result. */
   isInCopy(path: string): boolean;
   close(): void;
@@ -72,6 +75,8 @@ interface OpenFile {
   readonly document: TextDocument;
   readonly text: string;
   readonly place: ProjectPlace;
+  /** The number of changes in all files when the text was read */
+  readonly changes: number;
   /** The folder of the workspace as the client names it, which can be a link */
   readonly folder: string;
   readonly real: string;
@@ -97,18 +102,25 @@ export const NO_PROJECT: ProjectAnswers = {
   initialized: () => undefined,
   findingsOf: () => [],
   linkOf: () => undefined,
+  whoSetAt: () => undefined,
   isInCopy: isVendored,
   close: () => undefined,
 };
 
-function readOpenFile(document: TextDocument, folders: readonly string[]): OpenFile | undefined {
+function readOpenFile(
+  document: TextDocument,
+  folders: readonly string[],
+  changes: number
+): OpenFile | undefined {
   const path = filePathOf(document.uri);
   const folder = path && workspaceOf(path, folders);
   if (!path || !folder) return undefined;
   try {
     const place = projectPlaceOf(path, folders);
     const real = realPathIn(folder, path);
-    return place && real ? { document, text: document.getText(), place, folder, real } : undefined;
+    return place && real
+      ? { document, text: document.getText(), place, changes, folder, real }
+      : undefined;
   } catch {
     // A folder which nobody may read stops only this file
     return undefined;
@@ -161,6 +173,7 @@ export function provideProjects(
   /** The last message of each project, until it works again */
   const told = new Map<string, string>();
   let timer: NodeJS.Timeout | undefined;
+  let changes = 0;
   let pause: NodeJS.Timeout | undefined;
   let hasFolders = false;
   let isTrusted = false;
@@ -219,7 +232,7 @@ export function provideProjects(
   const openProjects = (folders: readonly string[]): OpenProject[] => {
     const projects = new Map<string, OpenProject>();
     for (const document of documents.all()) {
-      const file = readOpenFile(document, folders);
+      const file = readOpenFile(document, folders, changes);
       if (!file) {
         forget(document.uri);
         continue;
@@ -246,6 +259,7 @@ export function provideProjects(
   };
 
   function schedule(): void {
+    changes++;
     clearTimeout(timer);
     if (!isTrusted) return;
     timer = setTimeout(() => {
@@ -317,6 +331,11 @@ export function provideProjects(
       if (!found || found.targets.length === 0) return undefined;
       const uris = found.targets.map((target) => pathToFileURL(openedPath(target, last.file)).href);
       return { uris, isVerified: found.isVerified };
+    },
+    whoSetAt(document, offset) {
+      const last = known.get(document.uri);
+      if (last?.file.document !== document || last.file.changes !== changes) return undefined;
+      return last.result.whoSet.find(({ start, end }) => start <= offset && offset < end);
     },
     isInCopy: (path) => isInCopy(path, cacheDir),
     close() {
