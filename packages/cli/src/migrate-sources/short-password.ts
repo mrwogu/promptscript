@@ -1,5 +1,5 @@
-/** Commands in which `-p` is a folder, a file or a switch, wherever it stands */
-const FILE_COMMANDS = new Set(['mkdir', 'cp', 'tsc']);
+/** Commands in which `-p` is a folder, a file, a text or a switch, wherever it stands */
+const FILE_COMMANDS = new Set(['mkdir', 'cp', 'scp', 'tsc', 'git', 'claude', 'read', 'ps']);
 /** Commands in which `-p` is a package, as long as the name of the tool has not come */
 const PACKAGE_RUNNERS = new Set(['npx', 'npm', 'pnpm', 'pnpx', 'yarn', 'bunx', 'bun']);
 const RUNNER_WORDS = new Set(['exec', 'dlx', 'x']);

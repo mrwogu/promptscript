@@ -232,9 +232,9 @@ that is left out is printed as a warning. These are the common ones:
   secret in its command, its arguments or its `url` is left out as a whole, and the warning names its
   file. Read the secret from a variable there and run the command again, or write the server into
   `@mcpServers` yourself.
-- **Hooks and permissions with a literal secret or a webhook address.** They are not taken. For a hook
-  the warning has the file and line. Read the value from a variable first. `$(command)` is no literal
-  secret.
+- **Hooks and permissions with a literal secret or a webhook address.** They are not taken. Their
+  commands are checked like those of MCP servers. For a hook the warning has the file and line. Read the
+  value from a variable first. `$(command)` is no literal secret.
 - **How a secret is found.** For a name such as `--token`, `password=` or `licenseKey` every literal value
   counts, also `true` or a number. Without such a name the command looks for the usual forms of keys and
   for long random words. A new variable never has a name which a file of your project already reads. No

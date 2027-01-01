@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   canCommandHaveSecret,
   canHaveSecret,
+  canLineHaveSecret,
   entryValue,
   newVariable,
   withVariable,
@@ -148,6 +149,64 @@ describe('a short option for a password', () => {
     'serve -p ./docs',
   ])('is not seen in %s', (line) => {
     expect(canCommandHaveSecret(line.split(' '))).toBe(false);
+  });
+});
+
+describe('a line of a shell', () => {
+  it.each([
+    'mkdir -p dist && cp -p a b',
+    'git diff -p main',
+    'claude -p "Check it"',
+    'read -p "Go on?" answer',
+    'ps -p 4711',
+    'session_id=$(echo "$INPUT" | jq -r .session_id)',
+    'tool -p "$PASS"',
+    'docker run -p 8080:80 x',
+  ])('takes %s', (line) => {
+    expect(canLineHaveSecret(line)).toBe(false);
+  });
+
+  it.each([
+    ['a short option', 'tool -p demo'],
+    ['a short option of a second command', 'mkdir -p dist && tool -p demo'],
+    ['a named option', 'tool --password demo'],
+  ])('finds a password in %s', (_name, line) => {
+    expect(canLineHaveSecret(line)).toBe(true);
+  });
+});
+
+describe('the login of HTTPie', () => {
+  it.each([
+    'http -a "$USER:$PASS" example.com',
+    'https -a bob example.com',
+    'http -a bob: example.com',
+    'curl http://example.com && tool -a b:c',
+    'npx http-server -a 127.0.0.1:80',
+  ])('is no literal in %s', (line) => {
+    expect(canHaveSecret(line)).toBe(false);
+  });
+
+  it.each([
+    ['after a space', 'http -a bob:demo example.com'],
+    ['in the same word', 'https -abob:demo example.com'],
+    ['with two numbers', 'http GET example.com -a 12:34'],
+    ['of a path', '/usr/bin/http -a bob:demo example.com'],
+  ])('is found %s', (_name, line) => {
+    expect(canHaveSecret(line)).toBe(true);
+    expect(canCommandHaveSecret(line.split(' '))).toBe(true);
+  });
+});
+
+describe('the user of a container', () => {
+  it.each([
+    'run --link db:db',
+    'run --dns 1.1.1.1 --log-driver none',
+    'run --pids-limit 100 --memory-swap 1g',
+    'run --cidfile x.cid --stop-timeout 5',
+    'create --name x',
+  ])('is known after %s', (start) => {
+    expect(canHaveSecret(`docker ${start} -u 1000:1000 x`)).toBe(false);
+    expect(canHaveSecret(`docker ${start} x tool -u 1000:1000`)).toBe(true);
   });
 });
 

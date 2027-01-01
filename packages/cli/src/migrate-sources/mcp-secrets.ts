@@ -80,9 +80,17 @@ function hasLiteralPassword(login: string): boolean {
 /** `curl -u name:password`, also as `-su` or `--user` */
 const LOGIN_OPTION = /(?<!\S)(?:-[a-z]{0,20}u|--(?:proxy-)?user)(?:\s+|=)?(\S+)/gi;
 
+/** HTTPie has its login in `-a` */
+const HTTPIE = /(?:^|[\s/;&|(])https?(?:\.exe)?\s/i;
+const HTTPIE_LOGIN = /(?<!\S)-a(?:\s+|=)?(\S+)/g;
+
 /** Whether an option has a login with a literal password. */
 function hasLoginOption(text: string): boolean {
-  return [...text.matchAll(LOGIN_OPTION)].some(({ 0: option, 1: value, index }) => {
+  const options = [
+    ...text.matchAll(LOGIN_OPTION),
+    ...(HTTPIE.test(text) ? text.matchAll(HTTPIE_LOGIN) : []),
+  ];
+  return options.some(({ 0: option, 1: value, index }) => {
     // A `;` can stand after a word of a shell
     const login = value!.replace(/[;&|]{1,2}$/, '');
     if (login.includes('://') || !hasLiteralPassword(login)) return false;
@@ -166,6 +174,11 @@ export function canHaveSecret(text: string): boolean {
         hasRandomWord(form) ||
         hasSecretPair(form)
     );
+}
+
+/** The same for a whole line of a shell, where `-p` can have a password. */
+export function canLineHaveSecret(line: string): boolean {
+  return canHaveSecret(line) || hasShortPassword([masked(line)]);
 }
 
 /** `--name=value`, `name:value`, or the name of an option or a setting before its value */

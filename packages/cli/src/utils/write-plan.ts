@@ -161,9 +161,11 @@ interface SavedFile {
   mode: number | undefined;
 }
 
+const CAN_WRITE = 0o200;
+
 /**
- * Put a file back as it was. The new one can have come with other rights, so these go back too,
- * unless somebody else has changed them since then.
+ * Put a file back as it was. The new one can have come with other rights, so these go back too.
+ * When somebody else has changed them since then, only what both had stays.
  */
 async function restore(
   path: string,
@@ -171,9 +173,35 @@ async function restore(
   writtenMode: number | undefined,
   services: CliServices
 ): Promise<void> {
+  const current = await modeOf(path, services);
+  if (mode === undefined || current === undefined) {
+    await services.fs.writeFile(path, bytes, 'utf-8');
+    return;
+  }
+  const shared = current & mode;
+  const last = current === writtenMode ? mode : shared;
+  // Nobody new can read the old text while it is written, and we still can write it
+  const during = shared | (current & CAN_WRITE);
+  if (during !== current) await services.fs.chmod?.(path, during);
   await services.fs.writeFile(path, bytes, 'utf-8');
-  if (mode === undefined || writtenMode === undefined) return;
-  if ((await modeOf(path, services)) === writtenMode) await services.fs.chmod?.(path, mode);
+  if (last !== during) await services.fs.chmod?.(path, last);
+}
+
+/** Write the new file beside the old one. Without a mode of its own it gets the one of the old. */
+async function writeTemp(
+  tempPath: string,
+  write: PlannedFile,
+  oldMode: number | undefined,
+  services: CliServices
+): Promise<void> {
+  const mode = write.mode ?? oldMode;
+  await services.fs.writeFile(tempPath, write.content, {
+    ...writeOptions({ ...write, ...(mode === undefined ? {} : { mode }) }),
+    flag: 'wx',
+  });
+  if (write.mode !== undefined || oldMode === undefined) return;
+  // The umask of the user can have taken rights away
+  if ((await modeOf(tempPath, services)) !== oldMode) await services.fs.chmod?.(tempPath, oldMode);
 }
 
 /** Stops when somebody else has written to the file, so that this text is not lost. */
@@ -250,10 +278,7 @@ export async function executeWritePlan(
       if (services.fs.rename) {
         const tempPath = `${write.path}.tmp-${process.pid}-${index}-${randomUUID()}`;
         tempPaths.push(tempPath);
-        await services.fs.writeFile(tempPath, write.content, {
-          ...writeOptions(write),
-          flag: 'wx',
-        });
+        await writeTemp(tempPath, write, saved.get(write.path)?.mode, services);
       } else {
         committed.push(write);
         await writeInPlace(write, services);

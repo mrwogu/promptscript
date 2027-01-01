@@ -1,6 +1,6 @@
 /** The start of a command which runs in a container, such as `docker compose run` */
 const CONTAINER_COMMAND =
-  /(?:^|[\s/])(?:docker|podman)(?:\.exe)?\s+(?:(?:container|compose)\s+)?(?:run|exec)\s/gi;
+  /(?:^|[\s/])(?:docker|podman)(?:\.exe)?\s+(?:(?:container|compose)\s+)?(?:run|exec|create)\s/gi;
 /** The option for the user, also after switches as in `-itu` */
 const USER_OPTION = /^(?:-[diPqtT]*u|--user)/;
 
@@ -16,32 +16,59 @@ const SHORT_WITH_VALUE = /^-[diPqtT]*[ehmpvw]$/;
 const WITH_VALUE = new Set(
   [
     'add-host',
+    'attach',
     'cap-add',
     'cap-drop',
+    'cidfile',
+    'cpu-shares',
     'cpus',
+    'cpuset-cpus',
+    'detach-keys',
     'device',
+    'dns',
+    'dns-option',
+    'dns-search',
     'entrypoint',
     'env',
     'env-file',
+    'expose',
     'gpus',
     'group-add',
     'hostname',
+    'ip',
+    'ipc',
     'label',
+    'label-file',
+    'link',
+    'log-driver',
+    'log-opt',
+    'mac-address',
     'memory',
+    'memory-reservation',
+    'memory-swap',
     'mount',
     'name',
     'net',
     'network',
+    'network-alias',
+    'pid',
+    'pids-limit',
     'platform',
     'publish',
     'pull',
     'restart',
+    'runtime',
     'security-opt',
     'shm-size',
+    'stop-signal',
+    'stop-timeout',
+    'sysctl',
     'tmpfs',
     'ulimit',
     'userns',
+    'uts',
     'volume',
+    'volumes-from',
     'workdir',
   ].map((name) => `--${name}`)
 );
