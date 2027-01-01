@@ -297,10 +297,15 @@ describe('withoutInsertedMarker', () => {
     expect(withoutInsertedMarker(withHeader(marked), 'One\n\nTwo\n')).toBe(original);
   });
 
+  it('should leave a marker which the text only mentions', () => {
+    const rest = 'Text\n\n<!-- PromptScript example -->\n';
+
+    expect(withoutInsertedMarker(`${html}\n\n${rest}`, undefined)).toBe(rest);
+  });
+
   it.each([
     ['a marker further down', `Intro\n\n${html}\n\nBody\n`],
     ['no marker', 'One\n\nTwo\n\nBody\n'],
-    ['another marker in the text', `${html}\n\n<!-- PromptScript example -->\n`],
   ])('should find nothing to take out for %s', (_name, content) => {
     expect(withoutInsertedMarker(content, 'One\n\nTwo')).toBeUndefined();
   });

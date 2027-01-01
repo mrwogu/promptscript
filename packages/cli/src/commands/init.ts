@@ -1,6 +1,7 @@
 import { basename, resolve } from 'node:path';
 import {
   getLatestSyntaxVersion,
+  hasMarkerHeader,
   type PromptScriptConfig,
   type RegistryManifest,
   type TargetEntry,
@@ -725,9 +726,7 @@ export function getSkillWrites(targets: AIToolTarget[]): PlannedWrite[] {
  * Add a PromptScript marker without putting HTML comments after YAML frontmatter.
  */
 export function addPromptScriptMarker(content: string): string {
-  const hasMarker =
-    content.includes('<!-- PromptScript') || content.includes('# promptscript-generated:');
-  return !hasMarker && content.startsWith('---')
+  return !hasMarkerHeader(content) && content.startsWith('---')
     ? `---\n# promptscript-generated: true${content.slice(3)}`
     : content;
 }
