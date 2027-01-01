@@ -70,6 +70,19 @@ describe('releaseValidatorConfig', () => {
     expect(validator.scanExternalContent).toBe(true);
   });
 
+  it('names the rules which only the release makes errors, and keeps the excludes for skills', () => {
+    const excludes = [{ import: '@acme/base', commit: 'c1', rules: ['PS014'] }];
+    const validator = releaseValidatorConfig(
+      config({ rules: { 'suspicious-urls': 'error', 'unicode-security': 'warning' }, excludes })
+    );
+
+    expect(validator.forcedRules?.names).not.toContain('suspicious-urls');
+    expect(validator.forcedRules?.names).toContain('unicode-security');
+    expect(validator.forcedRules?.names).toContain('authority-injection');
+    expect(validator.forcedRules?.excludes).toEqual(excludes);
+    expect(validator.excludes).toEqual([{ import: '@acme/base', commit: 'c1', rules: [] }]);
+  });
+
   it('keeps allowedPatterns and leaves excludes that are not a list alone', () => {
     const validator = releaseValidatorConfig(
       config({ allowedPatterns: ['ignore previous'], excludes: { import: 'x' } })

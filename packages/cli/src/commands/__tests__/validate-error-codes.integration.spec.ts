@@ -62,6 +62,13 @@ describe('prs validate --format json: the code of an error from the resolver', (
       ? pathToFileURL(join(served, 'none')).href
       : `http://${host}/${repository}`;
 
+  /** The place of an import below the `@meta` line. */
+  const placeIn = (file: string) => ({
+    file: expect.stringMatching(new RegExp(`${file}$`)) as string,
+    line: 2,
+    column: 1,
+  });
+
   it.each([
     ['a missing repository', 'none/repo', '@x/base', 'PS2004'],
     ['a folder which does not exist', 'folder', '@x/base', 'PS2004'],
@@ -75,7 +82,12 @@ describe('prs validate --format json: the code of an error from the resolver', (
       [`@inherit ${path}`, 'Failed to resolve parent: '],
     ] as const) {
       expect(await errorsOf(body)).toEqual([
-        { code, cause: code, message: expect.stringContaining(message) as string },
+        {
+          code,
+          cause: code,
+          message: expect.stringContaining(message) as string,
+          location: placeIn('project.prs'),
+        },
       ]);
     }
   });
@@ -116,11 +128,7 @@ describe('prs validate --format json: the code of an error from the resolver', (
           code,
           cause: code,
           message: expect.any(String) as string,
-          location: {
-            file: expect.stringMatching(/project\.prs$/) as string,
-            line: 2,
-            column: expect.any(Number) as number,
-          },
+          location: { ...placeIn('project.prs'), column: expect.any(Number) as number },
         },
       ]);
     }
@@ -151,6 +159,7 @@ describe('prs validate --format json: the code of an error from the resolver', (
           code: 'PS1003',
           cause: 'PS1003',
           message: expect.stringContaining('A version cannot follow "/"') as string,
+          location: placeIn('a.prs'),
         },
       ]);
     }
@@ -160,7 +169,11 @@ describe('prs validate --format json: the code of an error from the resolver', (
     await writeConfig();
 
     expect(await errorsOf('@use ./none')).toEqual([
-      { code: 'PS2001', message: expect.stringContaining('File not found: ') as string },
+      {
+        code: 'PS2001',
+        message: expect.stringContaining('File not found: ') as string,
+        location: placeIn('project.prs'),
+      },
     ]);
   });
 

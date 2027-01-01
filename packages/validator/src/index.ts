@@ -30,6 +30,7 @@ export type {
   ValidatorTarget,
   ValidateOptions,
   ImportRoot,
+  ForcedRules,
 } from './types.js';
 
 // Rules

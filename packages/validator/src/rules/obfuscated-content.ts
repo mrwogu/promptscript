@@ -4,6 +4,13 @@ import type { RuleContext, ValidationRule } from '../types.js';
 import { isExternalLocation } from '../external-content.js';
 import { openPlace, uncoveredMatches } from '../import-exclusions.js';
 import { walkText, partLocation } from '../walker.js';
+import {
+  printInFile,
+  reportInFile,
+  scannedSkillFiles,
+  type SkillFile,
+  type TextFinding,
+} from './skill-files.js';
 
 /**
  * Minimum length for encoded content to be checked.
@@ -1273,6 +1280,44 @@ function detectAndDecodeEncodings(
 }
 
 /**
+ * What to report for encoded content which is malicious.
+ */
+function payloadFinding({ type, issues, decoded, index }: EncodingMatch): TextFinding {
+  return {
+    message: `Malicious content detected in ${type}: ${issues.join(', ')}. Decoded: "${decoded.substring(0, 50)}${decoded.length > 50 ? '...' : ''}"`,
+    index,
+    suggestion:
+      'Encoded content is automatically decoded and checked for security patterns. Remove the malicious payload or use plain text.',
+  };
+}
+
+/**
+ * Report the malicious encoded content of a file next to a `SKILL.md`. Hashes, ids and long names
+ * are normal there, so a long Base64 run alone is no finding.
+ */
+function checkFile(ctx: RuleContext, file: SkillFile): void {
+  const { text } = file;
+  const matches = detectAndDecodeEncodings(text, findDataUris(text), shortLineRuns(text));
+  reportInFile(ctx, file, matches.map(payloadFinding));
+}
+
+/**
+ * Run a check. One text which needs too much memory or stack must not stop the validation.
+ */
+function unlessTooLong(check: () => void, onTooLong: (finding: TextFinding) => void): void {
+  try {
+    check();
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    onTooLong({
+      message: 'Encoded content could not be checked because the text is too long',
+      index: 0,
+      suggestion: 'Split the text or remove the encoded content',
+    });
+  }
+}
+
+/**
  * Decode and check the encoded content of a text, and report what is found.
  */
 function checkText(
@@ -1292,12 +1337,8 @@ function checkText(
 
   // Report all detected malicious encoded content
   for (const match of encodedMatches) {
-    ctx.report({
-      message: `Malicious content detected in ${match.type}: ${match.issues.join(', ')}. Decoded: "${match.decoded.substring(0, 50)}${match.decoded.length > 50 ? '...' : ''}"`,
-      location: placeOf(match.index),
-      suggestion:
-        'Encoded content is automatically decoded and checked for security patterns. Remove the malicious payload or use plain text.',
-    });
+    const { index, ...finding } = payloadFinding(match);
+    ctx.report({ ...finding, location: placeOf(index) });
   }
 
   // Also flag suspicious encoding patterns even if no malicious content detected.
@@ -1365,23 +1406,26 @@ export const obfuscatedContent: ValidationRule = {
   validate: (ctx) => {
     walkText(
       ctx.ast,
-      (text, loc, _inDefault, copies) => {
-        try {
-          checkText(ctx, text, loc, copies);
-        } catch (error) {
-          // One text which needs too much memory or stack must not stop the validation
-          if (!(error instanceof RangeError)) throw error;
-          ctx.report({
-            message: 'Encoded content could not be checked because the text is too long',
-            location: openPlace(loc, (at) => isExternalLocation(at, ctx.config), copies),
-            suggestion: 'Split the text or remove the encoded content',
-          });
-        }
-      },
+      (text, loc, _inDefault, copies) =>
+        unlessTooLong(
+          () => checkText(ctx, text, loc, copies),
+          ({ message, suggestion }) =>
+            ctx.report({
+              message,
+              location: openPlace(loc, (at) => isExternalLocation(at, ctx.config), copies),
+              suggestion,
+            })
+        ),
       {
         skipSkillResources: true,
         equalDefinitions: (ctx.config.externalRoots?.length ?? 0) > 0,
       }
     );
+    for (const file of scannedSkillFiles(ctx, obfuscatedContent)) {
+      unlessTooLong(
+        () => checkFile(ctx, file),
+        (finding) => printInFile(ctx, obfuscatedContent, file, [finding])
+      );
+    }
   },
 };
