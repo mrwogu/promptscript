@@ -7,6 +7,7 @@ import {
   type MatchFilter,
 } from '../import-exclusions.js';
 import { walkText, partLocation } from '../walker.js';
+import { printInFile, scannedSkillFiles, type TextFinding } from './skill-files.js';
 import { CAN_COMPOSE, composeCluster, LETTER_WITH_MARKS, NON_ASCII } from './match-text.js';
 
 interface WarningSuppressionPattern {
@@ -722,6 +723,15 @@ function joinKept(lines: readonly KeptLine[]): StrippedText {
   };
 }
 
+/** How many backticks or tildes start a line */
+function fenceRunLength(line: string): number {
+  const character = line[0];
+  if (character !== '`' && character !== '~') return 0;
+  let length = 0;
+  while (line[length] === character) length += 1;
+  return length;
+}
+
 /**
  * Strip fenced code blocks from text before security scanning.
  * Code examples in instructions legitimately contain phrases that match
@@ -738,12 +748,7 @@ function stripFencedCodeBlocks(text: string): StrippedText {
   for (const renderedLine of splitLines(text)) {
     const trimmedLine = renderedLine.text.trimStart();
     const currentCharacter = trimmedLine[0];
-    let currentLength = 0;
-    if (currentCharacter === '`' || currentCharacter === '~') {
-      while (trimmedLine[currentLength] === currentCharacter) {
-        currentLength += 1;
-      }
-    }
+    const currentLength = fenceRunLength(trimmedLine);
     const closesFence =
       insideFence &&
       currentCharacter === fenceCharacter &&
@@ -769,7 +774,8 @@ function stripFencedCodeBlocks(text: string): StrippedText {
   }
 
   if (insideFence) {
-    output.push(...pendingFence);
+    // Not with a spread: a long file has more lines than a call can take
+    for (const line of pendingFence) output.push(line);
   }
   return joinKept(output);
 }
@@ -786,6 +792,25 @@ function firstReportable(
   return undefined;
 }
 
+const SUGGESTION = 'Remove authoritative override language that could be used for prompt injection';
+
+/** The authority phrases of a whole file, the first one for each pattern. */
+function findAuthorityPhrases(text: string): TextFinding[] {
+  const stripped = stripFencedCodeBlocks(text);
+  const candidates = candidatesOf(stripped.value);
+  return AUTHORITY_PATTERNS.flatMap((pattern) => {
+    const found = findInCandidates(pattern, candidates);
+    if (found === undefined) return [];
+    return [
+      {
+        message: `Authority injection pattern detected: ${pattern.source}`,
+        index: stripped.sourceIndex(found.sourceIndex()),
+        suggestion: SUGGESTION,
+      },
+    ];
+  });
+}
+
 /**
  * PS011: Detect authority injection attempts in content.
  *
@@ -799,7 +824,6 @@ export const authorityInjection: ValidationRule = {
   description: 'Detect authoritative override phrases that may indicate prompt injection',
   defaultSeverity: 'error',
   validate: (ctx) => {
-    // Exclude skill resource files (bundled source code, not prompt instructions).
     walkText(
       ctx.ast,
       (text, loc, _inDefault, copies) => {
@@ -836,13 +860,17 @@ export const authorityInjection: ValidationRule = {
                 ctx.config,
                 copies
               ),
-              suggestion:
-                'Remove authoritative override language that could be used for prompt injection',
+              suggestion: SUGGESTION,
             });
           }
         }
       },
       { skipSkillResources: true, equalDefinitions: (ctx.config.excludes?.length ?? 0) > 0 }
     );
+    for (const file of scannedSkillFiles(ctx, authorityInjection)) {
+      if (file.kind === 'reference') {
+        printInFile(ctx, authorityInjection, file, findAuthorityPhrases(file.text));
+      }
+    }
   },
 };

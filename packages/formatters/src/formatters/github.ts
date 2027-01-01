@@ -211,7 +211,9 @@ function agentMcpServers(
   omittedMcp: NonNullable<AgentMcpServers['omitted']>;
   droppedMcp: NonNullable<AgentMcpServers['dropped']>;
 } {
-  const entries = parseAgentMcpEntries(mcpServers).filter((entry) => !entry.unknownTransport);
+  const entries = parseAgentMcpEntries(mcpServers).filter(
+    (entry) => entry.unknownTransport === undefined
+  );
   const named = new Map(
     entries.filter((entry) => !entry.server).map((entry) => [entry.name, entry.limits])
   );

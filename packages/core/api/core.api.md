@@ -1810,8 +1810,14 @@ export interface GuardRequiresOptions {
     maxDepth: number;
 }
 
+// @internal
+export function hasCompiledMarkerHeader(content: string): boolean;
+
 // @public
 export function hashPromptBundle(bundle: object): string;
+
+// @internal
+export function hasMarkerHeader(content: string): boolean;
 
 // @internal
 export function hasPendingComposition(blocks: readonly Block[]): boolean;
@@ -1871,7 +1877,7 @@ export const HOOK_CAPABILITIES: {
         readonly documentationUrl: "https://cursor.com/docs/hooks";
         readonly terminal: {
             readonly guarantee: "best-effort";
-            readonly toolNames: readonly ["run_terminal_cmd"];
+            readonly toolNames: readonly ["Shell", "run_terminal_cmd"];
             readonly notes: "Terminal tool names can vary by Cursor execution mode.";
         };
     };
@@ -2497,7 +2503,7 @@ export const HOOK_RUNTIME_CAPABILITIES: {
         readonly documentationUrl: "https://cursor.com/docs/hooks";
         readonly terminal: {
             readonly guarantee: "best-effort";
-            readonly toolNames: readonly ["run_terminal_cmd"];
+            readonly toolNames: readonly ["Shell", "run_terminal_cmd"];
             readonly notes: "Terminal tool names can vary by Cursor execution mode.";
         };
     };
@@ -3533,6 +3539,12 @@ export function mapModelToTarget(reference: string, target: string, catalog?: Mo
 export const MARKDOWN_CONVENTION: OutputConvention;
 
 // @internal
+export const MARKER_SOURCE: string;
+
+// @internal
+export const MARKER_STAMP: string;
+
+// @internal
 export interface MarkerHeader {
     // (undocumented)
     source: string;
@@ -4186,8 +4198,14 @@ export interface PlacedSkillPhase extends SkillPhaseContent {
 // @internal
 export function plainFields(input: ObjectContent): Record<string, Value>;
 
+// @public
+export function plainName(text: string): string | undefined;
+
 // @internal
 export function plainValue(value: Value): Value;
+
+// @public
+export function plainWord(text: string): string | undefined;
 
 // @public
 export const POLICY_SCOPE: unique symbol;
@@ -4784,6 +4802,9 @@ export function qualifyAgentProperties(content: ObjectContent | MixedContent, na
     content: ObjectContent | MixedContent;
     provenance: AgentProvenance[];
 };
+
+// @public
+export function quoteShown(text: string | undefined): string;
 
 // @public
 export class RateLimitError extends ResolveError {
@@ -5995,6 +6016,9 @@ export interface ValidationExclude {
 export type Value = PrimitiveValue | Value[] | {
     [key: string]: Value;
 } | TextContent | TypeExpression | TemplateExpression;
+
+// @public
+export function valueKind(value: unknown): string;
 
 // @public
 export type ValueNode = ScalarValueNode | TextValueNode | TemplateValueNode | TypeExpressionValueNode | ArrayValueNode | ObjectValueNode;
