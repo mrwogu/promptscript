@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { readMachineConfig } from './machine-config.js';
+import { readMachineConfig, systemConfigPath } from './machine-config.js';
 
 describe('what a project needs from the computer', () => {
   let home: string;
@@ -37,6 +37,14 @@ describe('what a project needs from the computer', () => {
     const { replacesConfig } = readMachineConfig({ PROMPTSCRIPT_CONFIG: 'x' }, home, system);
 
     expect(replacesConfig).toBe(true);
+  });
+
+  it('should know where the system has its config', () => {
+    expect(systemConfigPath('linux')).toBe('/etc/promptscript/config.yaml');
+    expect(systemConfigPath('win32')).toBe(String.raw`C:\ProgramData\promptscript\config.yaml`);
+    expect(systemConfigPath('win32', String.raw`D:\Data`)).toBe(
+      String.raw`D:\Data\promptscript\config.yaml`
+    );
   });
 
   it.each(['.promptscript/config.yaml', 'system.yaml'])('should see the config %s', (name) => {

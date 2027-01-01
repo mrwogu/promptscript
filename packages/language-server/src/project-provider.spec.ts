@@ -1,5 +1,13 @@
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -12,6 +20,7 @@ import {
   DidChangeTextDocumentNotification,
   DidChangeWatchedFilesNotification,
   DidChangeWorkspaceFoldersNotification,
+  DidCloseTextDocumentNotification,
   DidOpenTextDocumentNotification,
   DidSaveTextDocumentNotification,
   DocumentLinkRequest,
@@ -65,7 +74,8 @@ describe('the project of the open files', () => {
   let logs: string[];
   let answer: Answer;
   let jobs: ProjectJob[];
-  let folders: string[];
+  /** The open folders, or nothing when the client has none */
+  let folders: string[] | null;
   let pauseMs: number;
 
   beforeEach(() => {
@@ -90,7 +100,7 @@ describe('the project of the open files', () => {
     }
   }
 
-  async function open(text: string, { trusted = true } = {}): Promise<void> {
+  async function open(text: string, { trusted = true, hasFolders = true } = {}): Promise<void> {
     const [toServer, toClient] = [new PassThrough(), new PassThrough()];
     startServer(
       createConnection(new StreamMessageReader(toServer), new StreamMessageWriter(toClient)),
@@ -120,12 +130,17 @@ describe('the project of the open files', () => {
     client.onNotification(LogMessageNotification.type, ({ message }) => {
       logs.push(message);
     });
-    client.onRequest(WorkspaceFoldersRequest.type, () => [
-      ...folders.map((name) => ({ uri: pathToFileURL(join(root, name)).href, name: 'work' })),
-    ]);
+    client.onRequest(
+      WorkspaceFoldersRequest.type,
+      () =>
+        folders?.map((name) => ({
+          uri: name.includes(':') ? name : pathToFileURL(join(root, name)).href,
+          name: 'work',
+        })) ?? null
+    );
     client.listen();
     await client.sendRequest(InitializeRequest.type, {
-      capabilities: { workspace: { workspaceFolders: true } },
+      capabilities: { workspace: { workspaceFolders: hasFolders } },
       processId: null,
       rootUri: null,
       initializationOptions: { trusted },
@@ -217,6 +232,110 @@ describe('the project of the open files', () => {
     await until(() => expect(codes()).toEqual(['PS2001']));
   });
 
+  it.each<[string, string[] | null, boolean]>([
+    ['without an open folder', null, true],
+    ['in a folder which is not on this computer', ['vscode-vfs://github/o/r'], true],
+    ['when the client has no workspace folders', ['.'], false],
+  ])('resolves nothing %s', async (_, given, hasFolders) => {
+    folders = given;
+
+    await open(`${META}@use ./missing\n`, { hasFolders });
+    await until(() => expect(codes()).toEqual([]));
+    await definition(1);
+
+    expect(jobs).toEqual([]);
+  });
+
+  it('forgets a file which was closed, also while its project is resolved', async () => {
+    await open(`${META}@use ./missing\n`);
+    await until(() => expect(codes()).toEqual(['PS2001']));
+    let finish = (): void => undefined;
+    answer = async (job) => {
+      const result = await resolveProject(job, readProjectSettings);
+      await new Promise<void>((done) => {
+        finish = done;
+      });
+      return result;
+    };
+    const { length } = jobs;
+    await change(2, `${META}@use ./missing\n# more\n`);
+    await until(() => expect(jobs.length).toBeGreaterThan(length));
+
+    await client.sendNotification(DidCloseTextDocumentNotification.type, { textDocument: { uri } });
+    await until(() => expect(codes()).toEqual([]));
+    found = undefined;
+    finish();
+    await definition(1);
+
+    expect(found).toBeUndefined();
+  });
+
+  it('forgets a file which the project does not use any more', async () => {
+    await open(`${META}@use ./missing\n`);
+    await until(() => expect(codes()).toEqual(['PS2001']));
+    write({ 'promptscript.yaml': 'input: { entry: other.prs }', 'other.prs': META });
+
+    await changed('promptscript.yaml', FileChangeType.Changed);
+
+    await until(() => expect(codes()).toEqual([]));
+  });
+
+  it('does not run for a file which is not one of a project', async () => {
+    await open(`${META}@use ./missing\n`);
+    await until(() => expect(codes()).toEqual(['PS2001']));
+    const unsaved = 'untitled:Untitled-1';
+    await client.sendNotification(DidOpenTextDocumentNotification.type, {
+      textDocument: { uri: unsaved, languageId: 'promptscript', version: 1, text: META },
+    });
+    await until(() => expect(jobs).toHaveLength(2));
+
+    await changed('image.png');
+    await client.sendNotification(DidSaveTextDocumentNotification.type, {
+      textDocument: { uri: unsaved },
+    });
+    await definition(1);
+
+    expect(jobs).toHaveLength(2);
+  });
+
+  it('runs again by itself when the pause of a stopped project is over', async () => {
+    pauseMs = 200;
+    answer = () => Promise.reject(new Error('gone'));
+    await open(`${META}@use ./missing\n`);
+    await until(() => expect(logs.join()).toContain('it ended with an error'));
+    answer = (job) => resolveProject(job, readProjectSettings);
+
+    await changed('main.prs', FileChangeType.Changed);
+
+    await until(() => expect(codes()).toEqual(['PS2001']));
+    expect(jobs).toHaveLength(2);
+  });
+
+  // The user root may read everything, and Windows has no such rights
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'leaves out only the file whose folder nobody may read',
+    async () => {
+      write({ 'closed/x.prs': META });
+      chmodSync(join(root, 'closed'), 0o000);
+      const main = uri;
+      uri = pathToFileURL(join(root, 'closed/x.prs')).href;
+      await open(META);
+      await client.sendNotification(DidOpenTextDocumentNotification.type, {
+        textDocument: {
+          uri: main,
+          languageId: 'promptscript',
+          version: 1,
+          text: `${META}@use ./missing\n`,
+        },
+      });
+
+      await until(() => expect(codes()).toEqual(['PS2001']));
+      chmodSync(join(root, 'closed'), 0o700);
+
+      expect([...jobs.at(-1)!.texts.keys()]).toEqual([join(root, 'main.prs')]);
+    }
+  );
+
   it('starts nothing before the user trusts the workspace', async () => {
     await open(`${META}@use ./missing\n`, { trusted: false });
     await changed('main.prs');
@@ -275,12 +394,15 @@ describe('the project of the open files', () => {
   });
 
   it('says that a copy of a repository is not verified', async () => {
+    // The cache is out of the workspace
+    folders = ['work'];
+    uri = pathToFileURL(join(root, 'work/main.prs')).href;
     const targets = [join(root, 'copy.prs')];
     answer = async (job) => ({
       ...(await resolveProject(job, readProjectSettings)),
       files: new Map([
         [
-          join(root, 'main.prs'),
+          join(root, 'work/main.prs'),
           {
             imports: ['@acme/a', './copy'].map((raw) => ({ raw, targets, isVerified: false })),
             findings: [],
@@ -289,7 +411,11 @@ describe('the project of the open files', () => {
         ],
       ]),
     });
-    write({ 'copy.prs': META });
+    write({
+      'copy.prs': META,
+      'work/promptscript.yaml': 'input: { entry: main.prs }',
+      'work/main.prs': META,
+    });
     await open(`${META}@use @acme/a\n@use ./copy\n`);
 
     await until(async () => {
@@ -439,6 +565,12 @@ describe('the project of the open files', () => {
     await open(META);
 
     await until(() => expect(logs.join()).toContain('can not read its configuration'));
+    await change(2, `${META}# more\n`);
+    await until(() => expect(jobs).toHaveLength(2));
+    await definition(1);
+
     expect(logs.join()).not.toContain('made-up');
+    // It is said once
+    expect(logs).toHaveLength(1);
   });
 });

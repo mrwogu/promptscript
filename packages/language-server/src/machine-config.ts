@@ -20,7 +20,8 @@ export function cacheFolder(home = homedir()): string {
   return join(home, '.promptscript', 'cache');
 }
 
-function systemConfigPath(
+/** The config of the whole computer. */
+export function systemConfigPath(
   platform: NodeJS.Platform,
   programData = String.raw`C:\ProgramData`
 ): string {

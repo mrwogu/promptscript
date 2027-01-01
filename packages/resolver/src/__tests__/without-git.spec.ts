@@ -890,7 +890,21 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       expect(errors).toContain(message);
     });
 
-    it.each(['CLAUDE.md', 'commands/c.md'])(
+    it('should tell that the files of the references are too large together', async () => {
+      lowerLimits({ totalBytes: 1 });
+      const hash = `sha256-${'0'.repeat(64)}`;
+      const references = {
+        [`${ACME}\0a.prs\0v1.0.0`]: { hash, size: 1, lockedAt: '2026-01-01T00:00:00Z' },
+      };
+
+      const errors = await editorResolver().verifyReferenceHashes({ ...lockfile()!, references });
+
+      expect(errors.map(({ message }) => message)).toEqual([
+        expect.stringContaining('more than 1 bytes to read'),
+      ]);
+    });
+
+    it.each(['CLAUDE.md', '.clinerules', 'commands/c.md'])(
       'should tell that %s of an imported folder is too large',
       async (name) => {
         write(checkout, { [`native/${name}`]: '#'.repeat(EDITOR_LIMITS.fileBytes + 1) });
@@ -1057,6 +1071,11 @@ describe('the options of a resolver without Git', () => {
 
     expect(() => createResolver(wrong)).toThrow('Only `createEditorResolver` may set');
     expect(() => assertVerifiedResolution(wrong)).toThrow('Only `createEditorResolver` may set');
+  });
+
+  it('should stop a caller which compiles with the mark', () => {
+    expect(() => assertVerifiedResolution(OPTIONS)).not.toThrow();
+    expect(() => assertVerifiedResolution(withoutGit(OPTIONS))).toThrow('are not verified');
   });
 
   it('should not come out of the package', async () => {

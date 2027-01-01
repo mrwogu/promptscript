@@ -12,6 +12,7 @@ import {
   DidOpenTextDocumentNotification,
   DocumentLinkRequest,
   HoverRequest,
+  InitializedNotification,
   InitializeRequest,
   LogMessageNotification,
   ReferencesRequest,
@@ -179,6 +180,32 @@ describe('navigation over LSP', () => {
     await client.sendNotification(DidCloseTextDocumentNotification.type, { textDocument: { uri } });
     await open(TEXT);
     expect(await links()).toEqual([]);
+  });
+
+  it('has no hover for an import of a text which changed during the wait', async () => {
+    await connect();
+    const copy = pathToFileURL(
+      join(root, 'project/.promptscript/vendor/github.com/acme/a/x.prs')
+    ).href;
+    await open('@use ./y\n', copy);
+    const at = { textDocument: { uri: copy }, position: { line: 0, character: 7 } };
+    beforeFolders = () =>
+      client.sendNotification(DidChangeTextDocumentNotification.type, {
+        textDocument: { uri: copy, version: 2 },
+        contentChanges: [{ text: '@use ./base as c\n' }],
+      });
+
+    expect(await client.sendRequest(HoverRequest.type, at)).toBeNull();
+  });
+
+  it('works after the client is ready, without a project', async () => {
+    await connect();
+    await client.sendNotification(InitializedNotification.type, {});
+    await open(TEXT);
+
+    expect(await definition(0, 8)).toEqual([{ uri: baseUri, range: START }]);
+    const nothing = { textDocument: { uri }, position: { line: 5, character: 0 } };
+    expect(await client.sendRequest(HoverRequest.type, nothing)).toBeNull();
   });
 
   it('has no links in a file without imports', async () => {

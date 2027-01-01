@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, parse } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { projectPlaceOf, realPathIn } from './project-place.js';
 
@@ -108,6 +108,20 @@ describe('the project of a file', () => {
 
     expect(rootOf('work/other/x.prs')).toBeUndefined();
     expect(realPathIn(workspace, join(workspace, 'other/x.prs'))).toBeUndefined();
+  });
+
+  it('should not follow a link in the same repository which leads out of the workspace', () => {
+    write('.git/HEAD', 'other/promptscript.yaml', 'other/x.prs', 'work/promptscript.yaml');
+    symlinkSync(join(base, 'other'), join(workspace, 'other'), 'junction');
+
+    expect(rootOf('work/other/x.prs')).toBeUndefined();
+    expect(realPathIn(workspace, join(workspace, 'other/x.prs'))).toBeUndefined();
+  });
+
+  it('should end when the workspace is the whole disk', () => {
+    write('work/x.prs');
+
+    expect(rootOf('work/x.prs', [parse(base).root])).toBeUndefined();
   });
 
   it('should have no real path for a missing file', () => {
