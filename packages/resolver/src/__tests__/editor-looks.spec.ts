@@ -1,5 +1,16 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  promises,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,15 +38,21 @@ async function watched(module: Record<string, unknown>): Promise<Record<string, 
       // Nothing is there
     }
   };
-  const wrapped = Object.entries(module).map(([name, value]) => {
-    if (typeof value !== 'function' || /^[A-Z]/.test(name)) return [name, value];
+  const watch = (name: string, value: unknown): unknown => {
+    if (name === 'promises') return watchAll(value as object);
+    if (typeof value !== 'function' || /^[A-Z]/.test(name)) return value;
     const call = (...args: unknown[]): unknown => {
       note(name, args[0]);
       return (value as (...args: unknown[]) => unknown)(...args);
     };
-    return [name, Object.assign(call, value)];
-  });
-  const copy = Object.fromEntries(wrapped) as Record<string, unknown>;
+    // `realpathSync` has the function `native`
+    return Object.assign(call, watchAll(value));
+  };
+  const watchAll = (functions: object): Record<string, unknown> =>
+    Object.fromEntries(
+      Object.entries(functions).map(([name, value]) => [name, watch(name, value)])
+    );
+  const copy = watchAll(module);
   return { ...copy, default: copy };
 }
 
@@ -105,6 +122,24 @@ describe.skipIf(process.platform === 'win32')('the looks of an editor at the dis
     looks.outside = '';
     return [...new Set(looks.found)];
   }
+
+  it('should be noticed when they follow a link out', async () => {
+    const link = join(project, 'link');
+    symlinkSync(join(root, 'outside'), link);
+    looks.outside = join(root, 'outside');
+
+    lstatSync(link);
+    expect(looks.found).toEqual([]);
+
+    existsSync(link);
+    realpathSync(link);
+    realpathSync.native(link);
+    await promises.stat(link);
+    await access(link);
+    lstatSync(join(link, 'f.md'));
+    const names = looks.found.map((look) => look.split(' ')[0]);
+    expect(names).toEqual(['existsSync', 'realpathSync', 'native', 'stat', 'access', 'lstatSync']);
+  });
 
   const IMPORTED: Record<string, Omit<Scenario, 'source'> & { used: string }> = {
     'a folder': { used: 'way', links: { way: '' } },

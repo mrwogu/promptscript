@@ -105,6 +105,7 @@ import {
   hasGitSegment,
   isRepositoryTarget,
   LinkRefusedError,
+  isClosedToEditor as isOutOfRegistry,
   mayLookAt,
   mayReadPath,
   projectRefusal,
@@ -2478,10 +2479,13 @@ async function hasSkillFile(path: string, options: NativeSkillOptions): Promise<
   return isClosedToEditor(path, options.registryProjectRoot) || (await fileExists(path));
 }
 
-/** `hasSkillFile` for a file which can be one of the registry, whose links have the same rule. */
+/**
+ * `hasSkillFile` for a file which can be one of the registry. A link in it which has no target is
+ * no file, as for `prs`.
+ */
 async function hasSkillFileOf(path: string, pass: NativeSkillPass): Promise<boolean> {
   const { registryPath, options } = pass;
-  const isClosed = isEditorWork() && !mayReadPath(path, registryPath, options.registryProjectRoot);
+  const isClosed = isOutOfRegistry(path, registryPath, options.registryProjectRoot);
   return isClosed || (await hasSkillFile(path, options));
 }
 
