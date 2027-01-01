@@ -186,6 +186,7 @@ describe('a line of a shell', () => {
     'sqlcmd -U bob -P "$PASS"',
     'unzip -P',
     './gradlew zip -Pmode=demo',
+    'gradlew.bat zip -Pmode=demo',
     'npm run zip -- -Pproduction',
     'docker run --name zip -P nginx',
     'git checkout zip -P',
@@ -282,6 +283,13 @@ describe('a line of a shell', () => {
   });
 });
 
+describe('a text in a variable', () => {
+  it('can have the password of a later command', () => {
+    expect(canHaveSecret('args="-h localhost -pdemo"; mysql $args')).toBe(true);
+    expect(canHaveSecret('NAME="a b"; mysql --version && mkdir -p dist')).toBe(false);
+  });
+});
+
 describe('the login of HTTPie', () => {
   it.each([
     'http -a "$USER:$PASS" example.com',
@@ -291,6 +299,8 @@ describe('the login of HTTPie', () => {
     'npx http-server -a 127.0.0.1:80',
     'cd src/http && rsync -a host:/srv/x .',
     'rsync ./http -a user:/dest',
+    'go run ./cmd/http -addr=:8080',
+    'python -m srv --transport http -a 0.0.0.0:8000',
     'bash -c "http example.com/health && rsync -a host:/srv/x ."',
     'http -a "bob:$(pass show a)" example.com',
     'http -a "bob:$(pass show $(cat a))" example.com',
@@ -322,6 +332,7 @@ describe('the login of HTTPie', () => {
     ['a value with a separator', 'http "https://example.com/?a=1&b=2" -a "bob:de&mo"'],
     ['a variable before a separator', 'http -a "bob:$PASS&demo" example.com'],
     ['a command in quotes', 'echo "$(http -a bob:demo example.com)"'],
+    ['a word of more quotes', `bash -c "http -a "bob:demo" 'http://example.com/;x'"`],
   ])('is found after %s', (_name, line) => {
     expect(canHaveSecret(line)).toBe(true);
     expect(canCommandHaveSecret(['sh', '-c', line])).toBe(true);

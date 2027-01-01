@@ -28,7 +28,7 @@ const SEPARATOR = /^(?:&&?|\|\|?|;|[({!]|then|do|else)$/;
 export function commandName(word: string): string {
   return word
     .replace(/^.*[/\\]/, '')
-    .replace(/\.(?:cmd|exe)$/i, '')
+    .replace(/\.(?:bat|cmd|exe)$/i, '')
     .toLowerCase();
 }
 

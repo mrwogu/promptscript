@@ -174,8 +174,12 @@ function quotedParts(line: string): string[] | undefined {
   return isUnsure ? undefined : parts;
 }
 
+/** A text in a variable, which a later command of the line can use as its options */
+const TEXT_IN_VARIABLE = /(?:^|[\s;&|])\w+=["'][^"']*\s-/;
+
 /** The commands of a line of a shell. All of it is one command when it is not sure. */
 function commandsIn(line: string): string[] {
+  if (TEXT_IN_VARIABLE.test(line)) return [line];
   const open = quotedParts(line)?.map((part, index) =>
     index % 2 === 0 ? part.replaceAll(/(?<![<>])[&|](?!>)|[;\n]/g, END) : part
   );
@@ -201,13 +205,15 @@ function hasHttpieLogin(command: string): boolean {
   // A text with a separator is one value, as in an address, or a line of its own, as after `-c`
   const isLine = (part: string, index: number): boolean => index % 2 === 1 && SEPARATORS.test(part);
   const outer = parts.map((part, index) =>
-    isLine(part, index) ? part.replaceAll(/[\s;&|()]/g, '-') : part
+    isLine(part, index) ? part.replaceAll(/[;&|()]|(?<!^["'])\s(?!["']$)/g, '-') : part
   );
   return (
     masked(outer.join(''))
       .split(SEPARATORS)
       .some((form) => runsHttpie(form) && hasLiteralLogin(form)) ||
-    parts.filter(isLine).some((part) => hasHttpieLogin(part.slice(1, -1)))
+    parts
+      .filter((part, index) => isLine(part, index))
+      .some((part) => hasHttpieLogin(part.slice(1, -1)))
   );
 }
 

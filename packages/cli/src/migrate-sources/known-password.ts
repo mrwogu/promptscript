@@ -39,11 +39,11 @@ const UPPER_PROGRAMS = new Set([
 ]);
 /** Commands whose later words are tasks, files or branches, and never programs */
 const PLAIN_COMMANDS = new Set(
-  'npm pnpm yarn bun make gradle gradlew mvn mvnw cp mv rm ln ls cat cd rsync git tar'.split(' ')
+  'npm pnpm yarn bun make gradle gradlew mvn mvnw cp mv rm ln ls cat cd rsync git tar go'.split(' ')
 );
 /** Options whose value is a name, which can be the one of a program too */
 const NAME_OPTION =
-  /^--(?:context|hostname|label|name|namespace|network|network-alias|resource-group)$/;
+  /^--(?:context|hostname|label|name|namespace|network|network-alias|resource-group|transport)$/;
 
 /** Where a command can end. The `&` of `2>&1`, `<&0` and `&>` is a part of a stream. */
 export const SEPARATORS = /(?<![<>])[&|](?!>)|[;()`\n]/;
