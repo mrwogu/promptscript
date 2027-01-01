@@ -222,10 +222,11 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
     const folder = await vendorCopy();
     write(folder, { 'a.prs': `${META}\n@context { a: "CHANGED" }` });
 
-    const { errors, output } = await resolve({ vendorDir });
+    const { errors, output, result } = await resolve({ vendorDir });
 
     expect(errors).toContain('do not match the manifest');
     expect(output).not.toContain('CHANGED');
+    expect(result.unverified).toEqual([ACME]);
   });
 
   it('should refuse a vendored copy with links in its Git data', async () => {
@@ -339,6 +340,21 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       expect.stringContaining('Vendored reference repository is not pinned'),
     ]);
     expect(existsSync(gitLog)).toBe(false);
+  });
+
+  it('should list a vendored copy whose references could not be compared', async () => {
+    const folder = await vendorCopy('sha256-other');
+    write(project, { 'project.prs': META });
+    const entry = { hash: 'sha256-x', size: 1, lockedAt: '2026-01-01T00:00:00Z' };
+    const locked = { ...lockfile()!, references: { [`${ACME}\0a.prs\0v1.0.0`]: entry } };
+    const resolver = editorResolver({ vendorDir });
+
+    const errors = await resolver.verifyReferenceHashes(locked);
+    const { result } = await resolve({}, resolver);
+
+    expect(existsSync(folder)).toBe(true);
+    expect(errors[0]?.message).toContain('do not match the manifest');
+    expect(result.unverified).toEqual([ACME]);
   });
 
   it('should list no repository for a project without one', async () => {
@@ -490,6 +506,20 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
       expect(isEditorRegistry(join(project, 'linked'), project, [])).toBe(true);
       expect(isEditorRegistry(join(project, 'missing/sub'), project, [])).toBe(true);
       expect(isEditorRegistry(project, project, [])).toBe(true);
+    });
+
+    it('should be allowed beside the project when one repository has both', () => {
+      write(project, { '.git/HEAD': 'x', 'sub/x': '', 'own/x': '' });
+      symlinkSync(project, join(root, 'alias'));
+      symlinkSync(join(project, 'sub'), join(root, 'sub'));
+      const isAllowed = (registry: string, projectRoot: string): boolean =>
+        isEditorRegistry(join(root, registry), join(root, projectRoot), []);
+
+      expect(isAllowed('project/own', 'project/sub')).toBe(true);
+      expect(isAllowed('alias/own', 'alias/sub')).toBe(true);
+      expect(isAllowed('project/own', 'sub')).toBe(true);
+      // This is beside the link and not in the repository
+      expect(isAllowed('own', 'sub')).toBe(false);
     });
 
     it.each([
@@ -978,13 +1008,81 @@ describe.skipIf(process.platform === 'win32')('a resolver without Git', () => {
     );
 
     it('should stop when the imports are too deep', async () => {
-      write(project, chain(EDITOR_LIMITS.depth + 1));
+      lowerLimits({ depth: 5 });
+      write(project, chain(6));
 
       const { errors } = await resolve();
       const { errors: errorsOfOneLess } = await editorResolver().resolve(join(project, 'f1.prs'));
 
-      expect(errors).toContain('imports which are more than 50 files deep');
+      expect(errors).toContain('imports which are more than 5 files deep');
       expect(errorsOfOneLess).toEqual([]);
+    });
+
+    const uses = (...files: string[]): string =>
+      [META, ...files.map((file) => `@use ${file}`), ''].join('\n');
+
+    it.each([
+      ['files', { files: 7 }, { files: 6 }, 'more than 6 files to resolve'],
+      ['depth', { depth: 5 }, { depth: 4 }, 'more than 4 files deep'],
+    ])('should count a file which is used again with all below it: %s', async (...given) => {
+      const [, enough, low, message] = given;
+      // One way to b has 2 files, the other one 4. The second a comes from the cache
+      write(project, {
+        'project.prs': uses('./a', './c'),
+        'a.prs': uses('./b'),
+        'b.prs': META,
+        'c.prs': uses('./d'),
+        'd.prs': uses('./a'),
+      });
+
+      lowerLimits(enough);
+      const { errors, result } = await resolve();
+      lowerLimits(low);
+      const { errors: errorsOfLess } = await resolve();
+
+      expect(errors).toBe('');
+      expect(result.canonicalAst).not.toBeNull();
+      expect(errorsOfLess).toContain(message);
+    });
+
+    it('should count an import of a repository each time', async () => {
+      const again = '@acme/a@v1.0.0';
+      write(project, { 'project.prs': uses(again, again, again) });
+
+      lowerLimits({ files: 4 });
+      const { errors } = await resolve();
+      lowerLimits({ files: 3 });
+      const { errors: errorsOfLess } = await resolve();
+
+      expect(errors).toBe('');
+      expect(errorsOfLess).toContain('more than 3 files to resolve');
+    });
+
+    it('should count the result of an earlier call', async () => {
+      write(project, chain(3));
+      const resolver = editorResolver();
+
+      const { errors } = await resolve({}, resolver);
+      lowerLimits({ files: 2 });
+      const { errors: errorsOfLess } = await resolve({}, resolver);
+
+      expect(errors).toBe('');
+      expect(errorsOfLess).toContain('more than 2 files to resolve');
+    });
+
+    it('should count the manifest of the vendor folder, once for all imports', async () => {
+      await vendorCopy();
+      write(project, { 'project.prs': uses('@acme/a@v1.0.0', '@acme/skills/one@v1.0.0') });
+      const manifest = join(vendorDir, VENDOR_MANIFEST_FILE);
+      writeFileSync(manifest, readFileSync(manifest, 'utf-8').padEnd(5000));
+
+      lowerLimits({ totalBytes: 6000 });
+      const { errors } = await resolve({ vendorDir });
+      lowerLimits({ totalBytes: 4999 });
+      const { errors: errorsOfLess } = await resolve({ vendorDir });
+
+      expect(errors).toBe('');
+      expect(errorsOfLess).toContain('more than 4999 bytes to read');
     });
 
     it('should stop when it takes too long, also after the last file is read', async () => {

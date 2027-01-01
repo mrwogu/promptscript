@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  hashOnce,
+  countReusedFile,
+  makeOnce,
   readBytesToHash,
   readSourceBytes,
   runWithEditorLimits,
@@ -48,10 +49,10 @@ describe('the limits for the bytes of an editor', () => {
     await expect(hash(3)).rejects.toThrow('more than 2000 bytes in vendored copies');
   });
 
-  it('should make the hash of a copy once in a call, and each time for prs', async () => {
+  it('should make a thing once in a call, and each time for prs', async () => {
     const hash = vi.fn(async () => 'sha256-x');
     const twice = (): Promise<string[]> =>
-      Promise.all([hashOnce(folder, hash), hashOnce(folder, hash)]);
+      Promise.all([makeOnce(folder, hash), makeOnce(folder, hash)]);
 
     await runWithEditorLimits(twice);
     await runWithEditorLimits(twice);
@@ -62,7 +63,8 @@ describe('the limits for the bytes of an editor', () => {
   });
 
   it('should not limit prs', async () => {
-    lowerLimits({ totalBytes: 1, fileBytes: 1, hashedBytes: 1 });
+    lowerLimits({ totalBytes: 1, fileBytes: 1, hashedBytes: 1, files: 1 });
+    countReusedFile(0, { files: 5, levels: 0 });
 
     const contents = await Promise.all([readSourceBytes(files[0]!), readBytesToHash(files[0]!)]);
 

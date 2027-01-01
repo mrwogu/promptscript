@@ -65,6 +65,8 @@ no names, because they come from the other file. A value is offered only when no
 There is no completion of paths behind `@use` and `@inherit`, and none inside strings, `"""` texts
 and comments.
 
+The editor of the [online playground](https://getpromptscript.dev/playground/) suggests the same.
+
 ### Navigation and Hover
 
 `F12`, `Ctrl+click` or `Cmd+click` opens:

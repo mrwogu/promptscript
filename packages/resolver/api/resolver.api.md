@@ -498,7 +498,7 @@ export interface LoaderOptions {
     registryPath: string;
 }
 
-// @public (undocumented)
+// @public
 export function loadVendorManifest(vendorDir: string): Promise<VendorManifest | null>;
 
 // @public
@@ -800,6 +800,7 @@ export const resolveUses: typeof resolveUseImport;
 // @public
 export function resolveVendoredRepository(vendorDir: string, repoUrl: string, expectedVersion: string, expectedCommit: string | null, input?: {
     withoutGit?: boolean;
+    onRead?: () => void;
 }): Promise<string | null>;
 
 // @public
