@@ -25,7 +25,7 @@ export const HOME_FAQ: readonly FaqItem[] = [
   {
     question: 'Can I start from the instruction files I already have?',
     answer:
-      'Yes. prs migrate --static imports a whole project: CLAUDE.md, AGENTS.md, Copilot, Cursor, and Ruler rules. prs import converts a single file, and the built-in promptscript skill lets your AI agent do the migration for you.',
+      'Yes. prs migrate --static imports a whole project: CLAUDE.md, AGENTS.md, Copilot, and Cursor rules, or a project of Ruler or rulesync. prs import converts a single file, and the built-in promptscript skill lets your AI agent do the migration for you.',
   },
   {
     question: 'Is there an editor extension?',

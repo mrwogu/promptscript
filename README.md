@@ -116,10 +116,11 @@ prs compile --dry-run            # name the files of yours which it would replac
 ```
 
 It reads `CLAUDE.md`, `AGENTS.md`, GitHub Copilot and Cursor rules, and whole projects of these tools:
-[Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/). Your old files stay as they are, and
-`prs compile` does not replace a file of yours without your yes or `--force`. The
-[migration guide](https://getpromptscript.dev/guides/migration/) shows how to compare the old and the
-new files.
+[Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/),
+[rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/). Their skills, subagents, and MCP
+servers come too. Your old files stay as they are, and `prs compile` does not replace a file of yours
+without your yes or `--force`. The [migration guide](https://getpromptscript.dev/guides/migration/)
+shows how to compare the old and the new files.
 
 ### You Start a New Project
 
@@ -618,7 +619,8 @@ with `includePromptScriptSkill: false`.
 The [PromptScript extension](https://marketplace.visualstudio.com/items?itemName=promptscript.promptscript-language)
 for VS Code shows errors while you type, suggests blocks, fields, and values, formats like `prs fmt`,
 and lists the outline of a file. Go to definition opens a local import, and hover explains a block or
-a field. The extension starts no program of your project and does not use the network. On vscode.dev
+a field. In a workspace which you trust it also reports an import whose file does not exist, and tells
+which file sets a value. The extension starts no program of your project and does not use the network. On vscode.dev
 you get the highlighting only. See the [VS Code guide](https://getpromptscript.dev/guides/vscode/).
 
 ## Documentation

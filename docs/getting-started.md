@@ -14,7 +14,8 @@ AI coding tool reads, such as `CLAUDE.md` or `.github/copilot-instructions.md`.
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
 | New to PromptScript, no instruction files yet                      | [Installation](#installation), then [Quick Start: New Projects](#quick-start-new-projects) |
 | You already have `CLAUDE.md`, `AGENTS.md`, Copilot or Cursor rules | [Quick Start: Migrating Existing Projects](#quick-start-migrating-existing-projects)       |
-| You use another rules tool, for example Ruler                      | [Migrate from Ruler](guides/migrate-from-ruler.md)                                         |
+| You use Ruler                                                      | [Migrate from Ruler](guides/migrate-from-ruler.md)                                         |
+| You use rulesync                                                   | [Migrate from rulesync](guides/migrate-from-rulesync.md)                                   |
 | You use PromptScript 2.0                                           | [What Is New in 2.1](guides/whats-new-2-1.md)                                              |
 | You want to try it without installing                              | [Playground](/playground/)                                                                 |
 | You use PromptScript 1.15                                          | [Upgrade 1.15 to 1.16](guides/upgrade-1-15-to-1-16.md)                                     |
@@ -278,7 +279,8 @@ Next, [add a skill, an agent and an MCP server](guides/first-capabilities.md) to
 `prs migrate` reads:
 
 - `CLAUDE.md`, `AGENTS.md`, GitHub Copilot and Cursor rules, see [the formats](guides/import.md)
-- whole projects of these tools: [Ruler](guides/migrate-from-ruler.md)
+- whole projects of these tools: [Ruler](guides/migrate-from-ruler.md),
+  [rulesync](guides/migrate-from-rulesync.md)
 
 See first what would happen. Nothing is written:
 

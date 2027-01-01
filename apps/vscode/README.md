@@ -1,7 +1,8 @@
 # PromptScript for VS Code
 
 Write the rules, skills and agents of your AI coding tools in one place. This extension helps you to
-write them: errors while you type, suggestions, formatting and an outline for `.prs` files.
+write them: errors while you type, suggestions, go to definition, formatting and an outline for `.prs`
+files.
 
 [PromptScript](https://getpromptscript.dev/) is an open-source language and compiler. You write one
 source:
@@ -90,10 +91,11 @@ indentation inside a block and an icon for `.prs` files.
 
 ## Where It Works
 
-| Editor                | What you get            |
-| --------------------- | ----------------------- |
-| VS Code 1.82 or later | Everything on this page |
-| vscode.dev            | The highlighting only   |
+| Editor                    | What you get                                      |
+| ------------------------- | ------------------------------------------------- |
+| VS Code 1.82 or later     | Everything on this page                           |
+| A folder you do not trust | Everything except the checks of the whole project |
+| vscode.dev                | The highlighting only                             |
 
 ## Learn More
 

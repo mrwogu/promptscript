@@ -1,14 +1,41 @@
 ---
 title: What Is New in 2.1
-description: What you get when you update PromptScript from 2.0 to 2.1 - entries for some tools, help while you write in VS Code, a move from Ruler, and checks of all files of a skill.
+description: What you get when you update PromptScript from 2.0 to 2.1 - help while you write in VS Code, entries for some tools, a move from Ruler or rulesync, and a scan of all text files of a skill.
 ---
 
 # What Is New in 2.1
 
 2.1 helps you while you write. The editor shows errors and suggestions, an entry can go to only some of
-your tools, and the security scan reads all text files of a skill.
+your tools, and a project of Ruler or rulesync moves with one command.
 
-The language has no breaking change. [Update](#update) names two things to look at. When you come from 1.x, read [What Is New in 2.0](whats-new-2-0.md) first.
+The language has no breaking change. [Update](#update) names what to look at. When you come
+from 1.x, read [What Is New in 2.0](whats-new-2-0.md) first.
+
+## Help While You Write
+
+The [VS Code extension](vscode.md) had colours only. Now it has its own copy of the parser and the
+validator, and it helps you in each `.prs` file:
+
+- errors and warnings while you type, with the code of the rule and its suggestion
+- suggestions for blocks, fields and values, with a snippet and a short text
+- **Format Document**, which writes the same form as `prs fmt`
+- an outline of the blocks, skills, agents, commands, guards and prompts
+- go to definition for a local `@use` or `@inherit`, and for the names behind `@extend` and
+  `@override`
+- all references of a name in the file, and a short text when you hover a block or a field
+
+In a workspace which you trust it also looks at the project of the file:
+
+- an error for an import whose file does not exist, and a warning for an `@extend` without a target
+- go to definition for an import from a registry or an alias, and for a folder of skills
+- the hover of a field tells which file and line sets its value, when more than one place has it
+
+You do not need the CLI to write. A repository which `prs` has not fetched yet stays unknown to the
+editor, and it says nothing about it. The extension starts no program of your project, does not use the
+network and sends no telemetry. On vscode.dev you get the highlighting only.
+
+The editor of the [playground](https://getpromptscript.dev/playground/) suggests the same things, so you
+can try it without installing anything.
 
 ## An Entry for Some Tools Only
 
@@ -58,32 +85,14 @@ or command file the field is `only-for`. Some tools read the files of another to
 warns. So use it to choose where an entry is written, not to hide it. See
 [Entries for Some Targets](../reference/language.md#entries-for-some-targets).
 
-## Help While You Write
-
-The [VS Code extension](vscode.md) had colours only. Now it has its own copy of the parser and the
-validator, and it helps you with the file which is open:
-
-- errors and warnings while you type, with the code of the rule and its suggestion
-- suggestions for blocks, fields and values, with a snippet and a short text
-- **Format Document**, which writes the same form as `prs fmt`
-- an outline of the blocks, skills, agents, commands, guards and prompts
-- go to definition for a local `@use` or `@inherit`, and for the names behind `@extend` and
-  `@override`
-- all references of a name in the file, and a short text when you hover a block or a field
-
-You do not need the CLI for it. The extension starts no program of your project, does not use the
-network and sends no telemetry. On vscode.dev you get the highlighting only.
-
-The editor of the [playground](https://getpromptscript.dev/playground/) suggests the same things, so you
-can try it without installing anything.
-
 ## Move a Whole Project
 
 `prs migrate` reads more than single instruction files. From these tools it takes the whole project:
 
-| Tool                           | What is taken                                         |
-| ------------------------------ | ----------------------------------------------------- |
-| [Ruler](migrate-from-ruler.md) | Rules, skills, subagents, MCP servers and the targets |
+| Tool                                 | What is taken                                         |
+| ------------------------------------ | ----------------------------------------------------- |
+| [Ruler](migrate-from-ruler.md)       | Rules, skills, subagents, MCP servers and the targets |
+| [rulesync](migrate-from-rulesync.md) | The same, and commands, hooks and permissions         |
 
 See first what it would write, then run it:
 
@@ -92,7 +101,8 @@ prs migrate --static --dry-run
 prs migrate --static
 ```
 
-It does not change the files of the other tool. What PromptScript cannot write in the same way is left
+A rule which the other tool gives to some tools only gets `onlyFor`. The command does not change the
+files of the other tool. What PromptScript cannot write in the same way is left
 out, and a warning names it. `CLAUDE.md`, `AGENTS.md`, GitHub Copilot and Cursor rules work as before,
 see [Import Existing Instructions](import.md).
 
@@ -125,7 +135,10 @@ An installer such as `npx skills` can put a skill into `.agents/skills/` and mak
   ℹ Kept linked skills in .claude/skills, the tool reads them from .agents/skills: notes
 ```
 
-When the skill behind the link is not what your project would write, you get a warning. See
+When the skill behind the link is not what your project would write, you get a warning.
+
+Compile also adds nothing to a skill which is installed in `.agents/skills/`. When a file is missing
+there which your project would add, a warning names it. See
 [Skills Installed by Another Tool](local-skills.md#skills-installed-by-another-tool).
 
 ## Errors at the Right Place
@@ -135,6 +148,21 @@ A field without a colon is one error now, at the line of the field:
 ```text
 ✗ PS2000: Expected ":" and a value after "applyTo".
   at .promptscript/project.prs:5:5
+```
+
+The error for an import which leads nowhere has the line of the import, also for a registry and for
+`@inherit`:
+
+```text
+✗ PS2001: File not found: /home/me/shop/.promptscript/rules/tests.prs
+  at /home/me/shop/.promptscript/project.prs:3:1
+```
+
+With `--format json` the place is in `location`. A wrong field in an agent file is named with what is
+expected there:
+
+```text
+Agent field mcpServers must be a list of MCP server names, found a mapping as item 1
 ```
 
 `prs explain` tells where a value really comes from, also when it came through several imports or when a
@@ -148,6 +176,8 @@ later statement took it away. A registry file has its registry name there, such 
 - A `.skillignore` can be a link to a file in the same Git repository.
 - The short `AGENTS.md` which GitHub Copilot gets next to its main file gives no warning any more when
   another target writes its own `AGENTS.md`.
+- A file of yours which only mentions the marker of generated files is not taken for a generated one.
+  `prs compile` asks before it replaces the file, or needs `--force`.
 - `prs diff` does not say that all files are up to date when a script has another executable bit.
 - The playground does not write a second colon or brace when the next line has one already.
 
@@ -161,11 +191,19 @@ prs validate --strict
 prs compile --dry-run
 ```
 
-Two things to look at:
+Look at these:
 
 - The scan can have new findings in the reference texts and scripts of your skills. Read the file first.
   For an imported skill which is fine, [exclude the rule](security.md#files-of-a-skill) for the commit
   which you have read.
+- An `http://` address in such a file is a new `PS010` note. It is printed, and `--strict` does not fail
+  because of it.
+- Compile no longer writes anything into the folder of an installed skill in `.agents/skills/`: it gets
+  no `@shared/` files and no listed references there, and files which 2.0.x has written stay until you
+  delete them.
+- When your project has a hook for `pre-terminal-command` and the target `cursor`, `prs compile` changes
+  `.cursor/hooks.json`. The matcher is now `Shell|run_terminal_cmd`, so the hook also runs when Cursor
+  calls the tool `Shell`. A matcher of your own stays. Commit the file.
 - When you vendor a registry in a nested group, such as `gitlab.com/group/team/base`, the next
   `prs vendor sync` moves its copy to another folder. An older version cannot read it there, so update
   the whole team and the CI together.

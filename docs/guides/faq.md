@@ -27,8 +27,8 @@ security scan, and it writes `AGENTS.md` together with the formats of every othe
 
 ## Can I start from the instruction files I already have?
 
-Yes. `prs migrate --static` imports a whole project: `CLAUDE.md`, `AGENTS.md`, Copilot, Cursor, and
-[Ruler](migrate-from-ruler.md) rules. `prs import` converts a single file, and the built-in
+Yes. `prs migrate --static` imports a whole project: `CLAUDE.md`, `AGENTS.md`, Copilot, and Cursor
+rules, or a project of [Ruler](migrate-from-ruler.md) or [rulesync](migrate-from-rulesync.md). `prs import` converts a single file, and the built-in
 `promptscript` skill lets your AI agent do the migration for you. See
 [Import Existing Instructions](import.md) and the [Migration Guide](migration.md).
 
