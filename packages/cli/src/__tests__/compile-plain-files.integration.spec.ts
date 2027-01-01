@@ -142,7 +142,7 @@ describe('an edited .cursorrules', () => {
     const generated = await read(file);
     // The marker of compile and the header below it, which earlier releases did not add
     const earlier = generated.replace(
-      /<!-- PromptScript static [^\n]*do not edit -->\n\nHeader\n\n/,
+      /<!-- PromptScript static [^\n]*do not edit -->\n\n(?:Header\n\n)?/,
       ''
     );
     const at = earlier.lastIndexOf(`${text}\n\n`);

@@ -677,6 +677,10 @@ describe('main files with one path', () => {
     // A later target replaces the main file too, so the text is not in the plan any more
     const later = { owner: 'later', output: { path: 'extra.md', content: 'later' } };
     expect(lossless(target, main('usual'), later)).toEqual([undefined, undefined]);
+    // An equal file of another target keeps the text, whichever of the two comes first
+    const equal = { owner: 'equal', output: { path: 'extra.md', content: 'extra' } };
+    expect(lossless(equal, target, main('usual'))).toEqual([undefined, true]);
+    expect(lossless(target, equal, main('usual'))).toEqual([undefined, true]);
   });
 
   it('reports only the main file when it has the path of the file which repeats it', () => {

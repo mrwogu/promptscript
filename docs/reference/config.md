@@ -1158,7 +1158,9 @@ validation:
 | `allowedPatterns`     | string[] | `[]`    | Pattern sources exempt from `blocked-patterns` detection. A blocked pattern is subtracted from the active set when its source text matches an entry exactly; other patterns keep scanning.                                                                                                                                                                                                                                                                                                                                                                        |
 
 Consumed by `blocked-patterns` (PS005) and `authority-injection` (PS011), the
-two heuristic text rules that always scan imported content. Excludes are
+two heuristic text rules that always scan imported content. In the
+[files of a skill](../guides/security.md#files-of-a-skill) next to `SKILL.md`, PS010, PS012 and PS014
+read the excludes too. Excludes are
 declared by the consumer, never by the scanned file: a disable comment inside
 an imported skill cannot mute its own scan.
 
