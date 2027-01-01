@@ -1,13 +1,14 @@
 import { getAgentFieldStatus, listNativeAgentTargets } from '@promptscript/core';
 
-/** Targets whose agent files have no place for a list of tools. */
-const WITHOUT_TOOLS = ['opencode', 'amp', 'augment'];
-/** Targets which leave out an empty list, and then the agent gets every tool. */
-const WITHOUT_EMPTY_LIST = ['claude', 'grok', 'factory'];
-/** Targets which write an agent without the tools that it must not use. */
-const WITHOUT_DISALLOWED = listNativeAgentTargets().filter(
-  (target) => getAgentFieldStatus(target, 'disallowedTools') === 'not-supported'
-);
+/** Targets which write an agent, but not this limit of it. */
+function targetsWithout(field: 'tools' | 'disallowedTools'): string[] {
+  return listNativeAgentTargets().filter(
+    (target) => getAgentFieldStatus(target, field) === 'not-supported'
+  );
+}
+
+/** The others leave an empty list out, and then the agent gets every tool. */
+const KEEPS_EMPTY_LIST = 'github';
 
 export interface AgentLimits {
   tools?: unknown;
@@ -28,9 +29,11 @@ export function targetsWithoutLimits({ tools, disallowedTools }: AgentLimits): s
   const isDenying = hasValue(disallowedTools) && !isEmptyList(disallowedTools);
   return [
     ...new Set([
-      ...(hasValue(tools) ? WITHOUT_TOOLS : []),
-      ...(isEmptyList(tools) ? WITHOUT_EMPTY_LIST : []),
-      ...(isDenying ? WITHOUT_DISALLOWED : []),
+      ...(hasValue(tools) ? targetsWithout('tools') : []),
+      ...(isEmptyList(tools)
+        ? listNativeAgentTargets().filter((target) => target !== KEEPS_EMPTY_LIST)
+        : []),
+      ...(isDenying ? targetsWithout('disallowedTools') : []),
     ]),
   ];
 }
