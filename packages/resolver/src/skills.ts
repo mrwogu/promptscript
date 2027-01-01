@@ -5036,7 +5036,7 @@ async function originalImportedFrontmatter(
   if (importedPath === undefined || importedPath === by || !(await fileExists(importedPath))) {
     return undefined;
   }
-  const parsed = parseSkillMd(await readFile(importedPath, 'utf-8'), importedPath);
+  const parsed = parseSkillMd(await readFile(importedPath, 'utf-8'), importedPath, alreadyWarned);
   return {
     frontmatter: frontmatterValues(parsed.rawFrontmatter),
     ...(parsed.params !== undefined && { params: parsed.params }),

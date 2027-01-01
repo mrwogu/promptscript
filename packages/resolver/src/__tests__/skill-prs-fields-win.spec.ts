@@ -835,6 +835,33 @@ describe('fields of a .prs file for a skill with a SKILL.md', () => {
         ]);
       });
 
+      it.each<[string, string, boolean | undefined]>([
+        ['omits the flag', 'version: 1', undefined],
+        ['sets the flag', 'user-invocable: true', true],
+      ])(
+        'should preserve non-string metadata handling when rereading a quoted flag and the local file %s',
+        async (_name, own, expectedFlag) => {
+          const importedPath = await project.add(
+            '.promptscript/ext/x/SKILL.md',
+            skillFile("user-invocable: 'false'\nmetadata:\n  version: 1")
+          );
+          const path = await project.add('.promptscript/skills/x/SKILL.md', skillFile(own));
+
+          const { frontmatter, warnings } = await resolve('@use ./ext/x/SKILL.md');
+
+          expect(frontmatter['user-invocable']).toBe(expectedFlag);
+          expect(warnings).toEqual([
+            `${importedPath}:6: metadata value "version" is not a string, so PromptScript does not read it.`,
+            ...(expectedFlag === undefined
+              ? [
+                  'Skill \'x\': user-invocable in the imported skill is a string ("false"), not a boolean, ' +
+                    `so it was not kept. Write user-invocable: false in ${path} to keep it.`,
+                ]
+              : []),
+          ]);
+        }
+      );
+
       it('should warn on the refill path when a child only replaces the body', async () => {
         await project.add('lib/.promptscript/ext/x/SKILL.md', skillFile("user-invocable: 'false'"));
         const libLocal = await project.add(
