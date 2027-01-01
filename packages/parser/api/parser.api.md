@@ -12,6 +12,8 @@ import { CanonicalProgram } from '@promptscript/core';
 import { CstNode } from 'chevrotain';
 import { CstParser } from 'chevrotain';
 import type { DeepReadonly } from '@promptscript/core';
+import { EditorDirective } from '@promptscript/core';
+import { EditorField } from '@promptscript/core';
 import { ICstVisitor } from 'chevrotain';
 import { ILexingResult } from 'chevrotain';
 import type { InheritDeclaration } from '@promptscript/core';
@@ -131,6 +133,25 @@ export type CompletionContext = {
     kind: 'none';
 };
 
+// @internal
+export interface CompletionEntry {
+    readonly detail?: string;
+    readonly documentation: string;
+    // (undocumented)
+    readonly end: number;
+    // (undocumented)
+    readonly filterText?: string;
+    // (undocumented)
+    readonly insertText: string;
+    readonly isSnippet: boolean;
+    // (undocumented)
+    readonly kind: 'directive' | 'field' | 'value' | 'block' | 'entry';
+    // (undocumented)
+    readonly label: string;
+    readonly sortText?: string;
+    readonly start: number;
+}
+
 // @public
 export function createParser(): PromptScriptParser;
 
@@ -141,6 +162,9 @@ export function createVisitor(): PromptScriptVisitor;
 
 // @internal (undocumented)
 export const Dash: TokenType;
+
+// @internal
+export function describe(input: EditorDirective): string;
 
 // @internal (undocumented)
 export const Dot: TokenType;
@@ -225,6 +249,13 @@ interface ExtendBlockCstCtx {
 // @internal (undocumented)
 export const False: TokenType;
 
+// Warning: (ae-incompatible-release-tags) The symbol "FieldContext" is marked as @public, but its signature references "CompletionContext" which is marked as @internal
+//
+// @public (undocumented)
+type FieldContext = Extract<CompletionContext, {
+    kind: 'field';
+}>;
+
 // @public (undocumented)
 interface FieldCstCtx {
     // (undocumented)
@@ -244,6 +275,11 @@ interface FieldCstCtx {
     // (undocumented)
     value: CstNode[];
 }
+
+// Warning: (ae-forgotten-export) The symbol "FieldContext" needs to be exported by the entry point index.d.ts
+//
+// @internal
+export function fieldsOf(input: FieldContext): Readonly<Record<string, EditorField>>;
 
 // @public
 export type FormatResult = {
@@ -269,6 +305,11 @@ export function formatSource(source: string, filename?: string): FormatResult;
 
 // @internal
 export function getCompletionContext(source: string, offset: number): CompletionContext;
+
+// @internal
+export function getCompletions(source: string, offset: number, input: {
+    snippets: boolean;
+}): CompletionEntry[];
 
 // @internal
 export function hasFieldSeparator(textAfterName: string): boolean;

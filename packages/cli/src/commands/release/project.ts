@@ -223,6 +223,8 @@ function excludesWithoutForcedRules(excludes: unknown, forced: Set<string>): unk
  * `skipPolicies` and `ignoreHashes` are set after the spread, so no YAML key turns
  * PS030 or the reference hash checks off. Import excludes lose the forced rules and the
  * heuristics scan imported text too; `allowedPatterns` is the one exemption that stays.
+ * `forcedRules` keeps the excludes for the files next to a `SKILL.md`, which no bundle holds,
+ * and says which rules are errors only here, so a guess in such a file stays a printed note.
  */
 export function releaseValidatorConfig(config: PromptScriptConfig): ValidatorConfig {
   const base = buildValidatorConfig(config);
@@ -244,6 +246,10 @@ export function releaseValidatorConfig(config: PromptScriptConfig): ValidatorCon
     rules,
     disableRules: (base.disableRules ?? []).filter((rule) => !forced.has(rule)),
     excludes: excludesWithoutForcedRules(base.excludes, forced) as ValidatorConfig['excludes'],
+    forcedRules: {
+      names: Object.values(FORCED_RELEASE_RULES).filter((name) => base.rules?.[name] !== 'error'),
+      excludes: base.excludes,
+    },
     scanExternalContent: true,
     skipPolicies: false,
     ignoreHashes: false,

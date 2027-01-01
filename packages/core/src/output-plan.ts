@@ -635,14 +635,23 @@ function findReplacedCopy(left: OutputPlanFile, right: OutputPlanFile): OutputPl
  */
 function isMainFileUsed(
   copy: OutputPlanFile | undefined,
+  candidates: readonly OutputPlanCandidate[],
   selected: ReadonlyMap<string, RankedFile>
 ): boolean {
   if (copy?.resourceOf === undefined) return false;
   const mainKey = normalizeOutputCollisionKey(copy.resourceOf);
-  return (
-    mainKey === normalizeOutputCollisionKey(copy.path) ||
-    selected.get(mainKey)?.file.owner === copy.owner
-  );
+  if (mainKey === normalizeOutputCollisionKey(copy.path)) return true;
+  const used = selected.get(mainKey)?.file;
+  if (!used) return false;
+  // The used file can belong to another target which writes the same content
+  return candidates
+    .flatMap(flattenCandidate)
+    .some(
+      (file) =>
+        file.owner === copy.owner &&
+        normalizeOutputCollisionKey(file.path) === mainKey &&
+        hasIdenticalWriteSemantics(file, used)
+    );
 }
 
 function findOmittedManagedDirectories(
@@ -725,7 +734,8 @@ export function createOutputPlan(candidates: readonly OutputPlanCandidate[]): Ou
 
   for (const collision of collisions) {
     collision.usedOwner = selected.get(normalizeOutputCollisionKey(collision.path))?.file.owner;
-    collision.lossless = isMainFileUsed(replacedCopies.get(collision), selected) || undefined;
+    collision.lossless =
+      isMainFileUsed(replacedCopies.get(collision), candidates, selected) || undefined;
   }
 
   const readLimits = findReadLimits(candidates, selected);

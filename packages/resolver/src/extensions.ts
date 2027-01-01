@@ -12,6 +12,7 @@ import type {
   Logger,
   SkillLayerEntry,
 } from '@promptscript/core';
+import { warnAt } from './import-place.js';
 import {
   mergeSkillField,
   mergeIntoItems,
@@ -167,10 +168,10 @@ export function applyExtend(blocks: Block[], ext: ExtendBlock, logger?: Logger):
 
   const idx = blocks.findIndex((b) => b.name === targetName);
   if (idx === -1) {
-    logger?.warn(
+    const message =
       `@extend target "${ext.targetPath}" not found — overlay will be ignored. ` +
-        `If the base skill was removed or renamed, update or remove this @extend block.`
-    );
+      `If the base skill was removed or renamed, update or remove this @extend block.`;
+    if (logger) warnAt(logger, message, ext.loc);
     return blocks;
   }
 

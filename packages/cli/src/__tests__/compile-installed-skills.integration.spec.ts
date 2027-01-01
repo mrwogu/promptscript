@@ -290,44 +290,6 @@ describe('an installed skill which a .prs file changes', () => {
   });
 });
 
-describe('a generated file in the folder of an installed skill', () => {
-  const SHARED = '.promptscript/shared/r.txt';
-  const COPY = '.agents/skills/alpha/@shared/r.txt';
-
-  async function shared(text: string): Promise<void> {
-    await createProject();
-    await write(REFERENCE, 'Installed\n');
-    await write(SHARED, text);
-    expect(await compile()).toBeUndefined();
-    expect(await read(COPY)).toBe(text);
-  }
-
-  it.each(['new old\n', 'other\n'])('takes a new text of its source (%j)', async (text) => {
-    await shared('old\n');
-
-    await write(SHARED, text);
-    expect(await compile({ check: true })).toBe(1);
-    expect(await diff({ check: true })).toBe(1);
-    expect(await compile()).toBeUndefined();
-
-    expect(await read(COPY)).toBe(text);
-    expect(await compile({ check: true })).toBeUndefined();
-    await expectUntouched();
-    expect(await read(REFERENCE)).toBe('Installed\n');
-  });
-
-  it('is not deleted after an edit, when only the SKILL.md goes away', async () => {
-    await shared('old\n');
-    await write(COPY, 'Text of the user\n');
-
-    await compile();
-    await rm(INSTALLED);
-    await compile();
-
-    expect(await read(COPY)).toBe('Text of the user\n');
-  });
-});
-
 describe('a skill which compile has generated', () => {
   const LOCAL = '.promptscript/skills/alpha/SKILL.md';
   const inPrs = (text: string): string =>

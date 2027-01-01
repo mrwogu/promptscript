@@ -104,3 +104,23 @@ describe('detectAITools -- enriched migration candidates', () => {
     );
   });
 });
+
+describe('detectAITools -- a file which mentions the marker', () => {
+  it('offers a root AGENTS.md of the user for migration', async () => {
+    const content = '# Agents\n\nGenerated files start with `<!-- PromptScript example -->`.\n';
+    const services = {
+      fs: {
+        existsSync: vi.fn().mockImplementation((p: string) => p === 'AGENTS.md'),
+        readFile: vi.fn().mockResolvedValue(content),
+        readFileSync: vi.fn().mockReturnValue(content),
+        readdir: vi.fn().mockResolvedValue([]),
+      },
+      prompts: {} as CliServices['prompts'],
+      cwd: '/mock',
+    } as unknown as CliServices;
+
+    const result = await detectAITools(services);
+
+    expect(result.migrationCandidates.map(({ path }) => path)).toEqual(['AGENTS.md']);
+  });
+});

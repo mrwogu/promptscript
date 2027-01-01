@@ -24,9 +24,12 @@ export function printableWarning(warning: string): string {
   return warning.split('\n').map(stripControlCharacters).join('\n');
 }
 
+/** What a security rule found in a file of a skill and does not count starts with its id */
+const RULE_ID = /^PS\d{3}: /;
+
 /**
- * Print the warnings of the resolver. They have no rule, and they never fail a
- * command. A warning quotes names of the project files, so the characters that
+ * Print the warnings of the resolver, and what a security rule only wants to show. They never
+ * fail a command. A warning quotes names of the project files, so the characters that
  * could rewrite terminal output are removed from it.
  * @param options.blankBefore - For output which does not end with an empty line.
  * @param options.stderr - For commands whose stdout is data.
@@ -38,19 +41,33 @@ export function printResolverWarnings(
   // --quiet hides the warnings, so it hides their heading too
   if (warnings.length === 0 || isQuiet()) return;
 
+  if (options.blankBefore && !options.stderr) ConsoleOutput.newline();
   const lines = warnings.map(printableWarning);
+  printGroup(
+    'Resolver warnings',
+    lines.filter((line) => !RULE_ID.test(line)),
+    options.stderr
+  );
+  printGroup(
+    'Security notes on skill files',
+    lines.filter((line) => RULE_ID.test(line)),
+    options.stderr
+  );
+}
 
-  if (options.stderr) {
-    console.error(`Resolver warnings (${lines.length}):`);
-    for (const warning of lines) {
-      console.error(`  ⚠ ${warning}`);
+function printGroup(heading: string, lines: readonly string[], stderr = false): void {
+  if (lines.length === 0) return;
+  const title = `${heading} (${lines.length}):`;
+  if (stderr) {
+    console.error(title);
+    for (const line of lines) {
+      console.error(`  ⚠ ${line}`);
     }
     return;
   }
-  if (options.blankBefore) ConsoleOutput.newline();
-  console.log(`Resolver warnings (${lines.length}):`);
-  for (const warning of lines) {
-    ConsoleOutput.warning(warning);
+  console.log(title);
+  for (const line of lines) {
+    ConsoleOutput.warning(line);
   }
   ConsoleOutput.newline();
 }
