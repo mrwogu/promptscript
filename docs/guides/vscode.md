@@ -113,8 +113,8 @@ you did not save. When there is a configuration of
 [the user or the system](../reference/config.md), or a variable which names a registry, it is also so for a name such as `@company`
 which `promptscript.yaml` does not have. The editor does not read these, it only looks whether they
 are there. When
-the configuration has an `extends`, a variable of the environment or a Git registry, the editor does
-not know all of it, and then it reports only a relative import which is missing. An
+the configuration has an `extends`, a variable of the environment, a Git registry or an entry which is
+missing or outside of the workspace, the editor does not know all of it, and then it reports only a relative import which is missing. An
 `@extend` is checked only when all files were found.
 
 A project which takes too long or needs too much memory is stopped. The output of the extension says

@@ -25,7 +25,7 @@ export interface ProjectSettings {
   readonly lockfile?: Lockfile;
   /**
    * False when a part of the config is not known here: a base config, a variable of the
-   * environment or a registry which `prs` has to fetch. An import which is not found can be
+   * environment, a registry which `prs` has to fetch or an entry which is left out. An import which is not found can be
    * right then, so it is no finding.
    */
   readonly isComplete: boolean;
@@ -88,16 +88,22 @@ class ConfigReader {
 function entriesOf(config: Record<string, unknown>, reader: ConfigReader): string[] {
   const { input, targets, builds } = config;
   const standard = isPlainObject(input) ? input['entry'] : undefined;
-  const builtEntries = Object.values(isPlainObject(builds) ? builds : {})
+  const profiles = isPlainObject(builds) ? Object.values(builds) : [];
+  if ((builds !== undefined && !isPlainObject(builds)) || !profiles.every(isPlainObject)) {
+    reader.isComplete = false;
+  }
+  const builtEntries = profiles
     .filter(isPlainObject)
     .filter(({ enabled }) => enabled !== false)
     .map(({ entry }) => entry ?? standard);
   const hasTargets = Array.isArray(targets) && targets.length > 0;
   const written = [...(hasTargets || builtEntries.length === 0 ? [standard] : []), ...builtEntries];
-  const paths = written.map((entry) =>
-    entry === undefined ? '.promptscript/project.prs' : reader.text(entry)
-  );
-  return [...new Set(paths.filter((path) => path !== undefined))];
+  const paths = written
+    .map((entry) => (entry === undefined ? '.promptscript/project.prs' : reader.text(entry)))
+    .filter((path) => path !== undefined);
+  // Also one which is no text
+  if (paths.length < written.length) reader.isComplete = false;
+  return [...new Set(paths)];
 }
 
 /**
@@ -146,9 +152,11 @@ export const readProjectSettings: ReadProjectSettings = async (place) => {
     const absolute = resolve(place.root, path);
     return isInside(place.workspace, absolute) ? absolute : undefined;
   };
-  const entries = entriesOf(config, reader).flatMap((entry) => inWorkspace(entry) ?? []);
-  const written = inWorkspace(registryPathOf(config['registry'], reader));
-  const registryPath = written && registryIn(place, written);
+  const written = entriesOf(config, reader);
+  const entries = written.flatMap((entry) => inWorkspace(entry) ?? []);
+  if (entries.length < written.length) reader.isComplete = false;
+  const folder = inWorkspace(registryPathOf(config['registry'], reader));
+  const registryPath = folder && registryIn(place, folder);
   if (registryPath === undefined) reader.isComplete = false;
 
   const lockText = await readText(place, join(place.root, 'promptscript.lock'));

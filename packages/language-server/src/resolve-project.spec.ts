@@ -387,6 +387,26 @@ describe('resolving a project', () => {
     });
 
     it.each([
+      ['which is there', 'other.prs', '**Not used here.** The value comes from `main.prs:4`.'],
+      ['out of the workspace', '../other.prs', undefined],
+      ['which is missing', 'missing.prs', undefined],
+      ['which links out of the workspace', 'linked.prs', undefined],
+      ['which is too large', 'large.prs', undefined],
+    ])('should tell which place wins only with each entry: one %s', async (_, entry, code) => {
+      const main = `${META}@inherit ./base\n@standards {\n  code: "b"\n}\n`;
+      const config = `builds: { a: { entry: main.prs }, b: { entry: ${entry} } }`;
+      writeFileSync(join(base, 'other.prs'), META);
+      symlinkSync(join(base, 'other.prs'), join(root, 'linked.prs'));
+      const files = {
+        'main.prs': main,
+        'other.prs': META,
+        'large.prs': `${META}#${' '.repeat(1024 * 1024)}`,
+      };
+
+      expect((await told('base.prs', files, config))['code']).toBe(code);
+    });
+
+    it.each([
       ['a repository', repositoryOf('base/a.prs'), '`base/a.prs:3` of a repository (not verified)'],
       ['an unknown place', undefined, undefined],
       ['a path with a login', repositoryOf('https:/me:word@host/a.prs'), undefined],
