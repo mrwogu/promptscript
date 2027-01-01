@@ -38,7 +38,8 @@ export type ReadProjectSettings = (place: ProjectPlace) => Promise<ProjectSettin
 async function readText(place: ProjectPlace, path: string): Promise<string | undefined> {
   const real = realPathIn(place.workspace, path);
   if (real === undefined) return undefined;
-  const handle = await open(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+  // Windows has no O_NONBLOCK, and the other bits stay then
+  const handle = await open(real, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const stat = await handle.stat();
     if (!stat.isFile() || stat.size > MAX_BYTES) {

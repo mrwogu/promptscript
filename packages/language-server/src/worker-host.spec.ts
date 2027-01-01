@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { MessageChannel, Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { answerJobs, WorkerHost, type WorkerLike } from './worker-host.js';
@@ -139,6 +140,31 @@ describe('the host of the worker', { timeout: 60_000 }, () => {
 
     expect(await host.run('a', 'count')).toEqual({ kind: 'stopped', reason: 'crash' });
     expect(await host.run('a', 'count')).toEqual({ kind: 'done', result: 1 });
+  });
+
+  it('should hear only the answer for the running job, and only from its own worker', async () => {
+    const workers: EventEmitter[] = [];
+    const host = new WorkerHost<string, number>(() => {
+      const worker = new EventEmitter();
+      workers.push(worker);
+      return Object.assign(worker, {
+        postMessage: () => undefined,
+        terminate: () => Promise.reject(new Error('gone')),
+      });
+    }, 60_000);
+    hosts.push(host);
+
+    const first = host.run('a', 'count');
+    workers[0]!.emit('exit');
+    await first;
+    const second = host.run('a', 'count');
+    for (const event of ['error', 'exit']) workers[0]!.emit(event, new Error('late'));
+    workers[0]!.emit('message', { id: 2, result: 7 });
+    workers[1]!.emit('message', { id: 1, result: 8 });
+    workers[1]!.emit('message', { id: 2, result: 9 });
+
+    expect(await first).toEqual({ kind: 'stopped', reason: 'crash' });
+    expect(await second).toEqual({ kind: 'done', result: 9 });
   });
 
   it('should run nothing after it was closed', async () => {

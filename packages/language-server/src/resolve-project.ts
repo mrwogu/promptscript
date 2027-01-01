@@ -110,10 +110,16 @@ export async function resolveProject(
     const result = await resolver.resolve(entry);
     resolved.push({ result, warnings });
     for (const source of result.sources) sources.add(source);
-    for (const repository of result.unverified ?? []) unverified.add(repository);
+    // A resolver for an editor always has this list
+    for (const repository of result.unverified!) unverified.add(repository);
     for (const { code, message, location } of result.errors) {
-      const { file, line, column } = location ?? {};
-      const error = { code, message, file, line, column };
+      const error = {
+        code,
+        message,
+        file: location?.file,
+        line: location?.line,
+        column: location?.column,
+      };
       // Two entries can share a file
       errors.set(JSON.stringify(error), error);
     }

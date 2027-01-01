@@ -77,7 +77,6 @@ function isSurelyMissing(
   raw: string,
   { place, settings: { isComplete, registryPath, registries }, isNameKnown }: ProjectKnowledge
 ): boolean {
-  if (raw.includes('${')) return false;
   if (/^\.\.?\//.test(raw)) return true;
   const name = registryNameOf(raw);
   return (

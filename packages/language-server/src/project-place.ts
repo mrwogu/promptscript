@@ -29,13 +29,9 @@ export interface ProjectPlace {
  */
 export function realPathIn(workspace: string, path: string): string | undefined {
   if (!isInside(workspace, path) || !isReachedInRepository(path, workspace)) return undefined;
-  try {
-    const real = portableRealpathSync(path);
-    // The Git repository around the folder can be larger than the workspace
-    return isInside(portableRealpathSync(workspace), real) ? real : undefined;
-  } catch {
-    return undefined;
-  }
+  const real = portableRealpathSync(path);
+  // The Git repository around the folder can be larger than the workspace
+  return isInside(portableRealpathSync(workspace), real) ? real : undefined;
 }
 
 /** The config of a folder: its real path, or null for one which may not be read. */

@@ -88,6 +88,39 @@ describe('resolving a project', () => {
     expect((await resolve({ 'part.prs': META })).errors).toEqual([]);
   });
 
+  it('should say nothing about a registry file which is deleted while the project is resolved', async () => {
+    const name = 'registry/@core/base.prs';
+    const files = {
+      'promptscript.yaml': 'input: { entry: main.prs }',
+      'main.prs': `${META}@use @core/base\n`,
+      [name]: META,
+      'registry/.git/HEAD': 'x',
+    };
+    const before = await resolve(files, { [name]: META });
+    /** The open files. They are read when all entries are resolved, and the file is gone then. */
+    class DeletedLater extends Map<string, string> {
+      override [Symbol.iterator](): MapIterator<[string, string]> {
+        rmSync(join(root, name));
+        return super[Symbol.iterator]();
+      }
+    }
+    const texts = new DeletedLater();
+    texts.set(join(root, name), META);
+
+    const after = await resolveProject(
+      {
+        place: projectPlaceOf(join(root, 'main.prs'), [root])!,
+        texts,
+        machine: { cacheDir: join(base, 'cache'), replacesConfig: false, addsRegistries: false },
+      },
+      readProjectSettings
+    );
+
+    expect([...before.files.keys()]).toEqual([join(root, name)]);
+    expect([...after.files.keys()]).toEqual([]);
+    expect(after.errors).toEqual([]);
+  });
+
   describe('about an open file', () => {
     const CONFIG = 'input: { entry: main.prs }';
 
