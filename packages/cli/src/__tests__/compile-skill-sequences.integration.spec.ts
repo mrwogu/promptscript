@@ -126,6 +126,11 @@ describe('a sequence of compiles', () => {
     if (action === 'remove') {
       await source.remove();
       if (mode === 'none' && origin !== 'inline') {
+        // Without the yes of the user both copies stay
+        await expectSettled();
+        for (const directory of [UNIVERSAL, CLAUDE]) {
+          expect(existsSync(`${directory}/SKILL.md`), directory).toBe(true);
+        }
         expect(await compile({ force: true })).toBeUndefined();
       }
     } else if (action === 'move') {

@@ -617,7 +617,11 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       keepsManifest &&
       (leftOut.some(({ path }) => isRecordedFor(covered, manifest, path)) ||
         Object.keys(manifest?.files ?? {}).some(
-          (path) => installedSkills.includes(path) && isRecordedFor(covered, manifest, path)
+          (path) =>
+            installedSkills.includes(path) &&
+            // Compile keeps the record of a recovered copy
+            !manifest?.files[path]?.recovered &&
+            isRecordedFor(covered, manifest, path)
         ) ||
         staleFilesBelowLinks(found, outputRoot).length > 0);
     const changedLinks = await findChangedLinkedSkills(leftOut, linkedSkills, {

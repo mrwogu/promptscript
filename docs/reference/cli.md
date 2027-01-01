@@ -418,7 +418,8 @@ compile only when it matches `watch.include` and no pattern of `watch.exclude`. 
 not the vendored files in `.promptscript/vendor/`. When you set your own `watch.include`, add these
 files to it. To watch vendored files, set your own `watch.exclude` too.
 
-The `output.overwrite` setting applies the overwrite behavior of `--force` to conflicting files.
+The `output.overwrite` setting applies the overwrite behavior of `--force` to conflicting files,
+except for a copy of a skill whose original is gone: compile keeps it and warns.
 A configured `output.header` is added to generated Markdown after PromptScript metadata (and after
 YAML frontmatter when present) so generated-file detection and frontmatter remain valid.
 

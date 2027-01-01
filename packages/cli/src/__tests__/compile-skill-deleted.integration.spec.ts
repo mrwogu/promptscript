@@ -215,6 +215,9 @@ describe('the copy of a deleted skill without markers', () => {
 
     expect(await contents()).toEqual(before);
     expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(true);
+    // Also the yes of the user removes nothing of a skill which was changed
+    expect(await compile({ force: true })).toBeUndefined();
+    expect(await contents()).toEqual(before);
   });
 
   it.each<[string, () => Promise<unknown>]>([
@@ -389,7 +392,7 @@ describe('the copy of a deleted skill without markers', () => {
       await expectSettled();
       expect(await read(path)).toBe(copy);
       const manifest = JSON.parse(await read(GENERATED_MANIFEST_FILE)) as {
-        files: Record<string, { recovered?: true; source?: string }>;
+        files: Record<string, { recovered?: true; movedFrom?: string; source?: string }>;
       };
       expect(manifest.files[path]?.recovered).toBe(true);
       expect(manifest.files[path]?.source).toBeUndefined();
@@ -398,7 +401,11 @@ describe('the copy of a deleted skill without markers', () => {
       if (change === 'a user edit') {
         await write(path, own);
       } else {
-        delete manifest.files[path]?.recovered;
+        // An earlier release drops the fields which it does not know, from every record
+        for (const entry of Object.values(manifest.files)) {
+          delete entry.recovered;
+          delete entry.movedFrom;
+        }
         await write(GENERATED_MANIFEST_FILE, JSON.stringify(manifest));
       }
       await description('Later alpha');

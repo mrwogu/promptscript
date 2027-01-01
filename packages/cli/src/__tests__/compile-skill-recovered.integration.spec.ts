@@ -131,8 +131,11 @@ describe.each([
     await writeOtherSource();
     await config(['claude']);
 
-    await compile();
+    // With the overlay the copy of claude came from the moved skill, so compile can write it
+    const [code, said] = rest ? [undefined, 'Kept unmarked skill copies'] : [1, 'Cannot overwrite'];
+    expect(await compile()).toBe(code);
 
+    expect(printed()).toContain(said);
     expect(await read(SKILL)).toBe(moved);
     expect(await read(RESOURCE)).toBe('Reference.\n');
   });

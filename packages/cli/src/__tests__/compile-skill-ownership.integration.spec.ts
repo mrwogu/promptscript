@@ -205,20 +205,12 @@ describe('a skill source moved over its copy', () => {
     expect(await read(`${CLAUDE}/data/same.txt`)).toBe('Same.\r\n');
   });
 
-  it('is no stale file any more after a compile without it', async () => {
+  it('is no stale file after the compile which sees that its original is gone', async () => {
     await createProject(['claude']);
     await compile();
     await moveSource(CLAUDE);
     const before = await kept(CLAUDE);
     expect(await compile()).toBeUndefined();
-    const error = vi.mocked(console.error);
-    error.mockClear();
-    expect(await compile({ check: true })).toBe(1);
-    expect(error.mock.calls.join('\n')).toContain(WAY_BACK);
-
-    await rename(CLAUDE, 'aside');
-    expect(await compile()).toBeUndefined();
-    await rename('aside', CLAUDE);
 
     expect(await compile({ check: true })).toBeUndefined();
     expect(await compile()).toBeUndefined();

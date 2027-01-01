@@ -1343,7 +1343,7 @@ output:
 | ----------- | -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `baseDir`   | string   | `.`         | Base directory for generated output                                                                                                   |
 | `header`    | string   | -           | Header added to Markdown after PromptScript metadata and frontmatter, never to JSON, TOML, YAML or code                               |
-| `overwrite` | boolean  | `false`     | Overwrite conflicting user files without prompting, like `--force`                                                                    |
+| `overwrite` | boolean  | `false`     | Overwrite conflicting user files without prompting, like `--force`, but keep a `recovered` skill copy                                 |
 | `resources` | string[] | -           | Compile only these resource kinds (`agents`, `skills`, `commands`, `mcp`, `hooks`, `plugins`, `main`); `prs compile --resources` wins |
 | `markers`   | string   | `timestamp` | Generated file marker: `timestamp`, `static` or `none`                                                                                |
 | `manifest`  | boolean  | `true`      | Write `.promptscript-generated.json` in the output directory and remove stale generated files                                         |
@@ -1485,9 +1485,13 @@ if you do not need it. The same applies to an unedited copy while `@skills` or `
 `.prs` file still names the skill and leaves the body to `SKILL.md`.
 
 Once a compile has seen that the original of such a copy is gone, the manifest marks the files
-of its directory as `recovered`. The record is only for the removal which you confirm, at the
-question or with `--force`. It never lets compile overwrite a file, also when you later write a
-new skill at the old path, and it stays when you remove only the `SKILL.md`.
+of its directory as `recovered`, also in the directory of a target such as `.claude/skills`.
+A compile without `--force` does not overwrite such a file on its own, also when you later write
+a new skill at the old path. At a terminal it asks about each one. It removes it only after you confirm the question, and it asks again
+when the file changed in the meantime. `output.overwrite: true` keeps it too and warns. At the
+question about one file, "All" does not reach such a file, which is asked about on its own.
+`--force` is your yes for one run: it overwrites and removes these files. The record stays when
+you remove only the `SKILL.md`.
 When a `.prs` file or a registry also has the skill, `prs compile` reports a conflict instead
 and keeps the directory.
 `--force` writes the other content to `SKILL.md` and leaves the other files.

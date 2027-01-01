@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, posix, relative, resolve, win32 } from 'node:path';
@@ -264,7 +265,9 @@ async function withRecoveredCopies(
   outputRoot: string
 ): Promise<GeneratedManifest> {
   const copies = Object.entries(manifest.files).filter(
-    ([path, { origin }]) => origin === 'copy' && hasSkillFileName(path)
+    ([path, { origin }]) =>
+      // Also the copy in the folder of a tool, which has no origin
+      (origin === 'copy' || origin === undefined) && hasSkillFileName(path)
   );
   const folders = await Promise.all(
     copies.map(async ([path, { source }]) => {
@@ -280,19 +283,56 @@ async function withRecoveredCopies(
   const files = Object.entries(manifest.files).map(
     ([path, entry]): [string, GeneratedManifestEntry] => {
       if (!recovered.some((folder) => path.startsWith(folder))) return [path, entry];
-      const { source, ...rest } = entry;
-      return [
-        path,
-        { ...rest, origin: 'file', recovered: true, ...(source ? { movedFrom: source } : {}) },
-      ];
+      return [path, recoveredRecord(entry)];
     }
   );
   return { ...manifest, files: Object.fromEntries(files) };
 }
 
+/** The record which keeps a file only for the confirmed cleanup. */
+function recoveredRecord({ source, ...rest }: GeneratedManifestEntry): GeneratedManifestEntry {
+  return { ...rest, origin: 'file', recovered: true, ...(source ? { movedFrom: source } : {}) };
+}
+
 async function isExistingFile(path: string): Promise<boolean> {
   const found = await stat(path).catch(() => undefined);
   return found?.isFile() === true;
+}
+
+/** The folder of a recovered record: that of its skill, when the SKILL.md is listed. */
+function recoveredFolderOf(
+  files: Record<string, GeneratedManifestEntry>
+): (path: string) => string {
+  const skills = Object.entries(files)
+    .filter(([path, entry]) => entry.recovered && hasSkillFileName(path))
+    .map(([path]) => folderOf(path));
+  return (path) => skills.find((folder) => path.startsWith(folder)) ?? folderOf(path);
+}
+
+/**
+ * The paths which are only for the confirmed cleanup. An output of a folder whose skill this run
+ * reads from a recovered copy of the same original stays a generated file.
+ */
+export async function findRecoveredFiles(
+  manifest: GeneratedManifest,
+  sources: ReadSources,
+  outputRoot: string
+): Promise<Set<string>> {
+  const { files } = await withRecoveredCopies(manifest, outputRoot);
+  const root = await realpath(outputRoot).catch(() => outputRoot);
+  const view = { ...manifest, files };
+  const derived = Object.entries(files)
+    .filter(([path, { movedFrom }]) => {
+      if (movedFrom === undefined) return false;
+      const chosen = recoveryFromOriginal(path, movedFrom, view, sources, root);
+      return chosen !== undefined && chosen !== path;
+    })
+    .map(([path]) => folderOf(path));
+  return new Set(
+    Object.entries(files)
+      .filter(([path, entry]) => entry.recovered && !derived.some((dir) => path.startsWith(dir)))
+      .map(([path]) => path)
+  );
 }
 
 /**
@@ -932,10 +972,13 @@ export async function withoutReplacedSources(
 ): Promise<GeneratedManifest> {
   const read = new Set(await sourceKeys(sources.read, outputRoot));
   const orphaned = await findOrphanedCopies(manifest, sources, outputRoot, true);
+  const recovered = await findRecoveredFiles(manifest, sources, outputRoot);
   const replaced = Object.entries(manifest.files)
     .filter(
       ([path, entry]) =>
-        entry.recovered || (entry.origin === 'file' && !read.has(path)) || orphaned.has(path)
+        recovered.has(path) ||
+        (entry.origin === 'file' && !entry.recovered && !read.has(path)) ||
+        orphaned.has(path)
     )
     .map(([path]) => `${posix.dirname(path)}/`);
   const files = Object.entries(manifest.files).filter(
@@ -1179,10 +1222,8 @@ async function protectAmbiguousSkillCopies(
   );
   // Each file of a recovered folder needs the answer, also when its SKILL.md is gone
   const { files } = await withRecoveredCopies(manifest, outputRoot);
-  const recovered = Object.entries(files)
-    .filter(([path, entry]) => entry.recovered && hasSkillFileName(path))
-    .map(([path]) => folderOf(path))
-    .filter((folder) => stale.unchanged.some((path) => path.startsWith(folder)));
+  const folderFor = recoveredFolderOf(files);
+  const recovered = stale.unchanged.filter((path) => files[path]?.recovered).map(folderFor);
   const folders = [
     ...new Set([...recovered, ...candidates.filter((_, index) => ambiguous[index]).map(folderOf)]),
   ];
@@ -1385,6 +1426,8 @@ export interface SkillRunFacts {
   readonly markedBefore?: ReadonlySet<string>;
   /** Absolute paths of the files that keep their own line endings in this run */
   readonly ownLineEndings?: ReadonlySet<string>;
+  /** Copies which stay, as the manifest cannot tell that they are not the only files of a skill */
+  readonly keptCopies?: ReadonlySet<string>;
 }
 
 /**
@@ -1505,12 +1548,41 @@ export async function buildGeneratedManifest(
         ? withUsers(last, [user, ...users])
         : entry;
   });
-  await holdRecoveredRecords(files, previous, outputRoot, new Set(tracked.map(({ path }) => path)));
+  const planned = new Set(tracked.map(({ path }) => path));
+  await holdRecoveredRecords(files, previous, outputRoot, planned);
+  await recordKeptCopies(files, facts.keptCopies, planned, outputRoot);
   return files;
 }
 
 /**
+ * An earlier release removes a kept copy as stale, unless its record says that it is a file. A
+ * copy whose source is there stays as it is, as this run or the next one can write it again.
+ */
+async function recordKeptCopies(
+  files: Record<string, GeneratedManifestEntry>,
+  keptCopies: ReadonlySet<string> = new Set(),
+  planned: ReadonlySet<string>,
+  outputRoot: string
+): Promise<void> {
+  const paths = [...keptCopies].filter((path) => files[path] && !planned.has(path));
+  const folders = await Promise.all(
+    paths.filter(hasSkillFileName).map(async (path) => {
+      const source = files[path]?.source;
+      const hasSource = source && (await isExistingFile(resolve(outputRoot, source)));
+      return hasSource ? undefined : folderOf(path);
+    })
+  );
+  for (const path of paths) {
+    if (folders.some((folder) => folder !== undefined && path.startsWith(folder))) {
+      files[path] = recoveredRecord(files[path]!);
+    }
+  }
+}
+
+/**
  * Keep each record of a recovered folder for the confirmed cleanup, also in an installed skill.
+ * A file which the user removed stays listed, so the folder counts as changed. Below a link the
+ * files belong to another place, so there the records go.
  * Where this run has generated the SKILL.md, the skill has a source again: the other files of
  * an earlier recovery lose their record, so nothing removes them.
  */
@@ -1523,26 +1595,26 @@ async function holdRecoveredRecords(
   if (!previous) return;
   const { files: records } = await withRecoveredCopies(previous, outputRoot);
   const written = [...generated].filter(hasSkillFileName).map(folderOf);
+  const folderFor = recoveredFolderOf(records);
   await Promise.all(
     Object.entries(records)
       .filter(([path, entry]) => entry.recovered && !generated.has(path))
       .map(async ([path, entry]) => {
         if (written.some((folder) => path.startsWith(folder))) {
           if (previous.files[path]?.recovered) delete files[path];
-        } else if (await isRecoveredOnDisk(path, outputRoot)) {
+        } else if (await isKeptFolder(folderFor(path), outputRoot)) {
           files[path] = entry;
         }
       })
   );
 }
 
-/**
- * A recovered record stays with its file, and that of a SKILL.md with the folder. Below a link
- * the file belongs to another place, so there the record goes.
- */
-async function isRecoveredOnDisk(path: string, outputRoot: string): Promise<boolean> {
-  if (!(await hasUnchangedFolderNames(path, outputRoot))) return false;
-  return hasSkillFileName(path) || (await isFileOnDisk(resolve(outputRoot, path)));
+/** Whether the folder of a record is still there and is not a link now. */
+async function isKeptFolder(folder: string, outputRoot: string): Promise<boolean> {
+  return (
+    existsSync(resolve(outputRoot, folder)) &&
+    (await hasUnchangedFolderNames(`${folder}SKILL.md`, outputRoot))
+  );
 }
 
 /** The source field of a copy: the file of this run, or the one recorded before. */
