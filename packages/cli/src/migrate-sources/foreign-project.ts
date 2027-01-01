@@ -1,11 +1,13 @@
-import { resolve } from 'node:path';
+import { posix, resolve } from 'node:path';
 import type { TargetEntry } from '@promptscript/core';
+import { stripControlCharacters } from '../commands/release/git.js';
 import { ConsoleOutput } from '../output/console.js';
 import type { CliServices } from '../services.js';
 import { parseTargetEntries, type ParsedTarget } from '../utils/target-config.js';
 import type { PlannedFile } from '../utils/write-plan.js';
 import type { ForeignBlock } from './foreign-blocks.js';
 import type { ToolPermissions } from './foreign-permissions.js';
+import type { OldFile } from './old-files.js';
 import {
   canCommandHaveSecret,
   canHaveSecret,
@@ -59,6 +61,8 @@ export function byFullPath(onlyFor: RulePlan['onlyFor'], cwd: string): RulePlan[
 /** What the other project holds beside its rule files, for the targets of the migrated one. */
 export interface ForeignProject {
   toolName: string;
+  /** The folder with the sources, such as `.ruler` */
+  folder: string;
   /** Targets of the other tool, and targets which need a setting to stay without something */
   targets: TargetEntry[];
   /** Rules for what the agent may do, for the claude target */
@@ -70,11 +74,17 @@ export interface ForeignProject {
   /** Whether a file has a list of targets, which counts only from a syntax version on */
   hasTargetLists: boolean;
   blocks: ForeignBlock[];
+  /** Files with rules which the tool has written, and which a compile can leave there */
+  oldFiles: OldFile[];
+  /** What the tool writes for everybody who reads it: `AGENTS.md` or `.agents/skills` */
+  sharedOutputs: SharedOutput[];
   /** What is changed or left out, for the user to read */
   notes: string[];
   /** What to do after the first compile */
   nextSteps: string[];
 }
+
+export type SharedOutput = 'AGENTS.md' | '.agents/skills';
 
 export interface McpServer {
   transport: 'stdio' | 'http' | 'sse';
@@ -139,11 +149,14 @@ export function linkedProject(toolName: string, dir: string): ForeignSource {
     read: () =>
       Promise.resolve({
         toolName,
+        folder: dir,
         targets: [],
         files: [],
         agentLimits: {},
         hasTargetLists: false,
         blocks: [],
+        oldFiles: [],
+        sharedOutputs: [],
         notes: [],
         nextSteps: [],
       }),
@@ -214,7 +227,7 @@ export function unreadNotes(
   return left.length > 0 ? [`These files were not read: ${left.join(', ')}.`] : [];
 }
 
-/** A copy with the same bytes. A script of a skill stays executable. */
+/** A copy with the same bytes and the rights of its source. The user can read and edit it. */
 export async function copyOf(
   from: string,
   to: string,
@@ -222,8 +235,7 @@ export async function copyOf(
 ): Promise<PlannedFile> {
   const content = await services.fs.readFile(from);
   const stat = await services.fs.lstat?.(from);
-  const isExecutable = stat !== undefined && (stat.mode & 0o111n) !== 0n;
-  return { path: to, content, ...(isExecutable ? { mode: 0o755 } : {}) };
+  return { path: to, content, ...(stat ? { mode: (Number(stat.mode) & 0o777) | 0o600 } : {}) };
 }
 
 const SERVER_KEYS = new Set([
@@ -367,6 +379,13 @@ const ESCAPES: Record<string, string> = {
   '\t': String.raw`\t`,
 };
 
+/** A path as one word of a printed command. */
+export function shellPath(path: string): string {
+  if (/^[\w./@:+-]+$/.test(path)) return path;
+  const text = path.replaceAll("'", String.raw`'\''`);
+  return `'${text}'`;
+}
+
 export function quoted(text: string): string {
   return `"${text.replaceAll(/["\\\n\r\t]/g, (char) => ESCAPES[char]!)}"`;
 }
@@ -400,6 +419,11 @@ export function targetNames(source: { targets: TargetEntry[] }): string[] {
   return parseTargetEntries(source.targets).map(({ name }) => name);
 }
 
+/** A path of a config as a compile writes it, so `AGENTS.md` for `./AGENTS.md`. */
+export function plainPath(path: string): string {
+  return posix.join(path.replaceAll('\\', '/'), '.');
+}
+
 /** Whether a file exists and is no link, which could lead out of the project. */
 export async function isOwnFile(path: string, services: CliServices): Promise<boolean> {
   if (!services.fs.existsSync(path)) return false;
@@ -429,11 +453,23 @@ export function printRulesOnly({ toolName }: ForeignSource): void {
   );
 }
 
+/** The names in a warning are of files which anybody can have made. */
+export function printWarnings(warnings: readonly string[]): void {
+  for (const warning of warnings) ConsoleOutput.warn(stripControlCharacters(warning));
+}
+
+/** The same for warnings with lines to copy. */
+export function printWarningsWithLines(warnings: readonly string[]): void {
+  for (const warning of warnings) {
+    ConsoleOutput.warn(warning.split('\n').map(stripControlCharacters).join('\n'));
+  }
+}
+
 export function printForeignNotes({ notes }: { notes: string[] }): void {
-  for (const note of notes) ConsoleOutput.warn(note);
+  printWarnings(notes);
 }
 
 export function printForeignSteps(project: ForeignProject): void {
   ConsoleOutput.newline();
-  for (const step of project.nextSteps) ConsoleOutput.info(step);
+  for (const step of project.nextSteps) ConsoleOutput.info(stripControlCharacters(step));
 }

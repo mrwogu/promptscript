@@ -140,6 +140,8 @@ export interface BuildCompilationDiffOptions {
   overwrite?: boolean;
   /** Settings files which another build of the config can write too */
   sharedSettings?: ReadonlySet<string>;
+  /** Files of a recovered copy, whose mode compile keeps */
+  recovered?: ReadonlySet<string>;
 }
 
 interface MarkerMetadata {
@@ -556,7 +558,7 @@ export async function buildCompilationDiff(
         options.sharedSettings?.has(output.path)
       );
       const modeDrift = isExecutableBitDrift(output.mode, outputPath);
-      const modeChanged = modeDrift && !output.modeAdvisory;
+      const modeChanged = modeDrift && !output.modeAdvisory && !options.recovered?.has(output.path);
       if (modeDrift && output.modeAdvisory) {
         warnings.push({ code: 'DIFF0005', message: `Executable bit differs (advisory): ${path}` });
       }

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { existsSync } from 'node:fs';
 import { rm, symlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { diffCommand } from '../commands/diff.js';
@@ -28,11 +29,25 @@ const occurrences = (text: string): number => text.split('One').length - 1;
 useCompileHooks();
 
 describe('a skill with an appended text', () => {
-  it('does not grow when only its generated copy is left', async () => {
+  it('keeps its appended body until removal is confirmed with --force', async () => {
+    await createProject('codex');
+    await write(LOCAL, SOURCE);
+    await compile();
+    await rm('.promptscript/skills', { recursive: true });
+
+    expect([await compile(), await compile()]).toEqual([undefined, undefined]);
+    expect(occurrences(await read(UNIVERSAL))).toBe(1);
+
+    expect(await compile({ force: true })).toBeUndefined();
+    expect(existsSync(UNIVERSAL)).toBe(false);
+  });
+
+  it('does not grow when only its generated copy is left, with a file of the user', async () => {
     await createProject('codex');
     await write(LOCAL, SOURCE);
     const codes = [await compile()];
     await rm('.promptscript/skills', { recursive: true });
+    await write('.agents/skills/alpha/notes.md', 'Mine.\n');
 
     codes.push(await compile(), await compile(), await compile());
 

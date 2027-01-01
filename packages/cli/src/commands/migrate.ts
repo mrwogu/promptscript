@@ -32,7 +32,10 @@ import {
 import {
   printForeignNotes,
   printForeignSteps,
+  printWarnings,
+  printWarningsWithLines,
   printRulesOnly,
+  shellPath,
   targetNames,
   type ForeignProject,
   type ForeignSource,
@@ -61,13 +64,17 @@ import {
 } from '../migrate-sources/project-facts.js';
 import {
   folderNotes,
+  installedSkillNotes,
+  sharedOutputNotes,
   unwrittenNotes,
   versionNotes,
   withoutOffKinds,
   withoutUnlimitedAgents,
 } from '../migrate-sources/foreign-targets.js';
+import { folderMentions, oldFileSteps, rulesInMainFile } from '../migrate-sources/old-files.js';
 import { permissionWarnings } from '../migrate-sources/foreign-permissions.js';
 import { defaultTargets, getSkillWrites, initCommand, selectMigrationStrategy } from './init.js';
+import { stripControlCharacters } from './release/git.js';
 import { CONFIG_FILES } from '../config/loader.js';
 import { loadUserAndSystemConfig } from '../config/user-config.js';
 import { parseConfigYaml } from '../config/env-yaml.js';
@@ -100,12 +107,12 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
   try {
     validateOptions(options);
 
-    const detection = await detectAITools(services);
+    const configPath = findProjectConfig(services);
+    const detection = await detectAITools(services, () => importPlaces(configPath, services));
     const found = selectRequestedCandidates(detection, options.files);
     // Named files are all that the user wants
     const isWhole = !options.files?.length;
     const foreign = isWhole ? detection.foreign : undefined;
-    const configPath = findProjectConfig(services);
     // Without a config `init` leaves them out, when it knows the targets
     const ownConfig =
       detection.foreign && configPath ? await readProjectConfig(configPath, services) : undefined;
@@ -209,7 +216,9 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
     const writes = await onCurrentFiles(planned, services);
     if (foreign && strategy === 'llm') printRulesOnly(foreign);
     if (foreign) printForeignNotes(foreign);
-    if (project) printForeignNotes(project);
+    if (project) {
+      printForeignNotes({ notes: [...project.notes, ...folderMentions(project, planned)] });
+    }
 
     if (!isGitRepo(services)) {
       ConsoleOutput.warn('Not a git repository. Changes are not version-controlled.');
@@ -273,9 +282,13 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
     }
 
     ConsoleOutput.newline();
-    ConsoleOutput.muted('Run: prs validate --strict');
-    ConsoleOutput.muted('Run: prs compile --dry-run');
-    if (project) printForeignSteps(project);
+    const { validate, compile } = nextCommands(config, entryPaths);
+    ConsoleOutput.muted(`Run: ${validate} --strict`);
+    ConsoleOutput.muted(`Run: ${compile} --dry-run`);
+    if (project) {
+      const nextSteps = project.nextSteps.map((step) => step.replaceAll('prs compile', compile));
+      printForeignSteps({ ...project, nextSteps });
+    }
   } catch (error) {
     if (error instanceof Error && error.name === 'ExitPromptError') {
       ConsoleOutput.info('Migration cancelled. No files changed.');
@@ -419,6 +432,31 @@ function getConfiguredTargetEntries(config: PromptScriptConfig): TargetEntry[] {
   return entries;
 }
 
+/** The commands for the next steps. Without targets at the top only the builds can compile. */
+function nextCommands(
+  { targets, builds = {} }: PromptScriptConfig,
+  entryPaths: readonly string[]
+): { validate: string; compile: string } {
+  const isOnlyBuilds = !targets?.length && Object.keys(builds).length > 0;
+  if (!isOnlyBuilds) return { validate: 'prs validate', compile: 'prs compile' };
+  return {
+    validate: `prs validate ${entryPaths.map(shellPath).join(' ')}`,
+    compile: 'prs compile --all-builds',
+  };
+}
+
+/** The line which imports the file of `prs import`, for each entry file of a project. */
+async function importPlaces(
+  configPath: string | undefined,
+  services: CliServices
+): Promise<string[]> {
+  if (!configPath) return [];
+  const entryPaths = getMigrationEntryPaths(await readProjectConfig(configPath, services));
+  return entryPaths.map(
+    (path) => `"@use ${toUsePath(path, '.promptscript/imported.prs')}" to ${path}`
+  );
+}
+
 function getMigrationEntryPaths(config: PromptScriptConfig): string[] {
   const input: unknown = config.input;
   if (
@@ -465,12 +503,6 @@ function extractTargetNames(targets: TargetEntry[]): AIToolTarget[] {
   return Array.from(new Set(names));
 }
 
-function printWarnings(warnings: string[]): void {
-  for (const warning of warnings) {
-    ConsoleOutput.warn(warning);
-  }
-}
-
 async function createStaticMigrationWrites(
   candidates: MigrationCandidate[],
   config: PromptScriptConfig,
@@ -485,10 +517,11 @@ async function createStaticMigrationWrites(
     throw new Error('Project entries cannot be inside the reserved migration output directory');
   }
   const { blocks, copies } = await foreignParts(foreign, targets, config, facts, services);
-  const rules =
+  const { rules, inMainFile } =
     candidates.length > 0
       ? await importedRules(candidates, config, targets, context, services)
-      : [];
+      : { rules: [], inMainFile: [] };
+  foreign?.nextSteps.push(...oldFileSteps(foreign, targets, inMainFile));
   const files = [...rules, ...blocks];
   const hasTargetLists = foreign?.hasTargetLists === true && copies.length > 0;
   const copiesSyntax = syntaxOfCopies(copies.map(({ path }) => path));
@@ -525,16 +558,18 @@ async function foreignParts(
   services: CliServices
 ): Promise<{ blocks: PlannedWrite[]; copies: PlannedFile[] }> {
   if (!foreign) return { blocks: [], copies: [] };
-  const warnings = [
-    ...missingTargets(foreign, targets),
-    ...permissionWarnings(foreign.toolName, foreign.permissions, targets),
-    ...(await folderNotes(targets, services)),
-  ];
+  const warnings = [...missingTargets(foreign, targets), ...(await folderNotes(targets, services))];
   const allowed = withoutOffKinds(foreign, targets, warnings);
   const { files } = withoutUnlimitedAgents(allowed, targets, warnings);
   const written = { ...foreign, files };
-  warnings.push(...versionNotes(written, targets), ...unwrittenNotes(written, targets));
+  warnings.push(
+    ...versionNotes(written, targets),
+    ...unwrittenNotes(written, targets),
+    ...sharedOutputNotes(written, targets),
+    ...(await installedSkillNotes(written, targets, services))
+  );
   const blocks = withoutOwnEntries(foreign.blocks, facts, warnings);
+  printWarningsWithLines(permissionWarnings(foreign.toolName, foreign.permissions, targets));
   printWarnings(warnings);
   return {
     copies: [...files, ...filesOfBlocks(blocks)],
@@ -600,14 +635,20 @@ interface RuleContext {
   onlyFor: RulePlan['onlyFor'];
 }
 
-/** The rules as `.prs` files, with their entry `project.prs`. */
+interface ImportedRules {
+  /** The `.prs` files, with their entry `project.prs` */
+  rules: PlannedWrite[];
+  /** The sources whose text goes to the main file of each target */
+  inMainFile: string[];
+}
+
 async function importedRules(
   candidates: MigrationCandidate[],
   config: PromptScriptConfig,
   targets: ParsedTarget[],
   { facts, onlyFor }: RuleContext,
   services: CliServices
-): Promise<PlannedWrite[]> {
+): Promise<ImportedRules> {
   const paths = candidates.map((candidate) => resolve(services.cwd, candidate.path));
   const options = {
     projectName: config.id,
@@ -630,12 +671,14 @@ async function importedRules(
   if (!result.files.get('project.prs')) {
     throw new Error('Importer did not produce a project entry file');
   }
-  return [...result.files].map(([fileName, content]) => {
+  const rules = [...result.files].map(([fileName, content]) => {
     if (fileName.includes('/') || fileName.includes('\\') || fileName.includes('..')) {
       throw new Error(`Importer returned unsafe output path: ${fileName}`);
     }
     return { path: `${MIGRATED_DIR}/${fileName}`, content: markedMigration(content) };
   });
+  const sources = candidates.map(({ path }) => path);
+  return { rules, inMainFile: rulesInMainFile(sources, result.scopedRules, services.cwd) };
 }
 
 /** The new text of an entry that imports the migrated files, or undefined to leave it. */
@@ -808,14 +851,16 @@ function deduplicateWrites(writes: PlannedWrite[]): PlannedWrite[] {
 function printWriteSummary(result: WritePlanResult, dryRun: boolean): void {
   ConsoleOutput.newline();
   ConsoleOutput.stats(dryRun ? 'Planned changes:' : 'Changed files:');
-  for (const path of result.created) {
+  const created = result.created.map(stripControlCharacters);
+  const updated = result.updated.map(stripControlCharacters);
+  for (const path of created) {
     if (dryRun) {
       ConsoleOutput.dryRun(`create ${path}`);
     } else {
       ConsoleOutput.success(path);
     }
   }
-  for (const path of result.updated) {
+  for (const path of updated) {
     if (dryRun) {
       ConsoleOutput.dryRun(`update ${path}`);
     } else {
@@ -823,6 +868,6 @@ function printWriteSummary(result: WritePlanResult, dryRun: boolean): void {
     }
   }
   for (const path of result.unchanged) {
-    ConsoleOutput.unchanged(path);
+    ConsoleOutput.unchanged(stripControlCharacters(path));
   }
 }

@@ -163,7 +163,9 @@ export function claudePermissions(json: Table, notes: string[]): ToolPermissions
       } else if (known === 'allow') {
         allowed.push({ group: groupOf(category), rule: claudeRule(category, pattern) });
       } else {
-        result[known!] = [...(result[known!] ?? []), claudeRule(category, pattern)];
+        const rules = result[known!] ?? [];
+        rules.push(claudeRule(category, pattern));
+        result[known!] = rules;
       }
     }
   }
@@ -203,8 +205,9 @@ function ruleProblem(category: string, pattern: string, action: unknown): string
   // Without the wildcards, because `--token *` has no value
   if (canHaveSecret(pattern.replaceAll('*', ''))) {
     return (
-      `A permission of ${category} was not taken, because its pattern has a literal secret or a ` +
-      'webhook address. Write the rule again without it.'
+      `A permission of ${category} was not taken, because its pattern can have a literal secret or ` +
+      'a webhook address. Write the rule again without it, or add it to settings.permissions of the ' +
+      'claude target yourself.'
     );
   }
   // A compile puts the value of the variable there, and without one the rule gets wider
