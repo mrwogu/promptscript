@@ -90,6 +90,22 @@ describe('prs hooks with a settings file of the user', () => {
     }
   );
 
+  it.each(['install', 'uninstall'] as const)(
+    'keeps a legacy Factory command in another event on %s',
+    async (action) => {
+      const own = { hooks: [{ type: 'command', command: 'prs hook post-edit' }] };
+      await write('.factory/settings.json', JSON.stringify({ hooks: { preToolUse: [own] } }));
+
+      await hooksCommand(action, 'factory');
+
+      const events = JSON.parse(await readFile(file('.factory/hooks.json'), 'utf8')) as {
+        PreToolUse: unknown[];
+      };
+      expect(events.PreToolUse[0]).toEqual(own);
+      expect(events.PreToolUse).toHaveLength(action === 'install' ? 2 : 1);
+    }
+  );
+
   it('should install into and uninstall from a file with a byte order mark', async () => {
     await write('.claude/settings.json', '\uFEFF{"model":"mine"}');
 

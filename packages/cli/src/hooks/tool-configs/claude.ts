@@ -1,10 +1,16 @@
 import type { ToolHookConfig } from './types.js';
 
-const PROMPTSCRIPT_HOOK_COMMAND =
-  /^(?:[A-Za-z0-9._~:/\\-]+[\\/])?prs(?:\.cmd)? hook (?:pre-edit|post-edit)(?:\s+# promptscript-generated:[A-Za-z0-9._-]+)?$/;
+type HookAction = 'pre-edit' | 'post-edit';
 
-export function isPromptScriptHookCommand(command: string): boolean {
-  return PROMPTSCRIPT_HOOK_COMMAND.test(command.trim());
+// Older versions wrote an absolute CLI path. A relative path belongs to the user.
+const PROMPTSCRIPT_HOOK_COMMAND =
+  /^(?:prs|(?:[A-Za-z]:)?[\\/](?:[A-Za-z0-9._~:/\\-]+[\\/])?(?:prs(?:\.cmd)?|@promptscript[\\/]cli[\\/]bin[\\/]prs\.js)) hook (pre-edit|post-edit)(?:\s+# promptscript-generated:[A-Za-z0-9._-]+)?$/;
+
+export function isPromptScriptHookCommand(command: string, action?: HookAction): boolean {
+  // The old installer fell back to bare prs for temporary package manager paths.
+  if (command.includes('pnpm') || /node_modules[\\/]\.bin[\\/]/.test(command)) return false;
+  const match = PROMPTSCRIPT_HOOK_COMMAND.exec(command.trim());
+  return match !== null && (action === undefined || match[1] === action);
 }
 
 /** Words which can stand before the program of a command: variables, runners, shells. */
@@ -17,11 +23,18 @@ const CALL_PROGRAM = String.raw`(?:"(?:[^"]*[\\/])?${CALL_NAME}"|'(?:[^']*[\\/])
  * Whether a command runs `prs hook <action>` in any form, the user's own included.
  * Looser than what may be removed: `install` must not add a second hook next to it.
  */
-export function callsPromptScriptHook(command: string): boolean {
+export function callsPromptScriptHook(command: string, action?: HookAction): boolean {
   const call = new RegExp(
-    String.raw`^\s*(?:\(\s*)?${CALL_PREFIX}${CALL_PROGRAM}["']?\s+hook\s+(?:pre-edit|post-edit)(?![\w-])`
+    String.raw`^\s*(?:\(\s*)?${CALL_PREFIX}${CALL_PROGRAM}["']?\s+hook\s+${action ?? '(?:pre-edit|post-edit)'}(?=$|[\s)"'<>])`
   );
-  return command.split(/&&|\|\||[;|&\n]/).some((part) => call.test(part));
+  // A quoted or escaped separator is part of an argument, not another command.
+  let start = 0;
+  for (const token of command.matchAll(/\\.|'[^']*'|"(?:\\.|[^"\\])*"|[;|&\n]/g)) {
+    if (token[0].length !== 1) continue;
+    if (call.test(command.slice(start, token.index))) return true;
+    start = token.index + 1;
+  }
+  return call.test(command.slice(start));
 }
 
 /** The commands of a hook entry: a group of handlers, one handler, or an argument list. */
@@ -33,32 +46,11 @@ export function hookCommands(entry: unknown): string[] {
   return Array.isArray(command) ? [command.join(' ')] : [];
 }
 
-/** Whether an entry already runs one of our hooks, so `install` must not add a second one. */
-export function runsPromptScriptHook(entry: unknown): boolean {
-  return hookCommands(entry).some(callsPromptScriptHook);
+export function isPrsHookEntry(entry: unknown, action?: HookAction): boolean {
+  return hookCommands(entry).some((command) => callsPromptScriptHook(command, action));
 }
 
-/**
- * Returns true if the given hook array entry contains a PromptScript hook
- * command, indicating it was installed by PromptScript.
- */
-export function isPrsHookEntry(entry: unknown): boolean {
-  if (typeof entry !== 'object' || entry === null) {
-    return false;
-  }
-  const obj = entry as Record<string, unknown>;
-  const hooks = obj['hooks'];
-  if (!Array.isArray(hooks)) {
-    return false;
-  }
-  return hooks.some((h: unknown) => {
-    if (typeof h !== 'object' || h === null) return false;
-    const hook = h as Record<string, unknown>;
-    return typeof hook['command'] === 'string' && isPromptScriptHookCommand(hook['command']);
-  });
-}
-
-export function removePromptScriptHooks(entry: unknown): unknown | undefined {
+export function removePromptScriptHooks(entry: unknown, action?: HookAction): unknown | undefined {
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
     return entry;
   }
@@ -66,7 +58,8 @@ export function removePromptScriptHooks(entry: unknown): unknown | undefined {
   const object = entry as Record<string, unknown>;
   const hooks = object['hooks'];
   if (!Array.isArray(hooks)) {
-    return typeof object['command'] === 'string' && isPromptScriptHookCommand(object['command'])
+    return typeof object['command'] === 'string' &&
+      isPromptScriptHookCommand(object['command'], action)
       ? undefined
       : entry;
   }
@@ -74,7 +67,7 @@ export function removePromptScriptHooks(entry: unknown): unknown | undefined {
   const remaining = hooks.filter((hook) => {
     if (typeof hook !== 'object' || hook === null || Array.isArray(hook)) return true;
     const command = (hook as Record<string, unknown>)['command'];
-    return typeof command !== 'string' || !isPromptScriptHookCommand(command);
+    return typeof command !== 'string' || !isPromptScriptHookCommand(command, action);
   });
   if (remaining.length === hooks.length) return entry;
   // A field which install does not write belongs to the user, so its group stays
@@ -135,8 +128,8 @@ export const claudeConfig: ToolHookConfig = {
     const preToolUse = getHookArray(hooksSection, 'PreToolUse');
     const postToolUse = getHookArray(hooksSection, 'PostToolUse');
 
-    const preAlreadyInstalled = preToolUse.some(isPrsHookEntry);
-    const postAlreadyInstalled = postToolUse.some(isPrsHookEntry);
+    const preAlreadyInstalled = preToolUse.some((entry) => isPrsHookEntry(entry, 'pre-edit'));
+    const postAlreadyInstalled = postToolUse.some((entry) => isPrsHookEntry(entry, 'post-edit'));
 
     const newPreToolUse = preAlreadyInstalled
       ? preToolUse
@@ -166,11 +159,11 @@ export const claudeConfig: ToolHookConfig = {
       hooks: {
         ...hooksSection,
         PreToolUse: preToolUse.flatMap((entry) => {
-          const cleaned = removePromptScriptHooks(entry);
+          const cleaned = removePromptScriptHooks(entry, 'pre-edit');
           return cleaned === undefined ? [] : [cleaned];
         }),
         PostToolUse: postToolUse.flatMap((entry) => {
-          const cleaned = removePromptScriptHooks(entry);
+          const cleaned = removePromptScriptHooks(entry, 'post-edit');
           return cleaned === undefined ? [] : [cleaned];
         }),
       },
