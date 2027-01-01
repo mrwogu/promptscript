@@ -256,6 +256,14 @@ export function canHaveSecret(text: string, commands?: readonly string[]): boole
 const NAMED_ARGUMENT = /^([\w.-]+)[=:]([\s\S]*)$/;
 const NAME_ARGUMENT = /^(?:-[\w.-]+|(?:api[_-]?)?(?:key|token|secret|password))$/i;
 
+/** An argument with a separator as one word, so the options behind it count for the same program */
+function oneWordEach(parts: readonly string[]): string {
+  return parts
+    .map(masked)
+    .map((part) => (SEPARATORS.test(part) ? part.replaceAll(/[;&|()`\s]/g, '-') : part))
+    .join(' ');
+}
+
 /** Whether a command can have a literal secret. The whole of an argument is a value. */
 export function canCommandHaveSecret(parts: readonly string[]): boolean {
   const line = parts.join(' ');
@@ -264,7 +272,7 @@ export function canCommandHaveSecret(parts: readonly string[]): boolean {
   const quoted = /["']/.test(line)
     ? String.raw`\ ${line}`
     : parts.map((part) => (SEPARATORS.test(part) ? `"${part}"` : part)).join(' ');
-  if (canHaveSecret(line, [quoted])) return true;
+  if (canHaveSecret(line, [quoted]) || hasKnownPassword(oneWordEach(parts))) return true;
   if (hasShortPassword(parts.map(masked))) return true;
   return parts.some((part, index) => {
     const [, name = part, own] = NAMED_ARGUMENT.exec(part) ?? [];
