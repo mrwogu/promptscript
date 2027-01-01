@@ -132,7 +132,8 @@ The hover shows places only, never the value of another file. For a file of a re
 of the repository, without the address.
 
 This is only for a text, a number, `true` or `false`. Blocks, objects, lists and `"""` texts can be merged
-of parts from many places. There is also nothing when the project has errors, when the editor does
+of parts from many places. The hover says nothing when it is not sure, for example when the
+history does not tell which place was replaced. There is also nothing when the project has errors, when the editor does
 not know all of its configuration, or when the entries of `builds` give different answers. For the
 whole history, also of merged values, use [`prs explain`](../reference/cli.md).
 

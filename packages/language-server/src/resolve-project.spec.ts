@@ -319,6 +319,32 @@ describe('resolving a project', () => {
       });
     });
 
+    it.each([
+      ['1.4.0', '1.4.0', {}, {}],
+      ['1.6.0', '1.4.0', {}, {}],
+      [
+        '1.6.0',
+        '1.6.0',
+        { code: '**Set here.** It replaces `deep.prs:3`.' },
+        { code: '**Not used here.** The value comes from `base.prs:4`.' },
+      ],
+    ])(
+      'should name only the place which is used for two equal values: main file with %s, its parent with %s',
+      async (syntax, parentSyntax, inBase, inDeep) => {
+        const metaOf = (version: string): string => `@meta { id: "t" syntax: "${version}" }\n`;
+        const files = {
+          'main.prs': `${metaOf(syntax)}@inherit ./base\n`,
+          'base.prs': `${metaOf(parentSyntax)}@use ./deep\n@standards {\n  code: "a"\n}\n`,
+          'deep.prs': `${metaOf(parentSyntax)}@standards {\n  code: "a"\n}\n`,
+        };
+
+        expect([await told('base.prs', files), await told('deep.prs', files)]).toEqual([
+          inBase,
+          inDeep,
+        ]);
+      }
+    );
+
     it('should name the last replaced place first, and only some of many', async () => {
       const extend = (value: number): string => `@extend standards { code!: "${value}" }\n`;
       const main = `${META}@use ./base\n${[1, 2, 3, 4, 5, 6].map(extend).join('')}@extend standards { "code"!: "7" }\n`;
@@ -386,25 +412,33 @@ describe('resolving a project', () => {
       expect([entries, missing, config]).toEqual([{}, {}, {}]);
     });
 
-    it.each([
+    it.for<[string, string, string | undefined]>([
       ['which is there', 'other.prs', '**Not used here.** The value comes from `main.prs:4`.'],
       ['out of the workspace', '../other.prs', undefined],
       ['which is missing', 'missing.prs', undefined],
       ['which links out of the workspace', 'linked.prs', undefined],
       ['which is too large', 'large.prs', undefined],
-    ])('should tell which place wins only with each entry: one %s', async (_, entry, code) => {
-      const main = `${META}@inherit ./base\n@standards {\n  code: "b"\n}\n`;
-      const config = `builds: { a: { entry: main.prs }, b: { entry: ${entry} } }`;
-      writeFileSync(join(base, 'other.prs'), META);
-      symlinkSync(join(base, 'other.prs'), join(root, 'linked.prs'));
-      const files = {
-        'main.prs': main,
-        'other.prs': META,
-        'large.prs': `${META}#${' '.repeat(1024 * 1024)}`,
-      };
+    ])(
+      'should tell which place wins only with each entry: one %s',
+      async ([, entry, code], { skip }) => {
+        const isLinked = entry === 'linked.prs';
+        skip(
+          isLinked && process.platform === 'win32',
+          'a symbolic link needs more rights on Windows'
+        );
+        const main = `${META}@inherit ./base\n@standards {\n  code: "b"\n}\n`;
+        const config = `builds: { a: { entry: main.prs }, b: { entry: ${entry} } }`;
+        writeFileSync(join(base, 'other.prs'), META);
+        if (isLinked) symlinkSync(join(base, 'other.prs'), join(root, entry));
+        const files = {
+          'main.prs': main,
+          'other.prs': META,
+          'large.prs': `${META}#${' '.repeat(1024 * 1024)}`,
+        };
 
-      expect((await told('base.prs', files, config))['code']).toBe(code);
-    });
+        expect((await told('base.prs', files, config))['code']).toBe(code);
+      }
+    );
 
     it.each([
       ['a repository', repositoryOf('base/a.prs'), '`base/a.prs:3` of a repository (not verified)'],
