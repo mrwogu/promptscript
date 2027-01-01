@@ -328,6 +328,8 @@ export interface ValidateOptions extends ValidatorConfig {
 export interface ValidationMessage {
     location?: SourceLocation;
     message: string;
+    // @internal
+    placeholders?: readonly string[];
     ruleId: string;
     ruleName: string;
     severity: Severity;

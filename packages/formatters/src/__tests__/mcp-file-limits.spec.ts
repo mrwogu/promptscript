@@ -78,6 +78,18 @@ describe.each([
   });
 });
 
+describe('the warning for patterns of disabled tools', () => {
+  it.each([
+    [['get_*'], '("get_*")'],
+    [['q7w8e9r0t1y2*'], '(an entry which is not shown)'],
+    [['get_*', 'q7w8e9r0t1y2*'], '("get_*", an entry which is not shown)'],
+  ])('should read as a sentence with %j', (disabledTools, shown) => {
+    expect(messages(program({ s: { disabledTools } }), 'gemini')).toEqual([
+      `MCP server "s": target "gemini" does not apply the patterns in "disabledTools" ${shown} from its MCP file, so the tools are not limited there.`,
+    ]);
+  });
+});
+
 describe('the suggestion for a claude MCP file', () => {
   const suggestion = (limits: Record<string, Value>): string | undefined =>
     getResourceCapabilityWarnings(program({ 'my.api': limits }), 'claude', 'full')[0]?.suggestion;
