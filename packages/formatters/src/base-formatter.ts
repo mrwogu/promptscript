@@ -623,9 +623,8 @@ export abstract class BaseFormatter implements Formatter {
   }
 
   /**
-   * Read the `architecture` property of `@context`. Used as a fallback for
-   * sources that declare architecture as a property rather than as an
-   * `## Architecture` heading inside the block text.
+   * Read the `architecture` property of `@context`. It stands in the Architecture section in
+   * front of the `## Architecture` heading of the block text, when a source has both.
    */
   protected contextArchitectureProperty(ast: Program): string | null {
     const context = this.findBlock(ast, 'context');
@@ -634,6 +633,24 @@ export abstract class BaseFormatter implements Formatter {
     if (value === undefined) return null;
     const rendered = this.standardsExtractor.stringify(value);
     return rendered.length > 0 ? rendered : null;
+  }
+
+  /**
+   * The body of the Architecture section: the `architecture` property of `@context`, then the
+   * `## Architecture` section of its text. Returns null when there is neither.
+   *
+   * @param normalize - How the target writes the lines of the section
+   */
+  protected architectureBody(ast: Program, normalize: (text: string) => string): string | null {
+    const context = this.findBlock(ast, 'context');
+    if (!context) return null;
+
+    const text = this.extractText(context.content);
+    const section = this.extractSectionWithCodeBlock(text, '## Architecture');
+    const property = this.contextArchitectureProperty(ast);
+    const parts = property ? [property] : [];
+    if (section) parts.push(this.sectionBody(section, '## Architecture', normalize));
+    return parts.length > 0 ? parts.join('\n\n') : null;
   }
 
   /**

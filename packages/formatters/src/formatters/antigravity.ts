@@ -709,50 +709,33 @@ ${this.stripAllIndent(content)}`;
     return items;
   }
 
-  /**
-   * Extract architecture from @context block (same as GitHub/Cursor).
-   */
   private architecture(ast: Program, _renderer: ConventionRenderer): string | null {
-    // Try @context block first (like GitHub/Cursor)
+    const parts: string[] = [];
     const context = this.findBlock(ast, 'context');
     if (context) {
-      const text = this.extractText(context.content);
-      // Look for architecture section in text content
-      const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-      if (archMatch) {
-        const content = this.sectionBody(archMatch, '## Architecture', (part) =>
-          this.stripAllIndent(part)
-        );
-        return `## ${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}
-
-${content}`;
-      }
-
-      // Also try explicit architecture property
-      const props = this.getProps(context.content);
-      const arch = props['architecture'];
+      const arch = this.getProps(context.content)['architecture'];
       if (arch) {
         const archText = typeof arch === 'string' ? arch : this.valueToString(arch);
-        if (archText.trim()) {
-          return `## ${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}
+        if (archText.trim()) parts.push(trimText(this.stripAllIndent(archText)));
+      }
 
-${trimText(this.stripAllIndent(archText))}`;
-        }
+      const text = this.extractText(context.content);
+      const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
+      if (archMatch) {
+        parts.push(
+          this.sectionBody(archMatch, '## Architecture', (part) => this.stripAllIndent(part))
+        );
       }
     }
 
-    // Fallback to dedicated @architecture block
     const archBlock = this.findBlock(ast, 'architecture');
-    if (archBlock) {
-      const content = this.extractText(archBlock.content);
-      if (content) {
-        return `## ${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}
+    const blockText = archBlock ? this.extractText(archBlock.content) : '';
+    if (blockText) parts.push(this.stripAllIndent(blockText));
 
-${this.stripAllIndent(content)}`;
-      }
-    }
+    if (parts.length === 0) return null;
+    return `## ${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}
 
-    return null;
+${parts.join('\n\n')}`;
   }
 
   private contextSection(ast: Program, _renderer: ConventionRenderer): string | null {
