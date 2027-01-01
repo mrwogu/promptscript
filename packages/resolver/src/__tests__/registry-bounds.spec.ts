@@ -8,7 +8,7 @@ import { getCacheKey } from '../git-url-utils.js';
 import { RegistryCache } from '../registry-cache.js';
 import { createResolver, type ResolverOptions } from '../resolver.js';
 import { getVendorRepositoryRelativePath } from '../vendor-manifest.js';
-import { expectNoGit } from './no-git.js';
+import { expectNoGit, skipWhereGitIsNotNoticed } from './no-git.js';
 import { editorWithEveryFile } from './editor-text.js';
 
 const META = '@meta { id: "t" syntax: "1.6.0" }';
@@ -35,6 +35,9 @@ describe.each([
       'project/secret.prs': `${META}\n@context { s: "${KEPT}" }`,
       'registry/@core/keep.txt': 'k',
     });
+  });
+  beforeEach((context) => {
+    if (withoutGit) skipWhereGitIsNotNoticed(context);
   });
   afterEach(() => {
     rmSync(root, { recursive: true, force: true });

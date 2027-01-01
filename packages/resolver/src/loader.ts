@@ -124,9 +124,10 @@ export class FileLoader {
       throw new ResolveError(refusal, undefined, ErrorCode.FILE_NOT_FOUND);
     }
     if (!this.mayRead(path)) {
-      assertPathIsOpen(path);
+      const isClosed = isClosedToEditor(path, this.registryPath, this.projectRoot);
+      if (!isClosed) assertPathIsOpen(path);
       const reason =
-        isClosedToEditor(path, this.registryPath, this.projectRoot) || existsSync(path)
+        isClosed || existsSync(path)
           ? 'is not a file of the registry'
           : 'is a link and its target is missing';
       throw new ResolveError(

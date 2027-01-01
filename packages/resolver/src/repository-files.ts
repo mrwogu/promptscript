@@ -110,8 +110,13 @@ function ownRepositoryOf(folder: string): string | undefined {
  * @throws LinkRefusedError for a link to another place
  */
 export async function readableTarget(path: string, roots: readonly string[]): Promise<string> {
-  const target = await realpath(path);
   const folder = dirname(path);
+  const refused = new LinkRefusedError(
+    path,
+    `Link not allowed: ${path} leads outside its repository. Replace the link with a file.`
+  );
+  if (![folder, ...roots].some((root) => mayLookAt(path, root))) throw refused;
+  const target = await realpath(path);
   const place = realOf(folder);
   const repository = ownRepositoryOf(place);
   // Without a repository, the project or registry folder which holds the skill is the border
@@ -119,10 +124,7 @@ export async function readableTarget(path: string, roots: readonly string[]): Pr
     ? [repository]
     : roots.map(realOf).filter((root) => isWithin(root, place));
   if ([place, ...holders].some((root) => isRepositoryTarget(target, root))) return target;
-  throw new LinkRefusedError(
-    path,
-    `Link not allowed: ${path} leads outside its repository. Replace the link with a file.`
-  );
+  throw refused;
 }
 
 /** The first link on the way from a folder to a path below it, or else the path. */
@@ -153,7 +155,7 @@ function refusedPlace(
   { written, project, boundary }: Record<'written' | 'project' | 'boundary', string>
 ): 'outside' | 'in the Git data of' | undefined {
   // The checks below follow a link, and it can lead to another computer
-  if (isEditorWork() && !isPlaceInProject(path, written)) return 'outside';
+  if (!mayLookAt(path, written)) return 'outside';
   // The reader reports a missing file, also the one of a link without a target
   if (!existsSync(path)) return undefined;
   const target = realOf(path);
@@ -181,10 +183,11 @@ export function projectRefusal(
   const where = refusedPlace(path, { written, project, boundary });
   if (where === undefined) return undefined;
   const place = boundary === project ? 'the project' : 'the Git repository of the project';
+  // An editor shows the message without a command of the user, so it does not name the folder
+  const target = isEditorWork() ? '' : `in ${dirname(realOf(path))}, `;
   return (
     `Link not allowed: ${linkOf(written, resolve(path))} leads to a file ` +
-    // An editor shows the message without a command of the user, so it does not name the folder
-    `${isEditorWork() ? '' : `in ${dirname(realOf(path))}, `}${where} ${place}. Copy the file into the project, or put it in a registry folder ` +
+    `${target}${where} ${place}. Copy the file into the project, or put it in a registry folder ` +
     '(registry.path).'
   );
 }
@@ -340,6 +343,15 @@ export function isPlaceInProject(path: string, projectRoot: string): boolean {
 }
 
 /**
+ * Whether a path may be looked at: for an editor only one which does not lead out of the
+ * repository of the folder. Ask this before each `stat`, `realpath` or read, since those follow a
+ * link and it can lead to another computer. `prs` may look at every path.
+ */
+export function mayLookAt(path: string, folder: string): boolean {
+  return !isEditorWork() || isPlaceInProject(path, folder);
+}
+
+/**
  * Whether an editor may read a registry folder: one in the Git repository of the project or in
  * the project, or one in a folder where PromptScript keeps its copies.
  *
@@ -364,9 +376,8 @@ export function isEditorRegistry(
  * followed, also not to look whether it has a target, since it can lead to another computer.
  */
 export function isClosedToEditor(path: string, registry: string, projectRoot?: string): boolean {
-  if (!isEditorWork()) return false;
   const folders = [registry, projectRoot].filter((folder) => folder !== undefined);
-  return !folders.some((folder) => isPlaceInProject(path, folder));
+  return !folders.some((folder) => mayLookAt(path, folder));
 }
 
 /**

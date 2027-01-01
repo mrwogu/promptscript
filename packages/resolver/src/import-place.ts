@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import {
   policyAddress,
   PSError,
@@ -46,12 +47,18 @@ export function shownPlace(location: SourceLocation, origins: OriginRecord): Sou
   const { addresses, path } = origin.repository;
   for (const [alias, entry] of Object.entries(origins.registries)) {
     const { url, root } = typeof entry === 'string' ? { url: entry } : entry;
-    const folder = root ? `${trimSlashes(root)}/` : '';
+    const folder = folderOf(root);
     if (addresses.includes(policyAddress(url)) && path.startsWith(folder)) {
       return { ...location, file: `${alias}/${path.slice(folder.length)}` };
     }
   }
   return { ...location, file: `${repositoryName(addresses[0])}/${path}` };
+}
+
+/** The folder of an alias, with a slash at the end, as paths of the repository start with it. */
+function folderOf(root = ''): string {
+  const folder = trimSlashes(posix.normalize(root));
+  return folder === '' || folder === '.' ? '' : `${folder}/`;
 }
 
 /** Owner and name of a repository, without its host. A local one has only a name. */
