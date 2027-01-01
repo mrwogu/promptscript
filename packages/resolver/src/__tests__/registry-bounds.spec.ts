@@ -1,12 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve as absolute } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createEditorResolver } from '../editor-resolver.js';
 import { getCacheKey } from '../git-url-utils.js';
 import { RegistryCache } from '../registry-cache.js';
-import { Resolver, type ResolverOptions } from '../resolver.js';
+import { createResolver, type ResolverOptions } from '../resolver.js';
 import { getVendorRepositoryRelativePath } from '../vendor-manifest.js';
+import { expectNoGit, skipWhereGitIsNotNoticed } from './no-git.js';
 import { editorWithEveryFile } from './editor-text.js';
 
 const META = '@meta { id: "t" syntax: "1.6.0" }';
@@ -14,9 +16,11 @@ const KEPT = 'KEPT-OUT';
 const skill = (name: string): string => `---\nname: ${name}\ndescription: d\n---\nBODY-${name}\n`;
 
 describe.each([
-  ['with the text on the disk', undefined],
-  ['with the text of an editor', editorWithEveryFile(KEPT)],
-])('the bounds of a registry folder, %s', (_text, unsavedText) => {
+  ['with the text on the disk', false, undefined],
+  ['with the text of an editor', false, editorWithEveryFile(KEPT)],
+  ['without Git', true, undefined],
+  ['without Git, with the text of an editor', true, editorWithEveryFile(KEPT)],
+] as const)('the bounds of a registry folder, %s', (_run, withoutGit, unsavedText) => {
   let root: string;
   let project: string;
   let registry: string;
@@ -31,6 +35,9 @@ describe.each([
       'project/secret.prs': `${META}\n@context { s: "${KEPT}" }`,
       'registry/@core/keep.txt': 'k',
     });
+  });
+  beforeEach((context) => {
+    if (withoutGit) skipWhereGitIsNotNoticed(context);
   });
   afterEach(() => {
     rmSync(root, { recursive: true, force: true });
@@ -50,13 +57,22 @@ describe.each([
     execFileSync('git', ['-C', checkout, ...author, 'commit', '-qm', 't']);
   }
 
-  async function resolve(
+  function resolve(...args: Parameters<typeof resolveProject>): ReturnType<typeof resolveProject> {
+    const run = (): ReturnType<typeof resolveProject> => resolveProject(...args);
+    return withoutGit ? expectNoGit(root, run) : run();
+  }
+
+  async function resolveProject(
     source: string,
     options: Partial<ResolverOptions> = {}
   ): Promise<{ errors: string; output: string; warnings: string }> {
     write(project, { 'project.prs': `${META}\n${source}\n` });
     const warnings: string[] = [];
-    const resolver = new Resolver({
+    const create = withoutGit ? createEditorResolver : createResolver;
+    // An editor reads a registry folder outside of the project only when it is a checkout
+    const directory = options.registryPath ?? registry;
+    const resolver = create({
+      ...(withoutGit && { registryRepository: { directory, urls: ['https://github.com/a/b'] } }),
       registryPath: registry,
       localPath: project,
       projectRoot: project,
@@ -467,7 +483,8 @@ describe.each([
         registries: { '@acme': acme },
       });
 
-      if (isImported) {
+      // Only Git knows that the file belongs to the folder
+      if (isImported && !withoutGit) {
         expect(errors).toContain('does not have all files of skills/foo/SKILL.md');
       } else {
         expect(errors).toBe('');
@@ -492,6 +509,12 @@ describe.each([
       readOnly: false,
     });
 
+    if (withoutGit) {
+      // The file of the link is not on the disk, and nothing may fetch it
+      expect(errors).toContain('Cannot resolve registry import');
+      expect(existsSync(join(checkout, 'shared'))).toBe(false);
+      return;
+    }
     expect(errors).toBe('');
     expect(output).toContain('BODY-shared');
   }, 30000);

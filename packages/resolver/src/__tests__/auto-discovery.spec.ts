@@ -93,6 +93,23 @@ describe('discoverNativeContent', () => {
     expect(result).toBeNull();
   });
 
+  it('should skip a folder with the name of a context file', async () => {
+    const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const folder = await mkdtemp(resolve(tmpdir(), 'prs-context-'));
+    try {
+      await mkdir(resolve(folder, 'CLAUDE.md'));
+      await writeFile(resolve(folder, '.clinerules'), 'Rules');
+
+      const found = await discoverNativeContent(folder);
+
+      const context = found?.blocks.find(({ name }) => name === 'context');
+      expect((context?.content as TextContent).value).toBe('Rules');
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
   it('should discover context files (CLAUDE.md)', async () => {
     // Create a temporary directory structure with a CLAUDE.md
     const { mkdtemp, writeFile, rm } = await import('fs/promises');

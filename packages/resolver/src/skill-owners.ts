@@ -1,7 +1,8 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { portableRealpathSync, skillSeals, type SkillSeal, type Value } from '@promptscript/core';
 import { CACHE_METADATA_FILE } from './registry-cache.js';
+import { hasEntry } from './repository-files.js';
 import { VENDOR_GIT_DIR } from './vendor-manifest.js';
 
 function isInside(root: string, path: string): boolean {
@@ -21,7 +22,7 @@ function realPathOf(path: string): string {
 function nameOnDisk(folder: string, name: string): string {
   try {
     const names = readdirSync(folder);
-    if (names.includes(name) || !existsSync(join(folder, name))) return name;
+    if (names.includes(name) || !hasEntry(join(folder, name))) return name;
     return names.find((other) => other.toLowerCase() === name.toLowerCase()) ?? name;
   } catch {
     return name;
@@ -74,7 +75,7 @@ function foldersWith(root: string, path: string, ...entries: string[]): string[]
   const folders = foldersBelow(root, path);
   return folders
     .map((_, index) => join(root, ...folders.slice(0, index + 1)))
-    .filter((folder) => entries.some((entry) => existsSync(join(folder, entry))));
+    .filter((folder) => entries.some((entry) => hasEntry(join(folder, entry))));
 }
 
 /** The nearest folder below the root which has the file and is a Git repository, or a submodule. */

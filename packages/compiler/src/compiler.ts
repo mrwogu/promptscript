@@ -40,6 +40,7 @@ import {
   type LoadedFormatter,
 } from '@promptscript/formatters';
 import {
+  assertVerifiedResolution,
   getVendoredRepositoryPath,
   loadVendorManifest,
   RegistryCache,
@@ -377,6 +378,7 @@ export class Compiler {
   private readonly resolvedDependencies = new Map<string, Set<string>>();
 
   constructor(private readonly options: CompilerOptions) {
+    assertVerifiedResolution(options.resolver);
     this.logger = options.logger ?? noopLogger;
     this.models = options.validator?.models ?? options.models;
     this.resolver = new Resolver({ ...options.resolver, logger: this.logger });

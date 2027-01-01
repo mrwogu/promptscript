@@ -9,6 +9,7 @@ import {
 } from '@promptscript/core';
 import type { Block, Logger, Program, SourceLocation, Value } from '@promptscript/core';
 import { referencePlaces, type ReferencePlaces } from './reference-places.js';
+import { mayLookAt } from './repository-files.js';
 import { MAX_RESOURCE_COUNT, MAX_TOTAL_RESOURCE_SIZE } from './skill-resource-limits.js';
 import { toSkillResourceValues } from './skill-resources.js';
 import { normalizeSafeRelativePath, resolveSkillReferences, type SkillResource } from './skills.js';
@@ -125,7 +126,10 @@ class ReferenceCollector {
 
     const places = listedIn.map((source) => ({ source, file: resolve(dirname(source), path) }));
     this.files.push(...places.map(({ file }) => file));
-    const found = places.filter(({ file }) => existsSync(file));
+    // A link which an editor may not follow is refused when the file is added
+    const found = places.filter(
+      ({ source, file }) => !mayLookAt(file, dirname(source)) || existsSync(file)
+    );
     if (found.length === 0) {
       if (this.copied.has(outputKey(path))) return;
       // No file has it, so the error names the one with a known line
