@@ -10,6 +10,8 @@ export interface ImportOptions {
   format?: DetectedFormat;
   dryRun?: boolean;
   outputDir?: string;
+  /** The only targets which get the file. Only a rule file of rulesync can have such a list. */
+  onlyFor?: readonly string[];
 }
 
 export interface ImportResult {
@@ -47,7 +49,7 @@ export function importContent(
 
   const format = options.format ?? detectFormat(filepath);
   const parser = getParser(format);
-  const markdownSections = parser.parse(withoutByteOrderMark(raw), filepath);
+  const markdownSections = parser.parse(withoutByteOrderMark(raw), filepath, options.onlyFor);
   const sections = mapSections(markdownSections, basename(filepath));
 
   const totalConfidence =

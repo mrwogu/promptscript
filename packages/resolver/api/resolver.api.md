@@ -569,6 +569,9 @@ interface OwnerRoots {
     readonly vendorDir?: string;
 }
 
+// @internal
+export function parseAgentMd(content: string, sourceFile?: string, logger?: Logger): Record<string, Value> | undefined;
+
 // @public
 export interface ParsedGitUrl {
     host: string;

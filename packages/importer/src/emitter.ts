@@ -112,13 +112,14 @@ function uniqueName(name: string, taken: Set<string>): string {
   return unique;
 }
 
-function guardsLines(sections: ScoredSection[]): string[] {
-  const taken = new Set<string>();
+function guardsLines(sections: ScoredSection[], takenNames: readonly string[] = []): string[] {
+  const taken = new Set(takenNames);
   const lines = ['@guards {'];
   for (const section of sections) {
     const meta = section.metadata;
     const entryName = (meta?.['entryName'] as string) ?? section.heading;
     const applyTo = (meta?.['applyTo'] as string[]) ?? [];
+    const onlyFor = meta?.['onlyFor'] as string[] | undefined;
     const description = (meta?.['description'] as string) ?? `${entryName} rules`;
     const name = uniqueName(guardName(entryName), taken);
     if (meta?.['assumedApplyTo'] === true) {
@@ -128,6 +129,7 @@ function guardsLines(sections: ScoredSection[]): string[] {
       // Always quoted: a bare `true`, `use` or `meta` does not parse.
       `  ${quoteStringLiteral(name)}: {`,
       `    applyTo: [${applyTo.map(quoteStringLiteral).join(', ')}]`,
+      ...(onlyFor ? [`    onlyFor: [${onlyFor.map(quoteStringLiteral).join(', ')}]`] : []),
       `    description: ${quoteStringLiteral(description)}`,
       ...guardContentLines(section.content),
       '  }'
@@ -152,6 +154,9 @@ function metaLines(projectName: string, syntax: string): string[] {
  * title. Below it, the heading is part of the text.
  */
 const TITLE_SYNTAX = '1.5.0';
+
+/** From this version a list in `onlyFor` counts. */
+const TARGET_LIST_SYNTAX = '1.8.0';
 
 /** The blocks whose first text can give the section title. */
 const TITLED_BLOCKS = new Set(['identity', 'context', 'shortcuts', 'knowledge']);
@@ -230,10 +235,10 @@ function groupByBlock(sections: ScoredSection[]): Map<string, ScoredSection[]> {
 }
 
 /** The lines of one block of a modular file, with its comments. */
-function mergedBlockLines(block: MergedBlock): string[] {
+function mergedBlockLines(block: MergedBlock, takenGuards?: readonly string[]): string[] {
   const rendered =
     block.targetBlock === 'guards'
-      ? guardsLines(block.entries ?? [])
+      ? guardsLines(block.entries ?? [], takenGuards)
       : renderBlock(block.targetBlock, [block.content]);
   if (rendered.length === 0) return [];
 
@@ -247,6 +252,10 @@ function mergedBlockLines(block: MergedBlock): string[] {
 
 export interface ModularEmitOptions extends EmitOptions {
   syntaxVersion?: string;
+  /** Another block for the text of a block, when the project has that one in another shape */
+  blockFor?: Readonly<Record<string, string>>;
+  /** Names of the `@guards` entries which the project already has */
+  takenGuards?: readonly string[];
 }
 
 export function emitModularFiles(
@@ -272,7 +281,7 @@ export function emitModularFiles(
       .filter((b): b is MergedBlock => b !== undefined);
     if (relevantBlocks.length === 0) continue;
 
-    let lines = relevantBlocks.flatMap(mergedBlockLines);
+    let lines = relevantBlocks.flatMap((block) => mergedBlockLines(block, options.takenGuards));
     if (lines.length === 0) continue;
     // A file with a long fence declares the version that reads it
     if (hasLongFence(lines)) {
@@ -295,10 +304,14 @@ export function emitModularFiles(
 
   // The validator takes the version of the whole program from the project file
   needsLongFence ||= hasLongFence(identityLines);
-  const raised = needsLongFence && isOlder(syntaxVersion, LONG_FENCE_SYNTAX);
+  const entries = blocks.get('guards')?.entries ?? [];
+  const hasTargetLists = entries.some(({ metadata }) => metadata?.['onlyFor'] !== undefined);
+  const fenceSyntax = needsLongFence ? LONG_FENCE_SYNTAX : '1.0.0';
+  const needed = hasTargetLists ? TARGET_LIST_SYNTAX : fenceSyntax;
+  const raised = isOlder(syntaxVersion, needed);
   const titled = raised && isOlder(syntaxVersion, TITLE_SYNTAX);
   const projectLines = [
-    ...metaLines(options.projectName, raised ? LONG_FENCE_SYNTAX : syntaxVersion),
+    ...metaLines(options.projectName, raised ? needed : syntaxVersion),
     '',
     ...useDirectives,
     ...(titled ? keepHeadings(identityLines) : identityLines),
