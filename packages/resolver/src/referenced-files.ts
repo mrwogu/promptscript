@@ -61,9 +61,26 @@ function copiedFiles(resources: readonly Value[]): Map<string, CopiedFile> {
   return copied;
 }
 
+/**
+ * Name the other files with the same content in `equalOrigins` of a resource. An exclude can be for
+ * the file of an import only, so the validator has to know the one of the project too.
+ */
+function withEqualFiles(
+  resources: readonly Value[],
+  equal: ReadonlyMap<string, string[]>
+): Value[] {
+  return resources.map((resource) => {
+    const path = isRecord(resource) ? resource['relativePath'] : undefined;
+    const files = typeof path === 'string' ? equal.get(outputKey(path)) : undefined;
+    return files ? { ...(resource as Record<string, Value>), equalOrigins: files } : resource;
+  });
+}
+
 /** Collects the files of the `references` of one skill. */
 class ReferenceCollector {
   readonly added: SkillResource[] = [];
+  /** By output path, the other files with the same content as the copied one. */
+  readonly equal = new Map<string, string[]>();
   readonly files: string[] = [];
   private readonly copied: Map<string, CopiedFile>;
   private readonly written: ReferencePlaces;
@@ -149,7 +166,10 @@ class ReferenceCollector {
           loc
         );
       }
-      if (other) continue;
+      if (other) {
+        this.equal.set(key, [...(this.equal.get(key) ?? []), place.file]);
+        continue;
+      }
       this.size += Buffer.byteLength(resource.content);
       if (this.size > MAX_TOTAL_RESOURCE_SIZE) {
         const limit = MAX_TOTAL_RESOURCE_SIZE / 1_048_576;
@@ -225,9 +245,10 @@ export async function withReferencedFiles(
       errors.push(error as ResolveError);
     }
     files.push(...collector.files);
-    if (collector.added.length === 0) return skill;
+    if (collector.added.length === 0 && collector.equal.size === 0) return skill;
 
-    return { ...skill, resources: [...own, ...toSkillResourceValues(collector.added)] };
+    const copied = [...own, ...toSkillResourceValues(collector.added)];
+    return { ...skill, resources: withEqualFiles(copied, collector.equal) };
   };
 
   const blocks: Block[] = [];

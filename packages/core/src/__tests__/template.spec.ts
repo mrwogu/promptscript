@@ -1302,6 +1302,20 @@ describe('template', () => {
       expect(() => bindParams(args, defs, 'test.prs')).toThrow(ParamTypeMismatchError);
     });
 
+    it.each<[string, Value, string]>([
+      ['a plain word', 'staging', '"staging"'],
+      ['a text which is no plain word', 'made-up 4711/x9y8z7', 'string'],
+      ['an empty text', '', 'string'],
+      ['a number', 5, 'number'],
+      ['a list', ['dev'], 'array'],
+    ])('should name %s which is no option of an enum', (_name, value, actual) => {
+      const defs = [makeDef('mode', 'enum', { enumOptions: ['dev', 'prod'] })];
+
+      expect(() => bindParams([makeArg('mode', value)], defs, 'test.prs')).toThrow(
+        `Type mismatch for parameter 'mode': expected enum("dev", "prod"), got ${actual}`
+      );
+    });
+
     it('should reject number for enum type', () => {
       const defs = [makeDef('mode', 'enum', { enumOptions: ['a', 'b'] })];
       const args = [makeArg('mode', 1)];

@@ -6,6 +6,7 @@ import { TextBlock } from './lexer/tokens.js';
 import { parseTokensTolerant, readSource, toLexError } from './parse.js';
 import { collectRanges, type NodeRanges, type OffsetRange } from './ranges.js';
 
+export { getCompletions, type CompletionEntry } from './completion.js';
 export type { Comment } from './comments.js';
 export type { NodeRanges, OffsetRange } from './ranges.js';
 

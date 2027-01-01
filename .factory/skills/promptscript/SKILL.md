@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-12-31T03:34:01.970Z | source: .promptscript/project.prs | target: factory
+# promptscript-generated: 2026-12-31T23:31:30.355Z | source: .promptscript/project.prs | target: factory
 name: promptscript
 description: >-
   PromptScript language expert for reading, writing, modifying, and
@@ -567,7 +567,7 @@ cwd fields and report `PS4002` when PromptScript cannot verify that cwd.
 matcher valid for one target may match nothing on another.
 
 `pre-terminal-command` supplies native defaults: Factory `Execute`, Claude and
-Codex `Bash`, Windsurf `pre_run_command`, Cursor `run_terminal_cmd`, Gemini
+Codex `Bash`, Windsurf `pre_run_command`, Cursor `Shell|run_terminal_cmd`, Gemini
 `run_shell_command`, and VS Code `run_in_terminal`. Override a native tool name
 with `targets.<name>.matcher`. Cursor, Gemini, and VS Code report best-effort
 `PS4002` warnings. GitHub and Grok omit the event with `PS4002`.

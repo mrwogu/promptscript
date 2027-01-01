@@ -922,31 +922,28 @@ ${fullText}`;
     const context = this.findBlock(ast, 'context');
     if (!context) return null;
 
-    // First try explicit architecture property
-    const arch = this.getProp(context.content, 'architecture');
-    if (arch) {
-      const text = typeof arch === 'string' ? arch : this.valueToString(arch);
-      if (text.trim()) {
-        return this.introduce(
-          `${resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' })}:`,
-          trimText(text)
-        );
-      }
-    }
-
-    // Fall back to an "## Architecture" section with a code block, matching
-    // the claude/markdown-instruction extraction rule. Free-form text that
-    // merely mentions architecture stays in the context section, otherwise
-    // the whole context body would be duplicated here.
+    const title = resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' });
+    // Only an "## Architecture" section with a code block, matching the
+    // claude/markdown-instruction extraction rule. Free-form text that merely
+    // mentions architecture stays in the context section, otherwise the whole
+    // context body would be duplicated here.
     const text = this.extractText(context.content);
     const archMatch = this.extractSectionWithCodeBlock(text, '## Architecture');
-    if (!archMatch) return null;
+    const section = archMatch
+      ? this.sectionBody(archMatch, '## Architecture', (part) =>
+          this.normalizeMarkdownForPrettier(part)
+        )
+      : null;
 
-    const title = resolveSectionTitle(ast, 'architecture', { defaultTitle: 'Architecture' });
-    const content = this.sectionBody(archMatch, '## Architecture', (part) =>
-      this.normalizeMarkdownForPrettier(part)
-    );
-    return `## ${title}\n\n${content}`;
+    let property = '';
+    const arch = this.getProp(context.content, 'architecture');
+    if (arch) property = trimText(typeof arch === 'string' ? arch : this.valueToString(arch));
+    if (!property) return section === null ? null : `## ${title}\n\n${section}`;
+
+    // Without @identity the intro has the whole text, the section too
+    const isWritten = this.contextTextConsumedByProject(ast);
+    const body = section === null || isWritten ? property : `${property}\n\n${section}`;
+    return this.introduce(`${title}:`, body);
   }
 
   private contextSection(ast: Program): string | null {

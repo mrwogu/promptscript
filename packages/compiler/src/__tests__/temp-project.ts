@@ -115,6 +115,14 @@ export async function injectionFindings(
   files: Record<string, string>,
   isExcluded = false
 ): Promise<string[]> {
+  return [...new Set(await allInjectionFindings(files, isExcluded))];
+}
+
+/** The same, with a place as often as it is reported. */
+export async function allInjectionFindings(
+  files: Record<string, string>,
+  isExcluded = false
+): Promise<string[]> {
   const root = createTempProject(files);
   const compiler = createProjectCompiler(root, [], {
     ignoreHashes: true,
@@ -139,5 +147,5 @@ export async function injectionFindings(
         ('code' in message && message.code === 'PS005')
     )
     .map(({ location }) => `${location!.file!.slice(root.length + 1)}:${location!.line}`);
-  return [...new Set(found)].sort();
+  return found.sort((a, b) => a.localeCompare(b));
 }
