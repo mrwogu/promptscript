@@ -20,14 +20,11 @@ export function cacheFolder(home = homedir()): string {
   return join(home, '.promptscript', 'cache');
 }
 
-/** The config of the whole computer. */
-export function systemConfigPath(
-  platform: NodeJS.Platform,
-  programData = String.raw`C:\ProgramData`
-): string {
-  return platform === 'win32'
-    ? win32.join(programData, 'promptscript', 'config.yaml')
-    : '/etc/promptscript/config.yaml';
+/** The config of the whole computer, at the same place as `prs` has it. */
+export function systemConfigPath(platform: NodeJS.Platform, programData = ''): string {
+  if (platform !== 'win32') return '/etc/promptscript/config.yaml';
+  const folder = win32.isAbsolute(programData) ? programData : String.raw`C:\ProgramData`;
+  return win32.join(folder, 'promptscript', 'config.yaml');
 }
 
 /** Looks at the same places as `prs`. */

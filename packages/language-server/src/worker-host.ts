@@ -17,7 +17,12 @@ export type Outcome<Result> =
   | { readonly kind: 'failed'; readonly message: string }
   /** A newer job with the same key came, or the host was closed */
   | { readonly kind: 'replaced' }
-  | { readonly kind: 'stopped'; readonly reason: StopReason };
+  | {
+      readonly kind: 'stopped';
+      readonly reason: StopReason;
+      /** A newer job with the same key was waiting. It does not run */
+      readonly hadNewer: boolean;
+    };
 
 /** What the host sends to the worker. */
 export interface JobMessage<Job> {
@@ -60,7 +65,7 @@ interface Entry<Job, Result> {
 /**
  * Runs jobs in a worker, one at a time, so that a project which takes too long or too much memory
  * never holds up the server. A worker over its limits is stopped, and the next job gets a new one.
- * For each key only the newest job counts.
+ * For each key only the newest job counts. It does not run when the one before it was stopped.
  */
 export class WorkerHost<Job, Result> {
   private worker: WorkerLike | undefined;
@@ -140,7 +145,13 @@ export class WorkerHost<Job, Result> {
 
   private stop(reason: StopReason): void {
     this.dropWorker();
-    this.finish({ kind: 'stopped', reason });
+    const newer = this.running && this.waiting.get(this.running.key);
+    if (newer) {
+      // It would most likely be stopped too, so the caller decides when to try again
+      this.waiting.delete(newer.key);
+      newer.settle({ kind: 'replaced' });
+    }
+    this.finish({ kind: 'stopped', reason, hadNewer: newer !== undefined });
   }
 
   private dropWorker(): void {

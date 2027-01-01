@@ -71,7 +71,7 @@ describe('the host of the worker', { timeout: 60_000 }, () => {
   it.each(['loop', 'regex'])('should stop a job which takes too long: %s', async (job) => {
     const host = hostWith(4_000);
 
-    expect(await host.run('a', job)).toEqual({ kind: 'stopped', reason: 'time' });
+    expect(await host.run('a', job)).toEqual({ kind: 'stopped', reason: 'time', hadNewer: false });
     expect(await host.run('a', 'count')).toEqual({ kind: 'done', result: 1 });
     expect(start).toHaveBeenCalledTimes(2);
   });
@@ -94,7 +94,7 @@ describe('the host of the worker', { timeout: 60_000 }, () => {
   ])('should start a new worker after: %s', async (job, reason) => {
     const host = hostWith(60_000);
 
-    expect(await host.run('a', job)).toEqual({ kind: 'stopped', reason });
+    expect(await host.run('a', job)).toEqual({ kind: 'stopped', reason, hadNewer: false });
     expect(await host.run('a', 'count')).toEqual({ kind: 'done', result: 1 });
   });
 
@@ -127,7 +127,23 @@ describe('the host of the worker', { timeout: 60_000 }, () => {
     const outcomes = await Promise.all([host.run('a', 'loop'), host.run('b', 'count')]);
 
     expect(outcomes).toEqual([
-      { kind: 'stopped', reason: 'time' },
+      { kind: 'stopped', reason: 'time', hadNewer: false },
+      { kind: 'done', result: 1 },
+    ]);
+  });
+
+  it('should not run the next job of a key after a stop', async () => {
+    const host = hostWith(4_000);
+
+    const outcomes = await Promise.all([
+      host.run('a', 'loop'),
+      host.run('a', 'count'),
+      host.run('b', 'count'),
+    ]);
+
+    expect(outcomes).toEqual([
+      { kind: 'stopped', reason: 'time', hadNewer: true },
+      { kind: 'replaced' },
       { kind: 'done', result: 1 },
     ]);
   });
@@ -138,7 +154,11 @@ describe('the host of the worker', { timeout: 60_000 }, () => {
       throw new Error('no worker');
     });
 
-    expect(await host.run('a', 'count')).toEqual({ kind: 'stopped', reason: 'crash' });
+    expect(await host.run('a', 'count')).toEqual({
+      kind: 'stopped',
+      reason: 'crash',
+      hadNewer: false,
+    });
     expect(await host.run('a', 'count')).toEqual({ kind: 'done', result: 1 });
   });
 
@@ -163,7 +183,7 @@ describe('the host of the worker', { timeout: 60_000 }, () => {
     workers[1]!.emit('message', { id: 1, result: 8 });
     workers[1]!.emit('message', { id: 2, result: 9 });
 
-    expect(await first).toEqual({ kind: 'stopped', reason: 'crash' });
+    expect(await first).toEqual({ kind: 'stopped', reason: 'crash', hadNewer: false });
     expect(await second).toEqual({ kind: 'done', result: 9 });
   });
 

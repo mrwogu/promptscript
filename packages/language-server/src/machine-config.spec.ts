@@ -41,7 +41,11 @@ describe('what a project needs from the computer', () => {
 
   it('should know where the system has its config', () => {
     expect(systemConfigPath('linux')).toBe('/etc/promptscript/config.yaml');
-    expect(systemConfigPath('win32')).toBe(String.raw`C:\ProgramData\promptscript\config.yaml`);
+    for (const notAbsolute of [undefined, '', 'Data']) {
+      expect(systemConfigPath('win32', notAbsolute)).toBe(
+        String.raw`C:\ProgramData\promptscript\config.yaml`
+      );
+    }
     expect(systemConfigPath('win32', String.raw`D:\Data`)).toBe(
       String.raw`D:\Data\promptscript\config.yaml`
     );

@@ -77,6 +77,8 @@ describe('the project of the open files', () => {
   /** The open folders, or nothing when the client has none */
   let folders: string[] | null;
   let pauseMs: number;
+  /** Runs while the server waits for the workspace folders */
+  let beforeFolders: () => Promise<void>;
 
   beforeEach(() => {
     root = realpathSync.native(mkdtempSync(join(tmpdir(), 'prs-provider-')));
@@ -84,6 +86,7 @@ describe('the project of the open files', () => {
     write({ 'promptscript.yaml': 'input: { entry: main.prs }', 'main.prs': META });
     [found, logs, jobs] = [undefined, [], []];
     [folders, pauseMs] = [['.'], 0];
+    beforeFolders = () => Promise.resolve();
     answer = (job) => resolveProject(job, readProjectSettings);
   });
 
@@ -130,14 +133,15 @@ describe('the project of the open files', () => {
     client.onNotification(LogMessageNotification.type, ({ message }) => {
       logs.push(message);
     });
-    client.onRequest(
-      WorkspaceFoldersRequest.type,
-      () =>
+    client.onRequest(WorkspaceFoldersRequest.type, async () => {
+      await beforeFolders();
+      return (
         folders?.map((name) => ({
           uri: name.includes(':') ? name : pathToFileURL(join(root, name)).href,
           name: 'work',
         })) ?? null
-    );
+      );
+    });
     client.listen();
     await client.sendRequest(InitializeRequest.type, {
       capabilities: { workspace: { workspaceFolders: hasFolders } },
@@ -151,6 +155,28 @@ describe('the project of the open files', () => {
     });
   }
 
+  const openOther = (text: string): Promise<void> =>
+    client.sendNotification(DidOpenTextDocumentNotification.type, {
+      textDocument: {
+        uri: pathToFileURL(join(root, 'other.prs')).href,
+        languageId: 'promptscript',
+        version: 1,
+        text,
+      },
+    });
+  /** From now on a result is ready, but the worker sends it only after `finish`. */
+  function holdAnswers(): { ready: Promise<void>; finish: () => void } {
+    let [setReady, finish] = [(): void => undefined, (): void => undefined];
+    const ready = new Promise<void>((done) => (setReady = done));
+    const isOver = new Promise<void>((done) => (finish = done));
+    answer = async (job) => {
+      const result = await resolveProject(job, readProjectSettings);
+      setReady();
+      await isOver;
+      return result;
+    };
+    return { ready, finish };
+  }
   const change = (version: number, text: string): Promise<void> =>
     client.sendNotification(DidChangeTextDocumentNotification.type, {
       textDocument: { uri, version },
@@ -166,7 +192,7 @@ describe('the project of the open files', () => {
       textDocument: { uri },
       position: { line, character: 7 },
     });
-  const at = (name: string): object => ({ uri: pathToFileURL(join(root, name)).href });
+  const at = (name: string): { uri: string } => ({ uri: pathToFileURL(join(root, name)).href });
   const until = (check: () => void): Promise<void> => vi.waitFor(check, 5000);
   const codes = (): unknown[] | undefined => found?.map(({ code }) => code);
 
@@ -219,6 +245,17 @@ describe('the project of the open files', () => {
     await until(() => expect(codes()).toEqual(['PS2001']));
   });
 
+  it('sees a folder with a dot in its name which was deleted', async () => {
+    write({ 'parts.old/a.prs': META });
+    await open(`${META}@use ./parts.old/a\n@use ./missing\n`);
+    await until(() => expect(codes()).toEqual(['PS2001']));
+    rmSync(join(root, 'parts.old'), { recursive: true });
+
+    await changed('parts.old', FileChangeType.Deleted);
+
+    await until(() => expect(codes()).toEqual(['PS2001', 'PS2001']));
+  });
+
   it('sees a workspace folder which was added', async () => {
     folders = [];
     await open(`${META}@use ./missing\n`);
@@ -247,27 +284,46 @@ describe('the project of the open files', () => {
   });
 
   it('forgets a file which was closed, also while its project is resolved', async () => {
-    await open(`${META}@use ./missing\n`);
+    write({ 'other.prs': META });
+    await open(`${META}@use ./other\n@use ./missing\n`);
     await until(() => expect(codes()).toEqual(['PS2001']));
-    let finish = (): void => undefined;
-    answer = async (job) => {
-      const result = await resolveProject(job, readProjectSettings);
-      await new Promise<void>((done) => {
-        finish = done;
-      });
-      return result;
-    };
-    const { length } = jobs;
-    await change(2, `${META}@use ./missing\n# more\n`);
-    await until(() => expect(jobs.length).toBeGreaterThan(length));
+    const { ready, finish } = holdAnswers();
+    await openOther(META);
+    await ready;
+    // No newer job takes the place of this one
+    beforeFolders = () => new Promise(() => undefined);
 
     await client.sendNotification(DidCloseTextDocumentNotification.type, { textDocument: { uri } });
     await until(() => expect(codes()).toEqual([]));
-    found = undefined;
+    const told: string[] = [];
+    client.onNotification(PublishDiagnosticsNotification.type, ({ uri: file }) => {
+      told.push(file);
+    });
     finish();
-    await definition(1);
 
-    expect(found).toBeUndefined();
+    // The closed file comes first in the result
+    await until(() => expect(told).toEqual([at('other.prs')].map(({ uri: file }) => file)));
+    expect(logs).toEqual([]);
+  });
+
+  it('forgets a file whose workspace folder is gone, also while its project is resolved', async () => {
+    write({ 'registry/@core/base.prs': META });
+    await open(`${META}@use @core/base\n@use ./missing\n`);
+    await until(() => expect(codes()).toEqual(['PS2001']));
+    const before = await definition(1);
+    const { ready, finish } = holdAnswers();
+    await change(2, `${META}@use @core/base\n@use ./missing\n# more\n`);
+    await ready;
+    folders = [];
+    await client.sendNotification(DidChangeWorkspaceFoldersNotification.type, {
+      event: { added: [], removed: [] },
+    });
+    await until(() => expect(codes()).toEqual([]));
+
+    finish();
+
+    expect(before).toMatchObject([at('registry/@core/base.prs')]);
+    expect(await definition(1)).toEqual([]);
   });
 
   it('forgets a file which the project does not use any more', async () => {
@@ -309,6 +365,40 @@ describe('the project of the open files', () => {
 
     await until(() => expect(codes()).toEqual(['PS2001']));
     expect(jobs).toHaveLength(2);
+  });
+
+  it('keeps the pause when the project was changed before the stop', async () => {
+    pauseMs = 300;
+    let end = (): void => undefined;
+    answer = () =>
+      new Promise((_, reject) => {
+        end = () => reject(new Error('gone'));
+      });
+    await open(`${META}@use ./missing\n`);
+    await until(() => expect(jobs).toHaveLength(1));
+    await change(2, `${META}@use ./missing\n@unknwn { a: 1 }\n`);
+    // The server sends it later than it starts a project
+    await until(() => expect(codes()).toEqual(['PS019']));
+    answer = (job) => resolveProject(job, readProjectSettings);
+
+    end();
+    await until(() => expect(logs.join()).toContain('it ended with an error'));
+    const { length } = jobs;
+
+    // It runs again by itself after the pause
+    await until(() => expect(codes()).toEqual(['PS019', 'PS2001']));
+    expect([length, jobs.length]).toEqual([1, 2]);
+  });
+
+  it('tries a stopped project without a result again when a skill is saved', async () => {
+    answer = () => Promise.reject(new Error('gone'));
+    await open(`${META}@use ./missing\n`);
+    await until(() => expect(logs.join()).toContain('it ended with an error'));
+    answer = (job) => resolveProject(job, readProjectSettings);
+
+    await changed('skills/one/SKILL.md', FileChangeType.Changed);
+
+    await until(() => expect(codes()).toEqual(['PS2001']));
   });
 
   // The user root may read everything, and Windows has no such rights
@@ -532,7 +622,7 @@ describe('the project of the open files', () => {
     await until(() => expect(codes()).toEqual([]));
     const { length } = jobs;
 
-    await changed('notes.md');
+    await changed('image.png');
     await change(3, `${META}@use ./missing\n@unknwn { a: 1 }\n`);
     // The server sends it later than it starts a project
     await until(() => expect(codes()).toEqual(['PS019']));

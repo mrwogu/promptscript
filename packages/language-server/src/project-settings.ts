@@ -10,14 +10,14 @@ import { isInside, realPathIn, type ProjectPlace } from './project-place.js';
 /** The most bytes of a config or a lockfile. */
 const MAX_BYTES = 1024 * 1024;
 
-/** Takes the place of each variable, as YAML does not accept `[a, ${B}]`. */
-const UNKNOWN = 'value-of-a-variable';
+/** Takes the place of each variable, as YAML does not accept `[a, ${B}]`. No config can have it. */
+const UNKNOWN = `variable-${randomUUID()}`;
 
 /** What the server has to know about a project to resolve it. */
 export interface ProjectSettings {
   /** The entry files, also the ones of the builds. Absolute paths in the workspace */
   readonly entries: readonly string[];
-  /** The folder of the registry, when it is one of the workspace */
+  /** The folder of the registry, or one which does not exist when it is not known here */
   readonly registryPath: string;
   readonly registries: RegistriesConfig;
   readonly skillTargets?: Record<string, string>;
@@ -41,11 +41,15 @@ async function readText(place: ProjectPlace, path: string): Promise<string | und
   // Windows has no O_NONBLOCK, and the other bits stay then
   const handle = await open(real, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
-    const stat = await handle.stat();
-    if (!stat.isFile() || stat.size > MAX_BYTES) {
-      throw new Error('The config and the lockfile have to be regular files of at most 1 MB.');
+    if ((await handle.stat()).isFile()) {
+      const chunks: Buffer[] = [];
+      // One byte more than the limit, since the file can grow during the read
+      const stream = handle.createReadStream({ end: MAX_BYTES, autoClose: false });
+      for await (const chunk of stream) chunks.push(chunk as Buffer);
+      const content = Buffer.concat(chunks);
+      if (content.length <= MAX_BYTES) return content.toString('utf-8');
     }
-    return await handle.readFile('utf-8');
+    throw new Error('The config and the lockfile have to be regular files of at most 1 MB.');
   } finally {
     await handle.close();
   }
@@ -99,8 +103,9 @@ function entriesOf(config: Record<string, unknown>, reader: ConfigReader): strin
     .map(({ entry }) => entry ?? standard);
   const hasTargets = Array.isArray(targets) && targets.length > 0;
   const written = [...(hasTargets || builtEntries.length === 0 ? [standard] : []), ...builtEntries];
+  // An empty entry is the default one too
   const paths = written
-    .map((entry) => (entry === undefined ? '.promptscript/project.prs' : reader.text(entry)))
+    .map((entry) => (entry ? reader.text(entry) : '.promptscript/project.prs'))
     .filter((path) => path !== undefined);
   // Also one which is no text
   if (paths.length < written.length) reader.isComplete = false;
@@ -108,13 +113,13 @@ function entriesOf(config: Record<string, unknown>, reader: ConfigReader): strin
 }
 
 /**
- * The folder of the default registry. A Git or HTTP registry is a copy which `prs` fetches, so it
- * is not known here.
+ * The folder of the default registry. Nothing for a Git registry, which is a copy that `prs`
+ * fetches, and for a path with a variable. An HTTP registry has a local folder too.
  */
-function registryPathOf(registry: unknown, reader: ConfigReader): string {
+function registryPathOf(registry: unknown, reader: ConfigReader): string | undefined {
   const { git, url, path } = isPlainObject(registry) ? registry : {};
-  if (git !== undefined || url !== undefined) reader.isComplete = false;
-  return (git === undefined ? reader.text(path) : undefined) ?? './registry';
+  if (url) reader.isComplete = false;
+  return git ? undefined : reader.text(path ?? './registry');
 }
 
 /**
@@ -156,7 +161,8 @@ export const readProjectSettings: ReadProjectSettings = async (place) => {
   const written = entriesOf(config, reader);
   const entries = written.flatMap((entry) => inWorkspace(entry) ?? []);
   if (entries.length < written.length) reader.isComplete = false;
-  const folder = inWorkspace(registryPathOf(config['registry'], reader));
+  const path = registryPathOf(config['registry'], reader);
+  const folder = path === undefined ? undefined : inWorkspace(path);
   const registryPath = folder && registryIn(place, folder);
   if (registryPath === undefined) reader.isComplete = false;
 
