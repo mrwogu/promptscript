@@ -1483,10 +1483,6 @@ export function isPromptScriptOwnedHookOutput(path: string, content: string): bo
   }
 }
 
-function getHookNames(content: string): string[] {
-  return getHookIdentities(content).map((identity) => identity.hookId);
-}
-
 /** Build-scoped identities of the generated hooks in a JSON hook file. */
 function getHookIdentities(content: string): Array<{ key: string; hookId: string }> {
   const markers = content.matchAll(
@@ -1523,7 +1519,29 @@ function hookFileHasAnyOwnedMarker(path: string, content: string): boolean {
   if (isCodexConfigPath(path)) {
     return /# promptscript-generated:(?:build:[^:\s]+:)?[A-Za-z0-9._-]+/.test(content);
   }
-  return getHookNames(content).length > 0;
+  const object = parseHookOutputObject(path, content);
+  const hooks = object ? getJsonObject(object['hooks']) : undefined;
+  return hooks !== undefined && hookMapHasOwnedMarker(hooks);
+}
+
+function hookMapHasOwnedMarker(hooks: Record<string, unknown>): boolean {
+  return Object.values(hooks).some((entries) => {
+    if (!Array.isArray(entries)) return false;
+    return entries.some((entry) => hookEntryHasOwnedMarker(entry));
+  });
+}
+
+function hookEntryHasOwnedMarker(value: unknown): boolean {
+  const object = getJsonObject(value);
+  if (!object) return false;
+  const commands = ['command', 'commandWindows', 'command_windows', 'bash', 'powershell', 'windows']
+    .map((field) => object[field])
+    .filter((command): command is string => typeof command === 'string');
+  if (commands.some((command) => parseHookOwnershipMarker(command) !== undefined)) {
+    return true;
+  }
+  const handlers = object['hooks'];
+  return Array.isArray(handlers) && handlers.some((entry) => hookEntryHasOwnedMarker(entry));
 }
 
 /** Whether a hook file holds PromptScript hooks that this compile does not own. */

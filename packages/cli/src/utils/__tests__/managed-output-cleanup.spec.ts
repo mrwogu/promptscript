@@ -207,6 +207,44 @@ describe('cleanupManagedOutputs', () => {
     await expect(readFile(userFile, 'utf-8')).resolves.toContain('"version":1');
   });
 
+  it('should keep another build’s hook when its command contains a newline', async () => {
+    const project = await createTemporaryDirectory('promptscript-cleanup-shared-hooks-');
+    const settingsFile = join(project, '.claude', 'settings.json');
+    await mkdir(dirname(settingsFile), { recursive: true });
+    const content = `${JSON.stringify({
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: '.*',
+            hooks: [
+              {
+                type: 'command',
+                command: 'echo a\n# promptscript-generated:build:a:hook-a\n',
+              },
+            ],
+          },
+        ],
+      },
+    })}\n`;
+    await writeFile(settingsFile, content);
+    const outputs = new Map<string, FormatterOutput>([
+      [
+        'AGENTS.md',
+        {
+          path: 'AGENTS.md',
+          content: '# Current\n',
+          managedOutputFiles: ['.claude/settings.json'],
+        },
+      ],
+    ]);
+
+    const result = await cleanupManagedOutputs(outputs, { outputRoot: project, buildName: 'b' });
+
+    expect(result.removed).toEqual([]);
+    expect(result.rewritten ?? []).toEqual([]);
+    await expect(readFile(settingsFile, 'utf-8')).resolves.toBe(content);
+  });
+
   it('should preserve desired managed JSON files', async () => {
     const project = await createTemporaryDirectory('promptscript-cleanup-json-current-');
     const generatedFile = join(project, '.factory', 'hooks.json');
