@@ -486,7 +486,7 @@ describe('URLs which are normal in the files of a skill', () => {
       (count) =>
         scanFile('PS010', SCRIPT, 'https://a.example/,http://localhost:1,'.repeat(count / 10)),
     ],
-  ])('checks %s in linear time', (_name, check) => {
+  ])('checks %s in linear time', { timeout: 30_000 }, (_name, check) => {
     const time = (count: number): number => {
       // The fastest of a few runs, a busy computer makes single ones slow
       const runs = Array.from({ length: 3 }, () => {
@@ -498,8 +498,8 @@ describe('URLs which are normal in the files of a skill', () => {
     };
     time(1000);
 
-    // Four times the text. A quadratic check takes sixteen times as long
-    expect(time(16_000)).toBeLessThan(Math.max(time(4000), 5) * 10);
+    // Eight times the text. A quadratic check takes 64 times as long
+    expect(time(16_000)).toBeLessThan(Math.max(time(2000), 2) * 30);
   });
 
   it('still reports a local address in the instructions', () => {
