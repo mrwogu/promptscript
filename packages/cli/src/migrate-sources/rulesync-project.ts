@@ -143,8 +143,8 @@ function planRules(
   if (names.length > 0) {
     plan.notes.push(
       `These rules were left out: ${names.join(', ')}. The other targets of the project have no place ` +
-        'for a rule which only some targets get. To have one in every target, run ' +
-        '"prs import <file>" and add "@use ./imported" to your project.'
+        'for a rule which only some targets get. To have one in every target, ' +
+        'write its text into a block without globs in your entry file, such as @context.'
     );
   }
   return plan;
@@ -284,8 +284,9 @@ async function readPermissions(
 
 async function stepsAfter(hasHooks: boolean, services: CliServices): Promise<string[]> {
   const steps = [
-    'Files of rulesync stay as they are. Run prs compile --force to replace the files which ' +
-      'rulesync wrote, and delete .rulesync/ and rulesync.jsonc when the compiled files are right.',
+    'Files of rulesync stay as they are. Import your own text from the files which rulesync wrote ' +
+      'first. Then run prs compile --force to replace them, and delete .rulesync/ and ' +
+      'rulesync.jsonc when the compiled files are right.',
   ];
   if (hasHooks) {
     steps.push(

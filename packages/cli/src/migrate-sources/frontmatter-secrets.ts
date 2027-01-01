@@ -8,7 +8,12 @@ function hasSecret(name: string, value: unknown): boolean {
     const texts = value.filter((item) => typeof item === 'string');
     return canCommandHaveSecret(texts) || value.some((item) => hasSecret('', item));
   }
-  return isTable(value) && Object.entries(value).some(([key, item]) => hasSecret(key, item));
+  if (!isTable(value)) return false;
+  return Object.entries(value).some(([key, item]) => {
+    // What an argument means depends on the command
+    const isLine = key === 'args' && Array.isArray(item);
+    return hasSecret(key, isLine ? [value['command'], ...item] : item);
+  });
 }
 
 /** The servers of a header by name. Claude Code also takes a list with a map for each server. */

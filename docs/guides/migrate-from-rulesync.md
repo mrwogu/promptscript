@@ -15,11 +15,15 @@ prs migrate --static --dry-run
 prs migrate --static
 prs validate --strict
 
-# Replace the files which rulesync wrote
+# First import your own text from the files which rulesync wrote, see below
+# Then replace these files
 prs compile --force
 ```
 
-Commit your work before `--force`, so that `git diff` shows what is different.
+Look for [own text in the files which rulesync wrote](#files-which-rulesync-wrote) before you use
+`--force`, because it replaces them. Commit your work too, so that `git diff` shows what is different.
+Git has no copy of a file which it ignores or does not track, and the block of rulesync in `.gitignore`
+can hide these files. Copy them to a folder outside of the project first.
 
 ## What Is Taken
 
@@ -105,8 +109,10 @@ Some files cannot have a list which is right. They are left out, and a warning n
   of these must not have a skill and none of them has it, Cursor does not get it either. The same for
   Grok Build and the files of Claude Code.
 
-To have a rule in every target, run `prs import <file>` and add `@use ./imported` to
-`.promptscript/project.prs`.
+To have such a rule in every target, write its text into a block without globs in your entry file, for
+example `@context`. It is then a rule for the whole project, also for the other files. `prs import <file>`
+does this only for a rule without globs. One with globs becomes a `@guards` entry, and Codex and
+OpenCode do not write it.
 
 The lists need syntax `1.8.0` in the entry file, and the migration sets it. When it cannot raise the
 version of your own entry file, it writes nothing and says why.
@@ -283,7 +289,10 @@ installed. This has nothing to do with rulesync:
   an output path stops the compile with `PS1003`.
 
 When the other tool should go on managing these skills, add `universalDir: false` to
-`promptscript.yaml`. PromptScript then leaves them alone.
+`promptscript.yaml`. PromptScript then does not read them. It still writes to this folder for targets
+such as Codex, so a skill of yours with the same name can replace the installed one with
+`prs compile --force`. Rename one of the two before you compile, or leave the skill out of the target
+with [`includeSkills`](../reference/config.md#targets), a list of the skills which it gets.
 
 ## Files Which rulesync Wrote
 
@@ -292,9 +301,20 @@ rulesync puts no mark into its instruction files, so the path decides. In a proj
 those in `.cursor/rules/`, is not imported, and a warning names each one. The command does not check if
 there is other text in it.
 
-When you have added own text to such a file, run `prs import <file>` after the migration and add
-`@use ./imported` to `.promptscript/project.prs`. The rules of rulesync in this file are there twice
-then, so remove them from `.promptscript/imported.prs`. `--files <file>` takes the file as it is too.
+When you have added own text to such a file, run `prs import` for it after the migration. Import it
+before you compile, because `prs compile --force` replaces the file:
+
+```bash
+prs import CLAUDE.md
+```
+
+Then add `@use ./imported` to your entry file. This is `.promptscript/project.prs`, unless
+`promptscript.yaml` has another one in `input.entry` or in the `entry` of a build. With more than one
+entry file add it to each one which needs the text, with a path relative to that file. For a second file
+use another folder, for example `prs import AGENTS.md --output .promptscript/agents-md`.
+
+The rules of rulesync in this file are there twice then, so remove them from the imported `.prs` file.
+`prs migrate --files <file>` takes the file as it is too.
 
 Some files need a look after `prs compile --force`:
 

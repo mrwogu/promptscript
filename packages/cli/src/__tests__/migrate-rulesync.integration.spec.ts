@@ -981,6 +981,8 @@ describe('migrate a rulesync project', () => {
               { command: 'session_id=$(echo "$INPUT" | jq -r .session_id)' },
               { command: "API_KEY='$!s3cret6' ./run.sh" },
               { command: "API_KEY='$(s3cret7' ./run.sh" },
+              { command: 'curl -u 4711:471147 https://example.com' },
+              { command: 'docker run --rm --user=1000:1000 tool' },
             ],
           },
         },
@@ -994,14 +996,15 @@ describe('migrate a rulesync project', () => {
     await migrateCommand({ static: true });
 
     const project = await program();
-    expect(project + warnings.join('\n')).not.toContain('s3cret');
+    expect(project + warnings.join('\n')).not.toMatch(/s3cret|4711/);
     expect(project).not.toContain('@mcpServers');
     expectWarning('"x" was left out', 'its command in .rulesync/mcp.json');
     expectWarning('The hook stop-1 was not taken', '.rulesync/hooks.json', 'literal secret');
     expectWarning('The hook stop-3 was not taken', '.rulesync/hooks.json:11', 'webhook');
     expect(await read('.promptscript/scripts/stop-4.sh')).toContain('$(gh auth token)');
     expect(existsSync('.promptscript/scripts/stop-5.sh')).toBe(true);
-    for (const name of ['stop-6', 'stop-7']) {
+    expect(await read('.promptscript/scripts/stop-9.sh')).toContain('--user=1000:1000');
+    for (const name of ['stop-6', 'stop-7', 'stop-8']) {
       expectWarning(`The hook ${name} was not taken`, 'literal secret');
       expect(existsSync(`.promptscript/scripts/${name}.sh`)).toBe(false);
     }
@@ -1652,7 +1655,7 @@ describe('migrate a rulesync project', () => {
       await migrateAndCompile();
 
       expect(await outputs()).not.toContain('Rule of a.');
-      expectWarning('These rules were left out', `rules/a.md (not for ${name})`, '@use ./imported');
+      expectWarning('These rules were left out', `rules/a.md (not for ${name})`, '@context');
     });
 
     it.each([true, false])(

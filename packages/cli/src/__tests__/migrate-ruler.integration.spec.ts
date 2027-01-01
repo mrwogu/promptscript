@@ -147,7 +147,10 @@ describe('migrate a Ruler project', () => {
     expect(await readFile('.promptscript/skills/review/logo.bin')).toEqual(
       Buffer.from([0, 255, 128, 10])
     );
-    expect((await stat('.promptscript/skills/review/run.sh')).mode & 0o111).not.toBe(0);
+    expect(await read('.promptscript/skills/review/run.sh')).toBe('#!/bin/sh\necho ok\n');
+    // Windows has no bit for programs
+    const runMode = process.platform === 'win32' ? 0 : 0o100;
+    expect((await stat('.promptscript/skills/review/run.sh')).mode & runMode).toBe(runMode);
     expect(await read('.promptscript/agents/tester.md')).toBe(
       AGENT.replace('is_background', 'background')
     );
@@ -198,7 +201,7 @@ describe('migrate a Ruler project', () => {
     expect(process.exitCode).toBeUndefined();
     const paths = (await readdir('.promptscript', { recursive: true, withFileTypes: true }))
       .filter((entry) => entry.isFile())
-      .map((entry) => join(entry.parentPath, entry.name))
+      .map((entry) => join(entry.parentPath, entry.name).replaceAll('\\', '/'))
       // Its text is that of PromptScript itself
       .filter((path) => !path.includes('skills/promptscript/'))
       .sort((a, b) => a.localeCompare(b));
@@ -1309,7 +1312,9 @@ describe('migrate a Ruler project', () => {
     const server =
       'mcpServers:\n  docs:\n    command: npx\n    args: [docs]\n  db:\n    command: npx\n    env: { DB_PASSWORD: Kite9 }\n';
     const LIST =
-      'mcpServers:\n  - docs\n  - slack:\n      command: npx\n      env: { SLACK_TOKEN: Kite9 }\n';
+      'mcpServers:\n  - docs\n  - slack:\n      command: npx\n      env: { SLACK_TOKEN: Kite9 }\n' +
+      '  - box:\n      command: docker\n      args: [run, --rm, -u, 1000:1000, box]\n' +
+      "  - web:\n      command: curl\n      args: [-u, '4711:471147', x]\n";
     const file = (text: string, name: string, body = ''): string =>
       text.replace('NAME', name).replace('BODY', body);
     await put('.ruler/skills/audit/SKILL.md', file(secret, 'audit'));
@@ -1327,7 +1332,7 @@ describe('migrate a Ruler project', () => {
       '.promptscript/skills/guard/SKILL.md'
     );
     expectWarning('.ruler/skills/guard/SKILL.md: MCP server db can have a literal secret');
-    expectWarning('.ruler/skills/list/SKILL.md: MCP server slack can have a literal secret');
+    expectWarning('.ruler/skills/list/SKILL.md: MCP server slack, web can have a literal secret');
     expect(warnings.filter((text) => text.includes('literal secret'))).toHaveLength(4);
     expectWarning('.ruler/agents/helper.md', 'left out: hooks, mcpServers');
     expect(await read('.promptscript/agents/helper.md')).not.toMatch(/hooks|mcpServers/);
