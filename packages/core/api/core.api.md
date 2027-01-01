@@ -613,6 +613,9 @@ export function collectProvenanceValueEvents(node: ValueNode, targetPath: string
 export function collectSkillResourcePaths(paths: Iterable<string>): Map<string, string>;
 
 // @internal
+export const COMMENT_MARKER_SOURCE: string;
+
+// @internal
 export function compareCodeUnits(a: string, b: string): number;
 
 // @internal

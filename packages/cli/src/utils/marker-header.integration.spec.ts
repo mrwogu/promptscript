@@ -74,6 +74,8 @@ beforeAll(async () => {
         formatters: [{ name: target, config: { version } }],
       });
       const result = await compiler.compile(entry);
+      const failure = `${target} ${version}: ${result.errors.map((e) => e.message).join(', ')}`;
+      expect(result.success, failure).toBe(true);
       for (const { path, content } of result.outputs.values()) {
         outputs.push({ target: `${target} ${version}`, path, content });
       }
