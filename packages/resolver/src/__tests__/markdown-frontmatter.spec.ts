@@ -26,7 +26,7 @@ describe('readToolsField', () => {
 
   it('should fail on a value that is not a string or a list', () => {
     expect(() => readToolsField(42, 'tools', FILE)).toThrow(
-      /tools must be a list of tool names or a comma separated string, found 42/
+      /tools must be a list of tool names or a comma separated string, found a number/
     );
   });
 });
@@ -104,6 +104,38 @@ describe('agentPropsFromFrontmatter', () => {
   it('should fail on a string field with a mapping', () => {
     expect(() => agentPropsFromFrontmatter({ description: { text: 'x' } }, FILE)).toThrow(
       /description must be a string/
+    );
+  });
+
+  it.each([
+    [
+      { mcpServers: [{ api: { url: 'https://example.com' } }] },
+      'Agent field mcpServers must be a list of MCP server names, found a mapping as item 1',
+    ],
+    [
+      { mcpServers: { api: { url: 'https://example.com' } } },
+      'Agent field mcpServers must be a list of MCP server names or a comma separated string, found a mapping',
+    ],
+    [
+      { skills: ['review', ['q7w8e9r0']] },
+      'Agent field skills must be a list of skill names, found a list as item 2',
+    ],
+    [{ model: ['q7w8e9r0'] }, 'Agent field model must be a string, found a list'],
+    [
+      { targets: 'q7w8e9r0' },
+      'Agent field targets must be a mapping of target name to overrides, found a text',
+    ],
+    [
+      { targets: { claude: 'q7w8e9r0' } },
+      'Agent field targets.claude must be a mapping, found a text',
+    ],
+    [
+      { targets: { claude: { tools: { q7w8e9r0: true } } } },
+      'Agent field targets.claude.tools must be a list of tool names or a comma separated string, found a mapping',
+    ],
+  ])('should name the field and the kind of the value for %j', (fields, message) => {
+    expect(() => agentPropsFromFrontmatter(fields, FILE)).toThrow(
+      expect.objectContaining({ code: 'PS2000', message: expect.stringMatching(message + '$') })
     );
   });
 

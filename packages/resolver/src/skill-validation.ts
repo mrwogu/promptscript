@@ -1,6 +1,6 @@
 import { basename, dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { ResolveError } from '@promptscript/core';
+import { plainName, quoteShown, ResolveError } from '@promptscript/core';
 import type { SourceLocation } from '@promptscript/core';
 import { extractSkillFrontmatter, parseSkillMd, type ParsedSkillMd } from './skills.js';
 
@@ -303,13 +303,13 @@ function validateAllowedTools(
   // The field is space-separated tool entries. Each entry should look like
   // `Tool` or `Tool(scope:pattern)`. We only warn — the spec marks the field
   // experimental and individual agents may extend the grammar.
-  for (const token of allowedTools) {
+  for (const [index, token] of allowedTools.entries()) {
     if (!/^[A-Za-z][A-Za-z0-9_-]*(\([^)]*\))?$/.test(token)) {
       issues.push({
         severity: 'warning',
         code: 'SK060',
         field: 'allowed-tools',
-        message: `\`allowed-tools\` entry "${token}" does not match the expected \`Tool\` or \`Tool(scope:pattern)\` shape.`,
+        message: `\`allowed-tools\` entry ${index + 1}${quoteShown(plainName(token))} does not match the expected \`Tool\` or \`Tool(scope:pattern)\` shape.`,
       });
     }
   }
