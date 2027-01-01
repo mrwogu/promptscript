@@ -772,6 +772,12 @@ describe('migrate a rulesync project', () => {
       text: undefined,
     },
     {
+      title: 'off, in a group',
+      own: 'group/s',
+      header: 'claudecode:\n  enabled: false\n',
+      text: 'Curated.',
+    },
+    {
       title: 'off, with another name',
       own: 'other',
       header: 'claudecode:\n  enabled: false\n',

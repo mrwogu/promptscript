@@ -50,8 +50,11 @@ const SECRET_FORMS = [
 /** The search below takes very long in a longer text */
 const MAX_LENGTH = 8 * 1024;
 /** Commands with a password in a short option or on their input */
-const PASSWORD_COMMANDS = /\b(?:sshpass|mysql\w*|mariadb\w*|mongo\w*|redis-cli|ldap\w+)\b/;
-const PASSWORD_OPTION = / -[paw](?! ?\0)/;
+const PASSWORD_COMMANDS = /\b(?:sshpass|mysql\w*|mariadb\w*|mongo\w*|ldap\w+)\b/;
+const PASSWORD_OPTION = / -[paw](?! ?\0+(?:[\s;&|)\]}`]|$))/;
+/** Here `-p` is a port */
+const REDIS = /\bredis-cli\b/;
+const REDIS_OPTION = / -[aw](?! ?\0+(?:[\s;&|)\]}`]|$))/;
 const PASSWORD_INPUT = /\bsudo -\w*S|-stdin\b/;
 const PRINTED_TEXT = /\b(?:echo|printf)\b|<<</;
 
@@ -97,7 +100,7 @@ function masked(text: string): string {
   // After a single quote or a backslash a `$` is a part of the literal
   const plain = text.replaceAll(/['\\]\$/g, '').replaceAll(/["'\\]/g, '');
   // What is in a command is checked as other text
-  const start = plain.replaceAll(COMMAND_START, `${REF} `);
+  const start = plain.replaceAll(COMMAND_START, `${REF} ( `);
   return REFERENCES.reduce((result, pattern) => result.replaceAll(pattern, REF), start);
 }
 
@@ -117,10 +120,11 @@ function hasRandomWord(text: string): boolean {
   return words.some((word) => /\d/.test(word) && /[a-z]/i.test(word));
 }
 
-/** Whether the word at a place of a text is an address up to there. */
-function isInUrl(text: string, index: number): boolean {
-  const before = text.slice(text.lastIndexOf(' ', index) + 1, index);
-  return before.split(/\s/).at(-1)!.includes('://');
+const IN_ADDRESS = '\x01';
+
+/** The text with a mark at each place which is in an address, after its `://`. */
+function withAddressMarks(text: string): string {
+  return text.replaceAll(/:\/\/\S*/g, (url) => `://${IN_ADDRESS.repeat(url.length - 3)}`);
 }
 
 /** `name=value`, `name: value` and `--name value`. In a shell `name=;` has no value. */
@@ -131,9 +135,10 @@ function hasSecretPair(text: string): boolean {
     ),
     ...text.matchAll(/(?<!\S)-(-?[a-z][\w-]*) +(?=(\S{0,200}))/gi),
   ];
+  const marked = withAddressMarks(text);
   return pairs.some(({ 1: name, 2: value, index }) => {
     if (value === ';') return false;
-    const end = isInUrl(text, index) ? AFTER_URL_REFERENCE : AFTER_REFERENCE;
+    const end = marked[index] === IN_ADDRESS ? AFTER_URL_REFERENCE : AFTER_REFERENCE;
     const first = value!.replace(end, '$1');
     return isSecretPair(name!, ONLY_REFERENCES.test(first) ? first : value!);
   });
@@ -153,6 +158,7 @@ export function canHaveSecret(text: string): boolean {
       (form) =>
         SECRET_FORMS.some((pattern) => pattern.test(form)) ||
         (PASSWORD_COMMANDS.test(form) && PASSWORD_OPTION.test(form)) ||
+        (REDIS.test(form) && REDIS_OPTION.test(form)) ||
         (PASSWORD_INPUT.test(form) && PRINTED_TEXT.test(form)) ||
         hasLoginOption(form) ||
         hasRandomWord(form) ||

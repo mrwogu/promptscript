@@ -100,8 +100,8 @@ is printed as a warning. These are the common ones:
   file. Read the secret from a variable there and run the command again, or write the server into
   `@mcpServers` yourself. For a name such as `--token`, `password=` or `licenseKey` every literal value
   counts as a secret, also `true` or a number. Without such a name the command looks for the usual
-  forms of keys and for long random words. No such check is complete, so look over `@mcpServers` before
-  you commit it. A new variable never has a name which a file of your project already reads.
+  forms of keys and for long random words. No such check is complete, so look over the new files before
+  you commit them, above all `@mcpServers`. A new variable never has a name which a file of your project already reads.
 - **Hooks and servers in a skill.** The file is copied as it is. When a hook or a server in
   its frontmatter can have a literal secret, a warning names the file and the hook. Read the secret from
   a variable there before you compile or commit. The rest of the text is not checked.
