@@ -15,6 +15,7 @@ import {
   type Program,
   type Value,
 } from '../index.js';
+import { frozen } from './provenance-blocks.js';
 
 const BASE_LOC = { file: 'base.prs', line: 2, column: 3, offset: 10 };
 const CHILD_LOC = { file: 'child.prs', line: 4, column: 5, offset: 30 };
@@ -585,6 +586,29 @@ describe('provenance', () => {
       operation: 'use',
       reference: './base.prs',
     });
+  });
+
+  it('shares the links of the steps after many imports and does not change them', () => {
+    const links = [1, 2, 3].map((line) => ({
+      operation: 'use' as const,
+      source: { ...CHILD_LOC, line },
+      reference: `./f${line}`,
+    }));
+    let trace = frozen(collectProvenance(createProgram(), { entry: 'base.prs' }));
+
+    for (const link of links) {
+      const { entries: inherited } = frozen(prefixProvenance(trace, link));
+      trace = frozen(collectProvenance(createProgram(), { entry: 'child.prs', inherited }));
+    }
+
+    const { history } = trace.entries.find(({ path }) => path === 'standards.code.style')!;
+    expect(history.map(({ chain }) => chain.map(({ reference }) => reference))).toEqual([
+      ['./f3'],
+      ['./f3', './f2'],
+      ['./f3', './f2', './f1'],
+      ['./f3', './f2', './f1'],
+    ]);
+    expect(new Set(history.flatMap(({ chain }) => chain)).size).toBe(links.length);
   });
 
   it('deduplicates inherited steps and preserves nested provenance chains', () => {

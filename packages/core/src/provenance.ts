@@ -584,7 +584,7 @@ export function collectProvenance(
     const inherited = selectInheritedEntry(entry.path, entry.source, inheritedCandidates);
     const history: ProvenanceStep[] = uniqueByIdentity(
       inheritedCandidates.flatMap((candidate) => candidate.history)
-    ).map((step) => deepClone(step));
+    );
     if (history.length === 0) {
       history.push(declarationStep(entry.source, 'selected'));
     } else if (!inherited || sourceKey(inherited.source) !== sourceKey(entry.source)) {
@@ -605,38 +605,35 @@ export function collectProvenance(
     });
   }
 
-  return {
-    version: 1,
-    entry: options.entry ?? '<unknown>',
-    entries: result.sort(pathSort).map((entry) => deepClone(entry)),
-  };
+  result.sort(pathSort);
+  return { version: 1, entry: options.entry ?? '<unknown>', entries: result };
 }
 
 /**
- * Prefix every history step with an import or inheritance link.
+ * Prefix every history step with an import or inheritance link. The steps share their links, which
+ * nothing changes: a copy for each step would cost the cube of the depth of the imports.
  *
  * @internal Used by the resolver for provenance trace building.
  */
 export function prefixProvenance(trace: ProvenanceTrace, link: ProvenanceLink): ProvenanceTrace {
+  const shared = deepClone(link);
+  const first: ProvenanceStep = {
+    operation: shared.operation,
+    action: 'selected',
+    source: shared.source,
+    ...(shared.target ? { target: shared.target } : {}),
+    ...(shared.reference ? { reference: shared.reference } : {}),
+    ...(shared.alias ? { alias: shared.alias } : {}),
+    chain: [shared],
+  };
   return {
     version: 1,
     entry: trace.entry,
     entries: trace.entries.map((entry) => ({
-      ...deepClone(entry),
+      ...entry,
       history: [
-        {
-          operation: link.operation,
-          action: 'selected',
-          source: deepClone(link.source),
-          ...(link.target ? { target: link.target } : {}),
-          ...(link.reference ? { reference: link.reference } : {}),
-          ...(link.alias ? { alias: link.alias } : {}),
-          chain: [deepClone(link)],
-        },
-        ...entry.history.map((step) => ({
-          ...deepClone(step),
-          chain: [deepClone(link), ...step.chain.map((item) => deepClone(item))],
-        })),
+        first,
+        ...entry.history.map((step) => ({ ...step, chain: [shared, ...step.chain] })),
       ],
     })),
   };
