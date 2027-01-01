@@ -5003,13 +5003,7 @@ function recordQuotedFlags(skill: Record<string, Value>, flags: readonly QuotedF
   const known = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
   if (!known) return;
   const others = known[OTHER_FILES_KEY] as Record<string, Value> | undefined;
-  if (flags.length === 0) {
-    if (others === undefined || !(QUOTED_FLAGS_KEY in others)) return;
-    const rest = { ...others };
-    delete rest[QUOTED_FLAGS_KEY];
-    skill[FILE_VALUES_KEY] = { ...known, [OTHER_FILES_KEY]: rest };
-    return;
-  }
+  if (flags.length === 0) return;
   const entry = { ...others, [QUOTED_FLAGS_KEY]: flags as unknown as Value };
   skill[FILE_VALUES_KEY] = { ...known, [OTHER_FILES_KEY]: entry };
 }

@@ -1,3 +1,5 @@
+import { rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   blockBodyToContent,
@@ -7,6 +9,7 @@ import {
   type Value,
 } from '@promptscript/core';
 import { parse } from 'yaml';
+import { Resolver } from '../resolver.js';
 import { useDiskProject } from './disk-project.js';
 
 interface SkillResult {
@@ -861,6 +864,41 @@ describe('fields of a .prs file for a skill with a SKILL.md', () => {
           ]);
         }
       );
+
+      it('should still warn when the imported file is gone since an earlier resolve', async () => {
+        const imported = await project.add(
+          'lib/.promptscript/ext/x/SKILL.md',
+          skillFile("user-invocable: 'false'")
+        );
+        await project.add(
+          'lib/.promptscript/base.prs',
+          '@meta { id: "b" syntax: "1.7.0" }\n@use ./ext/x/SKILL.md\n'
+        );
+        const path = await project.add('.promptscript/skills/x/SKILL.md', skillFile('version: 1'));
+        const source = '@meta { id: "p" syntax: "1.7.0" }\n@inherit ../lib/.promptscript/base\n';
+        const first = await project.add('.promptscript/project.prs', source);
+        const second = await project.add('.promptscript/other.prs', source);
+        const warnings: string[] = [];
+        // One resolver keeps the library in its cache between the two files
+        const resolver = new Resolver({
+          registryPath: join(dirname(first), 'registry'),
+          localPath: dirname(first),
+          projectRoot: dirname(dirname(first)),
+          logger: { ...noopLogger, warn: (message) => warnings.push(message) },
+        });
+        const expected = [
+          'Skill \'x\': user-invocable in the imported skill is a string ("false"), not a boolean, ' +
+            `so it was not kept. Write user-invocable: false in ${path} to keep it.`,
+        ];
+
+        expect((await resolver.resolve(first)).errors).toEqual([]);
+        expect(warnings).toEqual(expected);
+        await rm(imported);
+        warnings.length = 0;
+
+        expect((await resolver.resolve(second)).errors).toEqual([]);
+        expect(warnings).toEqual(expected);
+      });
 
       it('should warn on the refill path when a child only replaces the body', async () => {
         await project.add('lib/.promptscript/ext/x/SKILL.md', skillFile("user-invocable: 'false'"));
