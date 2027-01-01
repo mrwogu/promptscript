@@ -1,5 +1,5 @@
 import { isContainerUser } from './container-user.js';
-import { hasKnownPassword } from './known-password.js';
+import { hasKnownPassword, programPlace } from './known-password.js';
 import { hasShortPassword } from './short-password.js';
 
 /** Names of secrets. A word such as `licenseKey` counts by its end, and `author` is no `auth`. */
@@ -82,27 +82,36 @@ function hasLiteralPassword(login: string): boolean {
 const LOGIN_OPTION = /(?<!\S)(?:-[a-z]{0,20}u|--(?:proxy-)?user)(?:\s+|=)?(\S+)/gi;
 
 /** HTTPie has its login in `-a` */
-const HTTPIE = /(?:^|[\s/;&|(])https?(?:\.exe)?\s/i;
+const HTTPIE = new Set(['http', 'https']);
 const HTTPIE_LOGIN = /(?<!\S)-a(?:\s+|=)?(\S+)/g;
 
 /** `user:group` of a container, as names or as numbers */
 const USER_AND_GROUP = /^(?:\d+|[a-z_][a-z\d_-]*):(?:\d+|[a-z_][a-z\d_-]*)$/;
 
-/** Whether an option stands after HTTPie in the same command. */
-function isOfHttpie(before: string): boolean {
-  return HTTPIE.test(before.split(/[;&|()`\n]/).at(-1)!);
+/** The value of an option, without a `;` which can stand after a word of a shell. */
+function loginIn(value: string): string {
+  return value.replace(/[;&|]{1,2}$/, '');
+}
+
+function isLiteralLogin(login: string): boolean {
+  return !login.includes('://') && hasLiteralPassword(login);
+}
+
+/** Whether a command runs HTTPie with a literal password. */
+function hasHttpieLogin(form: string): boolean {
+  const isRun = form
+    .split(/[;&|()`\n]/)
+    .some((command) => programPlace(command.split(/\s+/), HTTPIE) >= 0);
+  return (
+    isRun && [...form.matchAll(HTTPIE_LOGIN)].some(([, value]) => isLiteralLogin(loginIn(value!)))
+  );
 }
 
 /** Whether an option has a login with a literal password. */
 function hasLoginOption(text: string): boolean {
-  const options = [
-    ...text.matchAll(LOGIN_OPTION),
-    ...[...text.matchAll(HTTPIE_LOGIN)].filter(({ index }) => isOfHttpie(text.slice(0, index))),
-  ];
-  return options.some(({ 0: option, 1: value, index }) => {
-    // A `;` can stand after a word of a shell
-    const login = value!.replace(/[;&|]{1,2}$/, '');
-    if (login.includes('://') || !hasLiteralPassword(login)) return false;
+  return [...text.matchAll(LOGIN_OPTION)].some(({ 0: option, 1: value, index }) => {
+    const login = loginIn(value!);
+    if (!isLiteralLogin(login)) return false;
     // In other places the same is a login
     return !(USER_AND_GROUP.test(login) && isContainerUser(option, text.slice(0, index)));
   });
@@ -179,13 +188,16 @@ function commandsIn(line: string): string[] {
   return open.join('').split(END);
 }
 
-/** Whether one of the commands has a literal password in a short option. */
+/** Whether one command has a literal password in a short option, also in an address. */
 function hasPasswordOption(command: string): boolean {
-  const form = masked(command);
-  return (
-    (PASSWORD_COMMANDS.test(form) && PASSWORD_OPTION.test(form)) ||
-    (REDIS.test(form) && REDIS_OPTION.test(form))
-  );
+  return [command, decoded(command) ?? '']
+    .map(masked)
+    .some(
+      (form) =>
+        (PASSWORD_COMMANDS.test(form) && PASSWORD_OPTION.test(form)) ||
+        (REDIS.test(form) && REDIS_OPTION.test(form)) ||
+        hasHttpieLogin(form)
+    );
 }
 
 /**

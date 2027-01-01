@@ -1,5 +1,5 @@
 import { isTable, tableOf, type Table } from './foreign-project.js';
-import { targetOf } from './rulesync-tools.js';
+import { NO_READERS, targetOf, type SharedReaders } from './rulesync-tools.js';
 
 /** Fields with a limit, in the section of a tool. PromptScript has one value for all tools. */
 const LIMIT_KEYS = [
@@ -91,8 +91,9 @@ function sectionsOf(fields: Table, target: string): Table[] {
 }
 
 /** Whether the `targets` of a file have the target. */
-function isListed({ targets }: Table, target: string): boolean {
+function isListed({ targets }: Table, target: string, readers = NO_READERS): boolean {
   if (!Array.isArray(targets)) return true;
+  if (targets.includes(readers.name) && readers.targets.includes(target)) return true;
   return targets.some((name) => name === '*' || targetOf(String(name)) === target);
 }
 
@@ -110,7 +111,7 @@ export function targetsWithout(fields: Table, targets: readonly string[]): strin
 export function targetsWithoutFile(
   fields: Table,
   targets: readonly string[],
-  globKey = 'globs'
+  { globKey = 'globs', readers = NO_READERS }: { globKey?: string; readers?: SharedReaders } = {}
 ): string[] {
   const shared = globsOf(fields[globKey]);
   const isNarrow = (section: Table): boolean =>
@@ -119,14 +120,18 @@ export function targetsWithoutFile(
     hasOwnGlobs(section, shared) ||
     LIMIT_KEYS.some((key) => isLimit(section[key]));
   return targets.filter(
-    (target) => !isListed(fields, target) || sectionsOf(fields, target).some(isNarrow)
+    (target) => !isListed(fields, target, readers) || sectionsOf(fields, target).some(isNarrow)
   );
 }
 
 /** The same for a rule, which a tool can also load on demand. */
-export function targetsWithoutRule(fields: Table, targets: readonly string[]): string[] {
+export function targetsWithoutRule(
+  fields: Table,
+  targets: readonly string[],
+  readers: SharedReaders
+): string[] {
   const shared = globsOf(fields['globs']);
-  const without = targetsWithoutFile(fields, targets);
+  const without = targetsWithoutFile(fields, targets, { readers });
   return targets.filter(
     (target) =>
       without.includes(target) ||

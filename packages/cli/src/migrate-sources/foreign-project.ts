@@ -227,7 +227,7 @@ export function unreadNotes(
   return left.length > 0 ? [`These files were not read: ${left.join(', ')}.`] : [];
 }
 
-/** A copy with the same bytes, and with no more rights than its source. */
+/** A copy with the same bytes and the rights of its source. The user can edit it. */
 export async function copyOf(
   from: string,
   to: string,
@@ -235,7 +235,7 @@ export async function copyOf(
 ): Promise<PlannedFile> {
   const content = await services.fs.readFile(from);
   const stat = await services.fs.lstat?.(from);
-  return { path: to, content, ...(stat ? { mode: Number(stat.mode) & 0o777 } : {}) };
+  return { path: to, content, ...(stat ? { mode: (Number(stat.mode) & 0o777) | 0o200 } : {}) };
 }
 
 const SERVER_KEYS = new Set([
@@ -378,6 +378,13 @@ const ESCAPES: Record<string, string> = {
   '\r': String.raw`\r`,
   '\t': String.raw`\t`,
 };
+
+/** A path as one word of a printed command. */
+export function shellPath(path: string): string {
+  if (/^[\w./@:+-]+$/.test(path)) return path;
+  const text = path.replaceAll("'", String.raw`'\''`);
+  return `'${text}'`;
+}
 
 export function quoted(text: string): string {
   return `"${text.replaceAll(/["\\\n\r\t]/g, (char) => ESCAPES[char]!)}"`;

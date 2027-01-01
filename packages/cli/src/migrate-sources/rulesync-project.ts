@@ -108,7 +108,12 @@ export async function readRulesyncProject(
       const project: ForeignProject = {
         ...parts,
         oldFiles: await copiesOfRules(
-          [...rules.sources].map(([file, { name, body }]) => ({ file, name, body })),
+          [...rules.sources].map(([file, { name, body, fields }]) => ({
+            file,
+            name,
+            body,
+            description: fields['description'],
+          })),
           tools.writesFor,
           services
         ),
@@ -139,7 +144,10 @@ function planRules(
   const limited: string[] = [];
   for (const file of files.filter((it) => wanted.has(it))) {
     const { fields, ...rule } = sources.get(file)!;
-    const off = new Set([...tools.withoutRule(rule), ...targetsWithoutRule(fields, tools.targets)]);
+    const off = new Set([
+      ...tools.withoutRule(rule),
+      ...targetsWithoutRule(fields, tools.targets, tools.readersOf('agentsmd')),
+    ]);
     const isWriter = (name: string): boolean => writers.has(name);
     const list = targetList({ kind: 'guards', targets: tools.targets, off, isWriter });
     if (list === undefined) continue;
@@ -188,6 +196,7 @@ async function readParts(
     const without = tools.without(feature);
     return {
       targets,
+      readers: tools.readersOf(feature === 'skills' ? 'agentsskills' : undefined),
       listFor: (file, more) => {
         const off = targets.filter((name) => without.includes(name) || more.includes(name));
         const list = targetList({ kind, targets: tools.targets, off, isWriter });

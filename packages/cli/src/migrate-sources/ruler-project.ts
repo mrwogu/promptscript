@@ -133,6 +133,10 @@ export async function readRulerProject(services: CliServices): Promise<ForeignSo
   await noteNested(targets, services, notes);
 
   const ruleFiles = ruleFilesOf(files, written);
+  // Without default_agents Ruler writes for every agent which is not off
+  const writesAgentsMd =
+    selected.some(isShared) ||
+    (defaultAgents(config).length === 0 && !isDisabled('agentsmd', config));
   return {
     toolName: 'Ruler',
     ruleFiles,
@@ -146,7 +150,7 @@ export async function readRulerProject(services: CliServices): Promise<ForeignSo
       const project: ForeignProject = {
         ...(await readParts({ files, links }, config, targets, names, facts, watching)),
         oldFiles: await filesWithMarker(isRulerOutput, ['AGENTS.md', ...ruleFiles], services),
-        sharedOutputs: ruleFiles.length > 0 && selected.some(isShared) ? ['AGENTS.md'] : [],
+        sharedOutputs: ruleFiles.length > 0 && writesAgentsMd ? ['AGENTS.md'] : [],
       };
       const known = new Set([...read, ...ruleFiles]);
       project.notes.push(...unreadNotes(files, known, [...notes, ...project.notes]));

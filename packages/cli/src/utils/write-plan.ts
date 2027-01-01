@@ -163,9 +163,11 @@ function lacksRunMode(write: PlannedFile, current: number | undefined): boolean 
   return ((write.mode ?? 0) & CAN_RUN) !== 0 && (current & CAN_RUN) === 0;
 }
 
-/** A file which is replaced keeps its rights, and a program can also run. */
+/** A file which is replaced keeps its rights. Who can read a program can also run it. */
 function nextMode({ mode }: PlannedFile, oldMode: number | undefined): number | undefined {
-  return oldMode === undefined ? mode : oldMode | ((mode ?? 0) & CAN_RUN);
+  if (oldMode === undefined) return mode;
+  const readers = (oldMode >> 2) & 0o111;
+  return oldMode | ((mode ?? 0) & (readers | CAN_RUN));
 }
 
 /** A file as it was. The bytes, because a text in another encoding would come back broken. */
@@ -188,8 +190,14 @@ async function restore(
 ): Promise<void> {
   // Somebody can have removed it, and then it is written again
   const current = await modeOf(path, services).catch(() => undefined);
-  if (mode === undefined || current === undefined) {
+  if (mode === undefined) {
     await services.fs.writeFile(path, bytes, 'utf-8');
+    return;
+  }
+  if (current === undefined) {
+    await services.fs.writeFile(path, bytes, { mode });
+    // The umask of the user can have taken rights away
+    await services.fs.chmod?.(path, mode);
     return;
   }
   const shared = current & mode;
@@ -197,8 +205,11 @@ async function restore(
   // Nobody new can read the old text while it is written, and we can write also a read-only file
   const during = shared | CAN_WRITE;
   if (during !== current) await services.fs.chmod?.(path, during);
-  await services.fs.writeFile(path, bytes, 'utf-8');
-  if (last !== during) await services.fs.chmod?.(path, last);
+  try {
+    await services.fs.writeFile(path, bytes, 'utf-8');
+  } finally {
+    if (last !== during) await services.fs.chmod?.(path, last);
+  }
 }
 
 /** Write the new file beside the old one. */

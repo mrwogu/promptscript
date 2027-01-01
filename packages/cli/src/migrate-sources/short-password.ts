@@ -45,10 +45,12 @@ function commandIndex(words: readonly string[]): number {
 }
 
 /** The tool between a package runner and a `-p`, when it has come before it. */
-function toolOf(words: readonly string[]): string | undefined {
+function toolOf(runner: string, words: readonly string[]): string | undefined {
+  // For `uvx` the same words are names of tools
+  const skipped = runner === 'uvx' ? new Set<string>() : RUNNER_WORDS;
   return words.find(
     (word, index) =>
-      !RUNNER_WORDS.has(word) &&
+      !skipped.has(word) &&
       !/^(?:-p|--package|--python|--from|--with)$/.test(words[index - 1] ?? '') &&
       (!word.startsWith('-') || word === '--')
   );
@@ -65,7 +67,7 @@ function isOtherOption(words: readonly string[], place: number): boolean {
     return before[0] === 'run' && !before.some((word) => word === '--' || OPTION.test(word));
   }
   if (!PACKAGE_RUNNERS.has(name)) return false;
-  const tool = toolOf(before);
+  const tool = toolOf(name, before);
   return tool === undefined || FILE_COMMANDS.has(tool);
 }
 

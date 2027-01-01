@@ -184,6 +184,9 @@ describe('a line of a shell', () => {
     'sqlcmd -U bob -P "$PASS"',
     'unzip -P',
     './gradlew zip -Pmode=demo',
+    'npm run zip -- -Pproduction',
+    'docker run --name zip -P nginx',
+    'echo ok; cp -P zip x',
     'rar a -p a.rar x',
     'rar a -p- a.rar x',
     'curl -H "Authorization:  Bearer $TOKEN" https://example.com',
@@ -211,7 +214,14 @@ describe('a line of a shell', () => {
     ['a program in upper case', 'Docker.exe login -p demo'],
     ['a login after a switch', 'docker --debug login -p demo'],
     ['a login after an option with a value', 'docker --context a login -p demo'],
+    ['a login after an option in one word', 'docker -Hunix:///x.sock login -u bob -p demo'],
+    ['a login after an unknown switch', 'skopeo --insecure-policy login -p demo'],
     ['an archive with -P', 'zip -P demo a.zip x'],
+    ['an archive after sudo', 'sudo -u bob A=b zip -P demo a.zip x'],
+    ['an archive in a condition', 'if true; then zip -P demo a.zip x; fi'],
+    ['an archive after a variable', 'A=b zip -P demo a.zip x'],
+    ['an archive after a program of somebody', 'op run -- zip -P demo a.zip x'],
+    ['a database in a container', 'docker exec db /opt/bin/sqlcmd -U sa -P demo'],
     ['an archive to unpack', 'unzip -Pdemo a.zip'],
     ['a database with -P', 'sqlcmd -S db -U sa -P demo -Q "select 1"'],
     ['a message broker', 'mosquitto_pub -p 1883 -u bob -P demo'],
@@ -263,6 +273,8 @@ describe('the login of HTTPie', () => {
     'curl http://example.com && tool -a b:c',
     'npx http-server -a 127.0.0.1:80',
     'cd src/http && rsync -a host:/srv/x .',
+    'rsync ./http -a user:/dest',
+    'http "https://example.com/?a=1&b=2" -a "$USER:$PASS"',
   ])('is no literal in %s', (line) => {
     expect(canHaveSecret(line)).toBe(false);
   });
@@ -272,9 +284,19 @@ describe('the login of HTTPie', () => {
     ['in the same word', 'https -abob:demo example.com'],
     ['with two numbers', 'http GET example.com -a 12:34'],
     ['of a path', '/usr/bin/http -a bob:demo example.com'],
+    ['after a package', 'uvx --from httpie http -a bob:demo example.com'],
   ])('is found %s', (_name, line) => {
     expect(canHaveSecret(line)).toBe(true);
     expect(canCommandHaveSecret(line.split(' '))).toBe(true);
+  });
+
+  it.each([
+    ['an address with &', 'http "https://example.com/?a=1&b=2" -a bob:demo'],
+    ['a text with a separator', "http --raw 'a; b' -a bob:demo example.com"],
+    ['a command', 'http example.com a=$(cat t) -a bob:demo'],
+    ['another command', 'cd x && http example.com -a bob:demo'],
+  ])('is found after %s', (_name, line) => {
+    expect(canHaveSecret(line)).toBe(true);
   });
 });
 
@@ -306,6 +328,14 @@ describe('the user and group of a container as names', () => {
 
   it('are a login for another program', () => {
     expect(canHaveSecret('curl --user node:node example.com')).toBe(true);
+  });
+});
+
+describe('a command in an address', () => {
+  it('has its password also in the form with %20', () => {
+    const url = 'https://example.com/mcp?command=redis-cli%20-a%20';
+    expect(canHaveSecret(`${url}demo`)).toBe(true);
+    expect(canHaveSecret(`${url}\${PASS}`)).toBe(false);
   });
 });
 
@@ -422,6 +452,10 @@ describe('the command which has the option -p', () => {
     [
       ['uvx', '--from', 'a', '-p', 'demo', 'tool'],
       ['uvx', '--from', 'a', 'tool', '-p', 'demo'],
+    ],
+    [
+      ['uvx', '--from', 'a', '-p', 'demo', 'x'],
+      ['uvx', '--from', 'a', 'x', '-p', 'demo'],
     ],
     [
       ['cargo', 'run', '-q', '-p', 'demo'],

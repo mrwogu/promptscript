@@ -295,7 +295,13 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
           imported.scopedRules,
           services.cwd
         );
-        project.nextSteps.push(...oldFileSteps(project, parseTargetEntries(config.targets), rules));
+        project.nextSteps.push(
+          ...oldFileSteps(
+            project,
+            parseTargetEntries(withForeignSettings(config.targets, project)),
+            rules
+          )
+        );
       }
       for (const fileName of importedFiles.keys()) {
         if (

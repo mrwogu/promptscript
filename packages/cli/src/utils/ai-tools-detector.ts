@@ -1,7 +1,7 @@
 import { FormatterRegistry } from '@promptscript/formatters';
 import { detectFormat, type DetectedFormat } from '@promptscript/importer';
 import { isAbsolute, relative, resolve } from 'node:path';
-import type { ForeignSource } from '../migrate-sources/foreign-project.js';
+import { shellPath, type ForeignSource } from '../migrate-sources/foreign-project.js';
 import { readRulerProject } from '../migrate-sources/ruler-project.js';
 import { readRulesyncProject, RULESYNC_DIR } from '../migrate-sources/rulesync-project.js';
 import { type CliServices, createDefaultServices } from '../services.js';
@@ -386,7 +386,7 @@ function noteOutputs(
   const paths = outputs.map(({ path }) => path);
   foreign.notes.push(
     `Not imported, because ${foreign.toolName} writes ${paths.length > 1 ? 'them' : 'it'}: ` +
-      `${paths.join(', ')}. When there is own text of yours too, run "prs import ${paths[0]}" after the ` +
+      `${paths.join(', ')}. When there is own text of yours too, run "prs import ${shellPath(paths[0]!)}" after the ` +
       'migration and before you compile, and add ' +
       (places.length > 0
         ? `${places.join(', or ')}.`

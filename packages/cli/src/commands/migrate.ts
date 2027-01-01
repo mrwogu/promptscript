@@ -35,6 +35,7 @@ import {
   printWarnings,
   printWarningsWithLines,
   printRulesOnly,
+  shellPath,
   targetNames,
   type ForeignProject,
   type ForeignSource,
@@ -433,13 +434,13 @@ function getConfiguredTargetEntries(config: PromptScriptConfig): TargetEntry[] {
 
 /** The commands for the next steps. Without targets at the top only the builds can compile. */
 function nextCommands(
-  { targets, builds }: PromptScriptConfig,
+  { targets, builds = {} }: PromptScriptConfig,
   entryPaths: readonly string[]
 ): { validate: string; compile: string } {
-  const isOnlyBuilds = !targets?.length && Object.keys(builds ?? {}).length > 0;
+  const isOnlyBuilds = !targets?.length && Object.keys(builds).length > 0;
   if (!isOnlyBuilds) return { validate: 'prs validate', compile: 'prs compile' };
   return {
-    validate: `prs validate ${entryPaths.join(' ')}`,
+    validate: `prs validate ${entryPaths.map(shellPath).join(' ')}`,
     compile: 'prs compile --all-builds',
   };
 }

@@ -3,10 +3,10 @@ import { DEFAULT_OUTPUT_PATHS } from '@promptscript/core';
 import type { CliServices } from '../services.js';
 import { isBelowLink } from '../utils/linked-skills.js';
 import type { ScopedRule } from '../utils/scoped-rules.js';
-import { parseTargetEntries, type ParsedTarget } from '../utils/target-config.js';
+import type { ParsedTarget } from '../utils/target-config.js';
 import type { PlannedFile } from '../utils/write-plan.js';
 import { listFiles, plainPath, type ForeignProject } from './foreign-project.js';
-import { plainText } from './frontmatter.js';
+import { parseFrontmatter, plainText } from './frontmatter.js';
 import { readSource } from './source-files.js';
 
 /** A file which the other tool has written for one rule or more. */
@@ -72,32 +72,88 @@ async function unlessLinked(
   }
 }
 
-/** The text below the header, also of one which is no valid YAML. Spaces and line ends are all the same. */
-export function wordsOf(content: string): string {
+interface MarkdownParts {
+  /** The lines between the fences, also when they are no valid YAML */
+  header: string[];
+  body: string;
+}
+
+function partsOf(content: string): MarkdownParts {
   const lines = plainText(content).split('\n');
   const isFence = (line: string): boolean => line.trimEnd() === '---';
   const end = isFence(lines[0]!) ? lines.findIndex((line, i) => i > 0 && isFence(line)) : -1;
-  return plainWords(lines.slice(end + 1).join('\n'));
+  return { header: lines.slice(1, Math.max(end, 1)), body: lines.slice(end + 1).join('\n') };
 }
 
-function plainWords(text: string): string {
-  return text.split(/\s+/).join(' ').trim();
+/** The text without spaces at the end of a line and without empty lines around it. */
+function sameLines(text: string): string {
+  const lines = plainText(text).split('\n');
+  return lines
+    .map((line) => line.trimEnd())
+    .join('\n')
+    .replace(/^\n+/, '')
+    .trimEnd();
+}
+
+function plainDescription(value: unknown): string {
+  return typeof value === 'string' ? value.replaceAll(/\s+/g, ' ').trim() : '';
+}
+
+/** Fields of a header in which the tools say when a rule is loaded */
+const LOAD_FIELD =
+  /^(?:alwaysApply|applyTo|enabled|fileMatchPattern|globs|inclusion|paths|trigger|type):(.*)$/;
+
+/**
+ * Whether the other tool can have written a header: the fields for the loading, and the description
+ * of the rule. Another field, a comment or a sentence can be from the user.
+ */
+function isGeneratedHeader(lines: readonly string[], description: unknown): boolean {
+  if (lines.some((line) => /(?:^|\s)#/.test(line))) return false;
+  const ofDescription: string[] = [];
+  let isInDescription = false;
+  for (const line of lines) {
+    const isNested = /^(?:\s|- |$)/.test(line);
+    if (!isNested) isInDescription = line.startsWith('description:');
+    if (isInDescription) {
+      ofDescription.push(line);
+      continue;
+    }
+    const value = isNested ? line.replace(/^\s*- /, '') : LOAD_FIELD.exec(line)?.[1];
+    // A list of globs has spaces only after a comma
+    if (value === undefined || /\s/.test(value.trim().replaceAll(/,\s+/g, ','))) return false;
+  }
+  if (ofDescription.length === 0) return true;
+  const fields = parseFrontmatter(`---\n${ofDescription.join('\n')}\n---\n`)?.fields;
+  return (
+    fields !== undefined &&
+    plainDescription(fields['description']) === plainDescription(description)
+  );
+}
+
+export interface CopiedRule {
+  file: string;
+  name: string;
+  body: string;
+  /** What the header of the rule has, in any form */
+  description: unknown;
 }
 
 /** The files with the name and the text of a rule in the folders of the tools. */
 export async function copiesOfRules(
-  rules: readonly { file: string; name: string; body: string }[],
+  rules: readonly CopiedRule[],
   isWriter: (target: string) => boolean,
   services: CliServices
 ): Promise<OldFile[]> {
   const found: OldFile[] = [];
   for (const { target, folder, extension } of RULE_FOLDERS) {
     if (!isWriter(target)) continue;
-    for (const { file, name, body } of rules) {
+    for (const { file, name, body, description } of rules) {
       const path = `${folder}/${name}${extension}`;
       const look = async (): Promise<OldFile[]> => {
         if (!services.fs.existsSync(path)) return [];
-        const isCopy = wordsOf(await readSource(path, services)) === plainWords(body);
+        const old = partsOf(await readSource(path, services));
+        const isCopy =
+          sameLines(old.body) === sameLines(body) && isGeneratedHeader(old.header, description);
         return isCopy ? [{ path, target, rules: [file] }] : [];
       };
       found.push(...(await unlessLinked(posix.dirname(path), look, services)));
@@ -115,15 +171,18 @@ async function rulesInFile(
   rules: readonly string[],
   services: CliServices
 ): Promise<string[]> {
-  const [before, ...parts] = wordsOf(content).split(SOURCE);
+  const { header, body } = partsOf(content);
+  // Ruler takes no description from a rule
+  if (!isGeneratedHeader(header, undefined)) return [];
+  const [before, ...parts] = body.split(SOURCE);
   if (before!.replace('<!-- Generated by Ruler -->', '').trim() !== '') return [];
   const found: string[] = [];
   for (let index = 0; index < parts.length; index += 2) {
     const source = parts[index]!.replaceAll('\\', '/');
     if (!rules.includes(source)) return [];
     const rule = await readSource(source, services);
-    const text = parts[index + 1]!.trim();
-    if (text !== wordsOf(rule) && text !== plainWords(rule)) return [];
+    const text = sameLines(parts[index + 1]!);
+    if (text !== sameLines(partsOf(rule).body) && text !== sameLines(rule)) return [];
     found.push(source);
   }
   return found;
@@ -178,14 +237,14 @@ export function rulesInMainFile(
 
 /** Name the files of the other tool whose text a target has in its main file too, or has not. */
 export function oldFileSteps(
-  { toolName, oldFiles, targets: settings }: ForeignProject,
+  { toolName, oldFiles }: ForeignProject,
   targets: readonly ParsedTarget[],
   rules: readonly string[]
 ): string[] {
   if (rules.length === 0) return [];
   const names = new Set(targets.map(({ name }) => name));
   // A compile replaces these
-  const outputs = new Set([...targets, ...parseTargetEntries(settings)].map(outputOf));
+  const outputs = new Set(targets.map(outputOf));
   const stay = oldFiles.filter(({ path, target }) => names.has(target) && !outputs.has(path));
   const imported = new Set(rules);
   const pathsOf = (isWanted: (file: OldFile) => boolean): string =>

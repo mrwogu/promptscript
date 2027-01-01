@@ -37,24 +37,44 @@ const UPPER_PROGRAMS = new Set([
   'unzip',
   'zip',
 ]);
-/** They can have a task with the name `zip`, and there `-P` is a property or a profile */
-const BUILD_TOOLS = new Set(['gradle', 'gradlew', 'mvn', 'mvnw']);
+/** Programs and words of a shell which can have another command among their words */
+const LAUNCHERS = new Set(
+  (
+    'bash dash ksh sh zsh cmd powershell pwsh wsl winpty sudo doas env exec eval time timeout nohup ' +
+    'nice command xargs find watch ssh docker docker-compose podman nerdctl kubectl oc npx pnpx bunx ' +
+    'uvx uv pipx poetry pipenv echo printf if then else do while until ! {'
+  ).split(' ')
+);
+/** Options whose value is a name, which can be the one of a program too */
+const NAME_OPTION =
+  /^--(?:context|hostname|label|name|namespace|network|network-alias|resource-group)$/;
 
 const OPTION = /^-p=?(.*)$/;
 const ATTACHED_OPTION = /^-(?:hp|p)(?!-$)(.+)$/;
 const UPPER_OPTION = /^-P=?(.*)$/;
-/** Words which can stand before `login`. After another option it is a value, such as a name. */
-const SWITCH =
-  /^(?:-[Dvr]|--(?:debug|insecure|only-show-errors|remote|tls|tlsverify|verbose)|--[\w-]+=.*|[^-].*)$/;
+/**
+ * The place of the first of the programs which a command runs, or -1. A file, a task or a container
+ * can have the name of a program, so it counts only where a command can stand.
+ */
+export function programPlace(words: readonly string[], programs: ReadonlySet<string>): number {
+  const first = words.findIndex((word) => word !== '' && !/^\w+=/.test(word));
+  if (first < 0) return -1;
+  const canLaunch = words[first]!.includes('\0') || LAUNCHERS.has(commandName(words[first]!));
+  return words.findIndex((word, index) => {
+    if (!programs.has(commandName(word))) return false;
+    const before = words[index - 1] ?? '';
+    return index === first || before === '--' || (canLaunch && !NAME_OPTION.test(before));
+  });
+}
 
 /** The place of `login` as a command of the program, or -1. */
-function loginPlace(names: readonly string[], words: readonly string[]): number {
-  const program = names.findIndex((name) => LOGIN_PROGRAMS.has(name));
+function loginPlace(words: readonly string[]): number {
+  const program = programPlace(words, LOGIN_PROGRAMS);
   if (program < 0) return -1;
   const option = words.findIndex((word, index) => index > program && OPTION.test(word));
-  return names.findIndex(
-    (name, index) =>
-      name === 'login' && index > program && index < option && SWITCH.test(words[index - 1]!)
+  return words.findIndex(
+    (word, index) =>
+      word === 'login' && index > program && index < option && !NAME_OPTION.test(words[index - 1]!)
   );
 }
 
@@ -77,14 +97,11 @@ export function hasKnownPassword(line: string): boolean {
   // Without its quotes the command of `bash -c "..."` is like any other
   return line.split(/[;&|()`\n]/).some((command) => {
     const words = command.split(/\s+/);
-    const names = words.map(commandName);
-    const placeIn = (programs: ReadonlySet<string>): number =>
-      names.findIndex((name) => programs.has(name));
-    const program = placeIn(PROGRAMS);
+    const program = programPlace(words, PROGRAMS);
     return (
-      hasValue(words, program < 0 ? loginPlace(names, words) : program, OPTION) ||
-      hasValue(words, placeIn(ATTACHED_PROGRAMS), ATTACHED_OPTION) ||
-      (placeIn(BUILD_TOOLS) < 0 && hasValue(words, placeIn(UPPER_PROGRAMS), UPPER_OPTION))
+      hasValue(words, program < 0 ? loginPlace(words) : program, OPTION) ||
+      hasValue(words, programPlace(words, ATTACHED_PROGRAMS), ATTACHED_OPTION) ||
+      hasValue(words, programPlace(words, UPPER_PROGRAMS), UPPER_OPTION)
     );
   });
 }
