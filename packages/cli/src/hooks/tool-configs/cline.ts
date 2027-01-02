@@ -2,7 +2,7 @@ import type { ToolHookConfig } from './types.js';
 import { isPromptScriptHookCommand } from './claude.js';
 
 function isPromptScriptClineHook(content: string, action: 'pre-edit' | 'post-edit'): boolean {
-  const lines = content.replace(/\r\n/g, '\n').trimEnd().split('\n');
+  const lines = content.replaceAll('\r\n', '\n').trimEnd().split('\n');
   if (lines[0] !== '#!/bin/bash') return false;
   const marked = lines[1] === `# promptscript-generated:cline-${action}`;
   if (lines.length !== (marked ? 3 : 2)) return false;

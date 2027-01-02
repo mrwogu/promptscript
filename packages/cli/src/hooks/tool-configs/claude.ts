@@ -3,14 +3,17 @@ import type { ToolHookConfig } from './types.js';
 type HookAction = 'pre-edit' | 'post-edit';
 
 // Older versions wrote an absolute CLI path. A relative path belongs to the user.
-const PROMPTSCRIPT_HOOK_COMMAND =
-  /^(?:prs|(?:[A-Za-z]:)?[\\/](?:[A-Za-z0-9._~:/\\-]+[\\/])?(?:prs(?:\.cmd)?|@promptscript[\\/]cli[\\/]bin[\\/]prs\.js)) hook (pre-edit|post-edit)(?:\s+# promptscript-generated:[A-Za-z0-9._-]+)?$/;
+const INSTALLED_PROGRAM =
+  /^(?:prs|(?:[A-Za-z]:)?[\\/](?:[A-Za-z0-9._~:/\\-]+[\\/])?(?:prs(?:\.cmd)?|@promptscript[\\/]cli[\\/]bin[\\/]prs\.js))$/;
+const INSTALLED_CALL =
+  /^(\S+) hook (pre-edit|post-edit)(?:\s+# promptscript-generated:[A-Za-z0-9._-]+)?$/;
 
 export function isPromptScriptHookCommand(command: string, action?: HookAction): boolean {
+  const [, program, called] = INSTALLED_CALL.exec(command.trim()) ?? [];
+  if (program === undefined || (action !== undefined && called !== action)) return false;
   // The old installer fell back to bare prs for temporary package manager paths.
-  if (command.includes('pnpm') || /node_modules[\\/]\.bin[\\/]/.test(command)) return false;
-  const match = PROMPTSCRIPT_HOOK_COMMAND.exec(command.trim());
-  return match !== null && (action === undefined || match[1] === action);
+  if (program.includes('pnpm') || /node_modules[\\/]\.bin[\\/]/.test(program)) return false;
+  return INSTALLED_PROGRAM.test(program);
 }
 
 /** Words which can stand before the program of a command: variables, runners, shells. */
@@ -62,7 +65,7 @@ export function isPrsHookEntry(entry: unknown, action?: HookAction): boolean {
   return hookCommands(entry).some((command) => callsPromptScriptHook(command, action));
 }
 
-export function removePromptScriptHooks(entry: unknown, action?: HookAction): unknown | undefined {
+export function removePromptScriptHooks(entry: unknown, action?: HookAction): unknown {
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
     return entry;
   }
