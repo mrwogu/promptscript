@@ -553,7 +553,7 @@ export async function buildCompilationDiff(
 
       // Compile keeps a recovered file: no merge into it, also with a marker or
       // `output.overwrite`
-      const isRecovered = isRecoveredOutput(output, options.recovered);
+      const isRecovered = isRecoveredOutput(output, options.recovered, manifest?.files);
       const planned = getPlannedContent(
         output,
         isRecovered ? undefined : existingContent,

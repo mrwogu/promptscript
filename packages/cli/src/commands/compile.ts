@@ -457,6 +457,8 @@ interface ManifestSyncOptions {
   ownLineEndings: ReadonlySet<string>;
   /** Absolute paths the user chose not to overwrite */
   skipped: ReadonlySet<string>;
+  /** The same without merged, linked and installed files, which hold no content of the user */
+  keptFiles?: ReadonlySet<string>;
   /** Output paths where a file on disk replaced the injected skill in the plan */
   displacedSkills: ReadonlySet<string>;
   outputRoot: string;
@@ -1117,11 +1119,11 @@ async function refuseUnmergeableSettings(
   outputs: readonly FormatterOutput[],
   outputRoot: string,
   header: string | undefined,
-  recovered: ReadonlySet<string> | undefined
+  { recovered, recorded }: WriteOwnership
 ): Promise<void> {
   for (const output of outputs) {
     // Nothing is merged into a recovered file
-    if (isRecoveredOutput(output, recovered)) continue;
+    if (isRecoveredOutput(output, recovered, recorded?.files)) continue;
     const existing = await readFileOrUndefined(resolve(outputRoot, output.path));
     if (existing === undefined) continue;
     // The same repaired text as the write merges
@@ -1333,12 +1335,7 @@ async function writeOutputs(
     return false;
   });
 
-  await refuseUnmergeableSettings(
-    plannedOutputs,
-    outputRoot,
-    config.output?.header,
-    ownership.recovered
-  );
+  await refuseUnmergeableSettings(plannedOutputs, outputRoot, config.output?.header, ownership);
 
   // Pre-flight: user-level personal files are never compiler output. A
   // global output root (for example --output "$HOME") must not clobber the
@@ -1372,7 +1369,7 @@ async function writeOutputs(
         existingContent !== undefined && sameContent(output, existingContent, output.content);
       if (contentMatches) continue;
       // A recovered file can be the only one of the user, so nothing is merged into it
-      const isRecovered = isRecoveredOutput(output, ownership.recovered);
+      const isRecovered = isRecoveredOutput(output, ownership.recovered, ownership.recorded?.files);
       const mergeBase = isRecovered ? undefined : existingContent;
       const existingHookOutputOwned =
         mergeBase !== undefined && isPromptScriptOwnedHookOutput(output.path, mergeBase);
@@ -1492,7 +1489,7 @@ async function writeOutputs(
     // Check if file exists
     const fileExists = existsSync(outputPath);
     const existingContent = fileExists ? await readFileOrUndefined(outputPath) : undefined;
-    const isRecovered = isRecoveredOutput(output, ownership.recovered);
+    const isRecovered = isRecoveredOutput(output, ownership.recovered, ownership.recorded?.files);
     const mergeBase = isRecovered ? undefined : existingContent;
     // Force replaces the whole file, with the settings of the user in it
     const migratedCodexContent =
@@ -2238,6 +2235,7 @@ async function compileCommandWithResult(
           ...writeResult.merged,
         ]),
         written: contentWritten,
+        keptFiles: new Set(writeResult.skipped),
         markedBefore: new Set(writeResult.markedBefore),
         ownLineEndings: new Set(writeResult.ownLineEndings),
         projectRoot,

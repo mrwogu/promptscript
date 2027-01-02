@@ -266,6 +266,76 @@ describe('--force and configured overwrite with a recovered copy', () => {
     expect(await read(file)).toBe(mine);
   });
 
+  const OVERWRITE = '  overwrite: true\n';
+
+  /** Compile three times, each check says the same and the file of the user stays. */
+  async function staysRecovered(copy: string, file: string, mine: string, output: string) {
+    await config(['claude'], 'universalDir: false\n', output);
+    for (let turn = 0; turn < 3; turn++) {
+      expect(await compile()).toBe(output === '' ? 1 : undefined);
+      expect(await compile({ check: true })).toBe(1);
+      await diffCommand({ check: true, pager: false });
+      expect(process.exitCode).toBe(1);
+      process.exitCode = undefined;
+      expect(await read(`${copy}/${file}`)).toBe(mine);
+      expect((await manifest()).files[`${copy}/SKILL.md`]?.recovered).toBe(true);
+    }
+  }
+
+  it.each(
+    ['.claude/settings.json', 'data/d.txt'].flatMap((file) =>
+      ['', OVERWRITE].map((output): [string, string] => [file, output])
+    )
+  )('keeps the whole folder recovered while %s differs, %j', async (file, output) => {
+    const mine = json({ model: 'mine' });
+    const theirs = json({ model: 'theirs' });
+    const copy = await createProject({ claudeOnly: true, resources: { [file]: mine } });
+    await move(copy);
+    await write(`${SOURCE}/SKILL.md`, skill('Text.'));
+    await write(`${SOURCE}/${file}`, theirs);
+
+    await staysRecovered(copy, file, mine, output);
+
+    // With all files equal to the source the folder is a normal one again
+    await write(`${SOURCE}/${file}`, mine);
+    expect(await compile()).toBeUndefined();
+    expect((await manifest()).files[`${copy}/SKILL.md`]?.recovered).toBeUndefined();
+  });
+
+  it.each(
+    ['.codex/config.toml', 'data/n.txt'].flatMap((file) =>
+      ['', OVERWRITE].map((output): [string, string] => [file, output])
+    )
+  )('keeps %s which the user added to the folder, %j', async (file, output) => {
+    const mine = 'model = "mine"\n';
+    const copy = await createProject({ claudeOnly: true });
+    await move(copy);
+    await write(`${copy}/${file}`, mine);
+    await write(`${SOURCE}/SKILL.md`, skill('Text.'));
+    await write(`${SOURCE}/${file}`, '[agents]\nmax_threads = 4\n');
+
+    await staysRecovered(copy, file, mine, output);
+
+    expect(await compile({ force: true })).toBeUndefined();
+    expect((await manifest()).files[`${copy}/SKILL.md`]?.recovered).toBeUndefined();
+  });
+
+  it('matches a record which is written with backslashes', async () => {
+    const mine = json({ hooks: {}, keep: 'mine' });
+    const file = '.cursor/hooks.json';
+    const copy = await createProject({ claudeOnly: true, resources: { [file]: mine } });
+    await move(copy);
+    const old = await manifest();
+    const files = Object.fromEntries(
+      Object.entries(old.files).map(([path, entry]) => [path.replaceAll('/', '\\'), entry])
+    );
+    await write(GENERATED_MANIFEST_FILE, JSON.stringify({ ...old, files }));
+    await write(`${SOURCE}/SKILL.md`, skill('Text.'));
+    await write(`${SOURCE}/${file}`, json({ hooks }));
+
+    await staysRecovered(copy, file, mine, OVERWRITE);
+  });
+
   it('asks about it also after "all" for another file', async () => {
     await createProject();
     await rm(CLAUDE, { recursive: true });

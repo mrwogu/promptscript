@@ -755,7 +755,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         header: config.output?.header,
         overwrite: config.output?.overwrite,
         isShared: sharedSettings.has(output.path),
-        isRecovered: isRecoveredOutput(output, recovered),
+        isRecovered: isRecoveredOutput(output, recovered, manifest?.files),
       });
       if (hasChanges) {
         hasDiff = true;

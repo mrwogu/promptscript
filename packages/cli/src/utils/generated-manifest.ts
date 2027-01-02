@@ -507,16 +507,17 @@ export function isManifestTracked(output: FormatterOutput): boolean {
 }
 
 /**
- * Whether compile keeps an output as a recovered file. A hook file has no record, so it goes
- * with the skill file of its folder.
+ * Whether compile keeps an output as a recovered file. In the folder of a recovered skill this
+ * is also each file without a record, such as a hook file or one which the user added.
  */
 export function isRecoveredOutput(
   output: FormatterOutput,
-  recovered: ReadonlySet<string> | undefined
+  recovered: ReadonlySet<string> | undefined,
+  records: GeneratedManifest['files'] | undefined
 ): boolean {
   if (!recovered) return false;
   if (recovered.has(output.path)) return true;
-  if (isManifestTracked(output)) return false;
+  if (records?.[output.path] !== undefined) return false;
   return [...recovered]
     .filter(hasSkillFileName)
     .some((path) => output.path.startsWith(folderOf(path)));
@@ -550,7 +551,7 @@ export function parseGeneratedManifest(raw: string): GeneratedManifest | undefin
     for (const [path, value] of Object.entries(parsed['files'])) {
       const isUsable = isInside(path) && !isNeverGenerated(path, skills);
       const entry = isUsable ? readEntry(value) : undefined;
-      if (entry) files[path] = entry;
+      if (entry) files[normalizePath(path)] = entry;
     }
     const merged = parsed['merged'];
     return { version: 1, files, ...(isRecord(merged) ? { merged } : {}) };
@@ -1501,6 +1502,8 @@ export interface SkillRunFacts {
   readonly ownLineEndings?: ReadonlySet<string>;
   /** Copies which stay, as the manifest cannot tell that they are not the only files of a skill */
   readonly keptCopies?: ReadonlySet<string>;
+  /** Absolute paths of the files which the run kept with other content than planned */
+  readonly keptFiles?: ReadonlySet<string>;
 }
 
 /**
@@ -1617,7 +1620,7 @@ export async function buildGeneratedManifest(
         : entry;
   });
   const planned = new Set(tracked.map(({ path }) => path));
-  await holdRecoveredRecords(files, previous, outputRoot, planned, facts.outputs);
+  await holdRecoveredRecords(files, previous, outputRoot, planned, facts);
   await recordKeptCopies(files, planned, outputRoot, facts.keptCopies);
   return files;
 }
@@ -1653,30 +1656,40 @@ async function recordKeptCopies(
  * files belong to another place, so there the records go.
  * Where this run has generated the SKILL.md, the skill has a source again: the files of an
  * earlier recovery which the run does not plan lose their record, so nothing removes them.
+ * A folder in which the run kept a file stays recovered as a whole.
  */
 async function holdRecoveredRecords(
   files: Record<string, GeneratedManifestEntry>,
   previous: GeneratedManifest | undefined,
   outputRoot: string,
   generated: ReadonlySet<string>,
-  outputs?: ReadonlyMap<string, unknown>
+  { outputs, keptFiles }: SkillRunFacts
 ): Promise<void> {
   if (!previous) return;
   const { files: records } = await withRecoveredCopies(previous, outputRoot);
   const written = [...generated].filter(hasSkillFileName).map(folderOf);
   const folderFor = recoveredFolderOf(records);
+  const held = new Set(
+    [...(outputs?.keys() ?? [])]
+      .filter((path) => keptFiles?.has(resolve(outputRoot, path)))
+      .map(folderFor)
+  );
   await Promise.all(
     Object.entries(records)
-      .filter(([path, entry]) => entry.recovered && !generated.has(path))
+      .filter(
+        ([path, entry]) => entry.recovered && (!generated.has(path) || held.has(folderFor(path)))
+      )
       .map(async ([path, entry]) => {
         // A planned file which the run kept is still the file of the user
-        if (!outputs?.has(path) && written.some((folder) => path.startsWith(folder))) {
+        const isHeld = held.has(folderFor(path));
+        if (!isHeld && !outputs?.has(path) && written.some((folder) => path.startsWith(folder))) {
           if (previous.files[path]?.recovered) delete files[path];
         } else if (
           !isBelowLink(outputRoot, path) &&
           (await isKeptFolder(folderFor(path), outputRoot))
         ) {
-          files[path] = entry;
+          // The hash is the one of this run, which can have written the file after a yes
+          files[path] = { ...entry, sha256: files[path]?.sha256 ?? entry.sha256 };
         }
       })
   );
