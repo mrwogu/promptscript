@@ -351,4 +351,15 @@ describe.skipIf(process.platform === 'win32')('resolveEntryToProjectRoot', () =>
     expect(resolveEntryToProjectRoot(realRoot, './entry.prs')).toBe(join(realRoot, 'entry.prs'));
     expect(resolveEntryToProjectRoot(realRoot, outside)).toBe(outside);
   });
+
+  it('should preserve file symlinks so parser format selection keeps the original extension', () => {
+    const targetFile = join(realRoot, 'instructions.txt');
+    const outsideDir = join(root, 'outside');
+    const reviewLink = join(outsideDir, 'review.md');
+    mkdirSync(outsideDir, { recursive: true });
+    writeFileSync(targetFile, '# Review\n');
+    symlinkSync(targetFile, reviewLink);
+
+    expect(resolveEntryToProjectRoot(realRoot, reviewLink)).toBe(reviewLink);
+  });
 });
