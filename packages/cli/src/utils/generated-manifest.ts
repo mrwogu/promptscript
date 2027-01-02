@@ -551,7 +551,7 @@ export function parseGeneratedManifest(raw: string): GeneratedManifest | undefin
     for (const [path, value] of Object.entries(parsed['files'])) {
       const isUsable = isInside(path) && !isNeverGenerated(path, skills);
       const entry = isUsable ? readEntry(value) : undefined;
-      if (entry) files[normalizePath(path)] = entry;
+      if (entry) files[path] = entry;
     }
     const merged = parsed['merged'];
     return { version: 1, files, ...(isRecord(merged) ? { merged } : {}) };

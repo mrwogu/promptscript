@@ -360,22 +360,6 @@ describe('--force and configured overwrite with a recovered copy', () => {
     await staysRecovered(copy, '.codex/config.toml', mine, OVERWRITE);
   });
 
-  it('matches a record which is written with backslashes', async () => {
-    const mine = json({ hooks: {}, keep: 'mine' });
-    const file = '.cursor/hooks.json';
-    const copy = await createProject({ claudeOnly: true, resources: { [file]: mine } });
-    await move(copy);
-    const old = await manifest();
-    const files = Object.fromEntries(
-      Object.entries(old.files).map(([path, entry]) => [path.replaceAll('/', '\\'), entry])
-    );
-    await write(GENERATED_MANIFEST_FILE, JSON.stringify({ ...old, files }));
-    await write(`${SOURCE}/SKILL.md`, skill('Text.'));
-    await write(`${SOURCE}/${file}`, json({ hooks }));
-
-    await staysRecovered(copy, file, mine, OVERWRITE);
-  });
-
   it('asks about it also after "all" for another file', async () => {
     await createProject();
     await rm(CLAUDE, { recursive: true });
