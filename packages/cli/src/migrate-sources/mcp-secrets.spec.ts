@@ -270,6 +270,7 @@ describe('a line of a shell', () => {
     'CMD.EXE /c zip --version&&scp -P 2222 a b',
     'ssh build unzip -t a.zip; scp -P 2222 a.zip backup:/incoming/',
     '7z a x.7z && ssh -p 22 build',
+    '7z a watch && ssh -p 22 build',
   ])('ends a command in the arguments of %s', (line) => {
     expect(canCommandHaveSecret(line.split(' '))).toBe(false);
   });

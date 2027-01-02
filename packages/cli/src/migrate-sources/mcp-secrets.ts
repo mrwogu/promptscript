@@ -270,19 +270,17 @@ const COMMAND_RUNNERS = new Set(
 /** An argument which is only the end of a command, as `;` of `find -exec` */
 const END_ARGUMENT = /^(?:&&?|\|\|?|\\?;)$|[^\\];$/;
 
-/** Whether the first program which runs commands is a program here, and not a value or a file. */
+/** Whether a program which runs commands is one here, and not only a value or a file. */
 function runsCommands(words: readonly string[]): boolean {
-  const runner = words.findIndex(
-    (word) => COMMAND_RUNNERS.has(commandName(word)) && !isMount(word)
-  );
-  if (runner < 0) return false;
   // Before an option, as in `-s ; -Q`, a separator is the value of another one
-  const ends = words
-    .slice(0, runner)
-    .map((word, index) => END_ARGUMENT.test(word) && !words[index + 1]!.startsWith('-'));
-  const start = ends.lastIndexOf(true);
-  const before = words.slice(start + 1, runner);
-  return !runsPasswordProgram(before.join(' ').split(/\s+/));
+  const ends = words.map(
+    (word, index) => END_ARGUMENT.test(word) && words[index + 1]?.startsWith('-') === false
+  );
+  return words.some((word, runner) => {
+    if (!COMMAND_RUNNERS.has(commandName(word)) || isMount(word)) return false;
+    const before = words.slice(ends.slice(0, runner).lastIndexOf(true) + 1, runner);
+    return !runsPasswordProgram(before.join(' ').split(/\s+/));
+  });
 }
 
 /**
