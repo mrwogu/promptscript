@@ -42,6 +42,12 @@ import {
 } from 'node:fs';
 import { join, relative } from 'node:path';
 import { createHash } from 'node:crypto';
+import {
+  exampleFileName,
+  findUnboundNames,
+  isTemplateFile,
+  readExampleFiles,
+} from './docs-example-files.mjs';
 import { CODE_BLOCK_REGEX, OUTPUT_BLOCK_REGEX } from './docs-fences.mjs';
 
 // Import PromptScript packages (using swc-node for direct TypeScript imports)
@@ -58,6 +64,10 @@ interface CodeBlock {
   column: number;
   metaId: string | null;
   rawMatch: string;
+  /** Files of the same page which the example can import. */
+  pageFiles: ReadonlyMap<string, string>;
+  /** A marked file with `params`, compiled only through the example which uses it. */
+  isTemplate: boolean;
 }
 
 interface ValidationError {
@@ -105,6 +115,7 @@ interface ValidationStats {
   codeBlocksFound: number;
   parseErrors: number;
   validationErrors: number;
+  unboundNames: number;
   snapshotDiffs: number;
   snapshotsUpdated: number;
   snapshotsRemoved: number;
@@ -117,6 +128,11 @@ interface ValidationStats {
 
 const DOCS_DIR = 'docs';
 const SNAPSHOTS_DIR = 'docs/__snapshots__';
+/** Examples, as `file#id`, which print a `{{name}}` without a value on purpose. */
+const UNBOUND_ON_PURPOSE = new Set([
+  // One phase without its parent, the text before it says where the value comes from
+  'docs/guides/skill-composition.md#triage',
+]);
 const TARGETS = ['claude', 'github', 'cursor'] as const;
 const TARGET_EXTENSIONS: Record<string, string> = {
   claude: '.md',
@@ -295,6 +311,7 @@ function shouldSkipBlock(content: string, markdownContext: string): boolean {
 function extractCodeBlocks(filePath: string): CodeBlock[] {
   const content = readFileSync(filePath, 'utf-8');
   const blocks: CodeBlock[] = [];
+  const pageFiles = readExampleFiles(content);
 
   let match: RegExpExecArray | null;
   CODE_BLOCK_REGEX.lastIndex = 0;
@@ -335,10 +352,34 @@ function extractCodeBlocks(filePath: string): CodeBlock[] {
       column,
       metaId,
       rawMatch: match[0],
+      pageFiles,
+      isTemplate:
+        exampleFileName(content, match.index) !== undefined && isTemplateFile(trimmedCode),
     });
   }
 
   return blocks;
+}
+
+/**
+ * Report each `{{name}}` which a compiled example prints, because no file gave it a value.
+ */
+function unboundNameErrors(
+  block: CodeBlock,
+  outputs: Map<string, string>,
+  rootDir: string
+): ValidationError[] {
+  const id = `${relative(rootDir, block.file)}#${block.metaId}`;
+  if (UNBOUND_ON_PURPOSE.has(id)) return [];
+  return findUnboundNames(outputs.values()).map((name) => ({
+    file: block.file,
+    line: block.line,
+    column: block.column,
+    code: 'unbound-name',
+    message: `The compiled example prints {{${name}}}, because no file gives it a value`,
+    suggestion:
+      'Mark this file with <!-- playground-link-file: NAME.prs --> and add the file which gives the value.',
+  }));
 }
 
 /**
@@ -526,7 +567,7 @@ function getSnapshotDir(block: CodeBlock, rootDir: string): string {
  */
 async function compileCodeBlock(block: CodeBlock): Promise<Map<string, string> | null> {
   try {
-    const files = new Map<string, string>([['example.prs', block.content]]);
+    const files = new Map<string, string>([...block.pageFiles, ['example.prs', block.content]]);
 
     // Use 'full' version to generate all additional files (prompts, instructions, skills, agents)
     const formattersWithConfig = TARGETS.map((name) => ({
@@ -796,6 +837,11 @@ function cleanEmptyDirs(dir: string): boolean {
   return allEmpty;
 }
 
+/** Examples of two pages can have the same id. */
+function outputKeyOf(block: Pick<CodeBlock, 'file' | 'metaId'>): string {
+  return `${block.file}#${block.metaId}`;
+}
+
 /**
  * Validate output blocks against compiled outputs.
  */
@@ -806,7 +852,7 @@ function validateOutputBlocks(
   const mismatches: OutputMismatch[] = [];
 
   for (const block of outputBlocks) {
-    const outputs = compiledOutputs.get(block.metaId);
+    const outputs = compiledOutputs.get(outputKeyOf(block));
     if (!outputs) {
       // No compiled output for this metaId - the source example might not exist or failed to compile
       mismatches.push({
@@ -881,7 +927,7 @@ function updateOutputBlocks(
     const sortedBlocks = [...blocks].sort((a, b) => a.startIndex - b.startIndex);
 
     for (const block of sortedBlocks) {
-      const outputs = compiledOutputs.get(block.metaId);
+      const outputs = compiledOutputs.get(outputKeyOf(block));
       if (!outputs) continue;
 
       // Build the key to look up: either "target" or "target:path"
@@ -1024,6 +1070,9 @@ function printSummary(stats: ValidationStats): void {
   if (stats.validationErrors > 0) {
     console.log(`  ${colors.yellow('Validation errors')}: ${stats.validationErrors}`);
   }
+  if (stats.unboundNames > 0) {
+    console.log(`  ${colors.red('Names without a value')}: ${stats.unboundNames}`);
+  }
   if (stats.snapshotDiffs > 0) {
     console.log(`  ${colors.yellow('Snapshot differences')}: ${stats.snapshotDiffs}`);
   }
@@ -1040,7 +1089,7 @@ function printSummary(stats: ValidationStats): void {
     console.log(`  ${colors.green('Outputs updated')}: ${stats.outputsUpdated}`);
   }
 
-  const total = stats.parseErrors + stats.validationErrors;
+  const total = stats.parseErrors + stats.validationErrors + stats.unboundNames;
   if (total === 0 && stats.snapshotDiffs === 0 && stats.outputMismatches === 0) {
     console.log(`\n${colors.green('✓')} All documentation examples are valid!`);
   }
@@ -1087,13 +1136,14 @@ async function main(): Promise<void> {
   const allDiffs: SnapshotDiff[] = [];
   const allOutputMismatches: OutputMismatch[] = [];
   const allOutputBlocks: OutputBlock[] = [];
-  // Map of metaId -> Map<target, output>
+  // Map of outputKeyOf() -> Map<target, output>
   const compiledOutputs = new Map<string, Map<string, string>>();
   const stats: ValidationStats = {
     filesProcessed: 0,
     codeBlocksFound: 0,
     parseErrors: 0,
     validationErrors: 0,
+    unboundNames: 0,
     snapshotDiffs: 0,
     snapshotsUpdated: 0,
     snapshotsRemoved: 0,
@@ -1133,11 +1183,20 @@ async function main(): Promise<void> {
       }
 
       // Phase 3: Compile and store outputs (for snapshot comparison and output validation)
-      if (parseErrors.length === 0 && blockValidationErrors.length === 0 && block.metaId) {
+      if (
+        parseErrors.length === 0 &&
+        blockValidationErrors.length === 0 &&
+        block.metaId &&
+        !block.isTemplate
+      ) {
         const outputs = await compileCodeBlock(block);
         if (outputs && outputs.size > 0) {
           // Store outputs for output block validation
-          compiledOutputs.set(block.metaId, outputs);
+          compiledOutputs.set(outputKeyOf(block), outputs);
+
+          const unbound = unboundNameErrors(block, outputs, rootDir);
+          allErrors.push(...unbound);
+          stats.unboundNames += unbound.length;
 
           // Track valid snapshot directory for this block
           const snapshotDir = getSnapshotDir(block, rootDir);
@@ -1205,13 +1264,17 @@ async function main(): Promise<void> {
   printSummary(stats);
 
   // Exit with error code in check mode
-  // Note: Currently lenient - only fail on snapshot/output diffs, not parse errors
+  // Note: Currently lenient - only fail on snapshot/output diffs and names without a value, not parse errors
   // This allows CI to pass while documentation errors are being fixed
   // TODO: Make stricter once all documentation is fixed
   if (options.check) {
     const hasSnapshotDiffs = stats.snapshotDiffs > 0;
     const hasOutputMismatches = stats.outputMismatches > 0;
-    if (hasSnapshotDiffs || hasOutputMismatches) {
+    const hasUnboundNames = stats.unboundNames > 0;
+    if (hasSnapshotDiffs || hasOutputMismatches || hasUnboundNames) {
+      if (hasUnboundNames) {
+        console.log(`\n${colors.red('✗')} An example prints a {{name}} which has no value.`);
+      }
       if (hasSnapshotDiffs) {
         console.log(
           `\n${colors.red('✗')} Snapshot validation failed. Run with --update-snapshots to update.`

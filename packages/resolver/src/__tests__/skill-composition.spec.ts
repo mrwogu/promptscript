@@ -1419,7 +1419,7 @@ describe('resolveSkillComposition — edge cases', () => {
 
       expect(flatContent.value).toContain('plainString: a plain string value');
       expect(flatContent.value).toContain('textContent: a text content value');
-      expect(flatContent.value).toContain('nestedObj: {"nested":true}');
+      expect(flatContent.value).toContain('nestedObj: nested: true');
       expect(flatContent.value).toContain('fallbackVal: 42');
     });
 

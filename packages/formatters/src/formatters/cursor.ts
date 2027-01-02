@@ -104,6 +104,22 @@ interface GlobConfig {
   description: string;
 }
 
+/** The end of a text after which a name goes on a word, as in `my-app`, `ASP.NET` or `.NET` */
+const IN_WORD_BEFORE = /(?:[\p{L}\p{N}\p{M}][-._]?|\.)$/u;
+/** The start of a text which goes on with the word before it, as in `my-app-old` or `C++` */
+const IN_WORD_AFTER = /^(?:[-._]?[\p{L}\p{N}]|[\p{M}+#])/u;
+
+/** Whether a text has a name which is not a part of a longer one. */
+function hasWholeName(text: string, name: string): boolean {
+  if (name === '') return true;
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+    const before = text.slice(Math.max(0, at - 3), at);
+    const after = text.slice(at + name.length, at + name.length + 3);
+    if (!IN_WORD_BEFORE.test(before) && !IN_WORD_AFTER.test(after)) return true;
+  }
+  return false;
+}
+
 /**
  * Formatter for Cursor rules and commands.
  *
@@ -954,7 +970,7 @@ ${fullText}`;
     // repeating it as a property item would duplicate it.
     const projectValue = this.getProp(context.content, 'project');
     const consumedByIntro =
-      typeof projectValue === 'string' && this.intro(ast).includes(projectValue.trim());
+      typeof projectValue === 'string' && hasWholeName(this.intro(ast), projectValue.trim());
     const propertyItems = this.contextPropertyItems(
       ast,
       consumedByIntro ? ['tech-stack', 'project'] : ['tech-stack']

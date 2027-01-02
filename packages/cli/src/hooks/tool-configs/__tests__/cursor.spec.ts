@@ -180,6 +180,12 @@ describe('hooks/tool-configs/cursorConfig', () => {
     expect(hooks['beforeFileEdit']).toHaveLength(3);
   });
 
+  it('keeps the user’s argument list when one argument is a hook command', () => {
+    const own = { command: ['echo', 'prs hook pre-edit'] };
+    const settings = { hooks: { beforeFileEdit: [own], afterFileEdit: [] } };
+    expect(cursorConfig.removeFromSettings(settings)).toEqual(settings);
+  });
+
   it('does not take an own command that contains "prs hook" for a PromptScript hook', () => {
     const own = { command: ['bash', '-c', '/opt/myprs hookify'] };
     const settings = { hooks: { beforeFileEdit: [own], afterFileEdit: [own] } };

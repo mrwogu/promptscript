@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { isPromptScriptHookCommand } from '../hooks/tool-configs/claude.js';
+import { isPromptScriptHookCommand, isPrsHookEntry } from '../hooks/tool-configs/claude.js';
 import { mergeGeneratedSettings } from './managed-output-cleanup.js';
 import { unwrapFactoryHooks, wrapFactoryHooks } from './factory-hooks-shape.js';
 import type { FormatterOutput } from '@promptscript/compiler';
@@ -19,6 +19,8 @@ export interface LegacyFactoryMigrationResult {
 
 export interface LegacyFactoryMigrationOptions {
   preserveInstalledHooks?: boolean;
+  /** Leave out an installed hook if its event already runs the same action, for any matcher. */
+  skipInstalledActions?: boolean;
   rejectMixedOwnership?: boolean;
 }
 
@@ -288,15 +290,15 @@ export function migrateLegacyFactoryHooks(
       continue;
     }
 
+    const canonicalEntries = (canonicalHooks[nativeEvent] as unknown[] | undefined) ?? [];
     for (const [index, entry] of entries.entries()) {
-      const migration = splitLegacyEntry(entry, options);
+      const migration = splitLegacyEntry(entry, canonicalEntries, options);
       if (migration.ambiguous) {
         ambiguous.push(`hooks.${eventName}[${index}]`);
         continue;
       }
       if (migration.userEntry !== undefined) {
-        const canonicalEntries = canonicalHooks[nativeEvent] as unknown[] | undefined;
-        const deduplicated = dropGeneratedDuplicates(migration.userEntry, canonicalEntries ?? []);
+        const deduplicated = dropGeneratedDuplicates(migration.userEntry, canonicalEntries);
         duplicates += deduplicated.dropped;
         if (deduplicated.entry === undefined) continue;
         const target = migratedByEvent[nativeEvent] ?? [];
@@ -383,18 +385,20 @@ export async function planLegacyFactoryHooksMigration(
 
 function splitLegacyEntry(
   entry: unknown,
+  canonicalEntries: unknown[],
   options: LegacyFactoryMigrationOptions
 ): { userEntry?: unknown; ambiguous: boolean } {
   const object = getObject(entry);
   if (!object) return { ambiguous: true };
+  const keepsInstalled = (handler: unknown): boolean =>
+    options.preserveInstalledHooks === true &&
+    !(options.skipInstalledActions === true && runsInstalledAction(canonicalEntries, handler));
 
   const handlers = object['hooks'];
   if (!Array.isArray(handlers)) {
     if (isGeneratedCommandObject(object)) return { ambiguous: false };
-    if (options.preserveInstalledHooks && isInstalledCommandObject(object)) {
-      return { userEntry: object, ambiguous: false };
-    }
-    return isInstalledCommandObject(object) ? { ambiguous: false } : { ambiguous: true };
+    if (!isInstalledCommandObject(object)) return { ambiguous: true };
+    return keepsInstalled(object) ? { userEntry: object, ambiguous: false } : { ambiguous: false };
   }
   if (!hasOnlyFields(object, LEGACY_ENTRY_FIELDS)) return { ambiguous: true };
   if (object['matcher'] !== undefined && typeof object['matcher'] !== 'string') {
@@ -425,7 +429,7 @@ function splitLegacyEntry(
   const migratedHandlers = handlers.filter(
     (handler) =>
       userHandlers.includes(handler) ||
-      (options.preserveInstalledHooks && installedHandlers.includes(handler))
+      (installedHandlers.includes(handler) && keepsInstalled(handler))
   );
   if (migratedHandlers.length === 0) return { ambiguous: false };
 
@@ -433,6 +437,12 @@ function splitLegacyEntry(
     userEntry: { ...object, hooks: migratedHandlers },
     ambiguous: false,
   };
+}
+
+/** Whether the entries of an event already run the action of an installed handler. */
+function runsInstalledAction(entries: unknown[], handler: unknown): boolean {
+  const action = isPrsHookEntry(handler, 'pre-edit') ? 'pre-edit' : 'post-edit';
+  return entries.some((entry) => isPrsHookEntry(entry, action));
 }
 
 const GENERATED_MARKER = '# promptscript-generated:';

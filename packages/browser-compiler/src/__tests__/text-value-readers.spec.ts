@@ -63,14 +63,14 @@ ${source}`,
   ])('should be a string: %s', async (_name, source) => {
     const text = await outputs(PARENT, phase(source));
 
-    expect(text).toContain('- q: {"r":"s","t":"ST"}\n- p: P');
+    expect(text).toContain('- q: r: s, t: ST\n- p: P');
     expect(text).toContain('Read');
   });
 
   it('should be the field "text" when it has fields', async () => {
     const source = '@standards { p: """P""" }\n@extend standards.p { a: """A""" }';
 
-    expect(await outputs(PARENT, phase(source))).toContain('- p: {"text":"P","a":"A"}');
+    expect(await outputs(PARENT, phase(source))).toContain('- p: text: P, a: A');
   });
 
   it('should keep its text, its fields and its dash entries', async () => {
@@ -79,6 +79,16 @@ ${source}`,
     const text = await outputs(PARENT, phase(source));
 
     expect(text).toContain('P\n\n- a: A');
-    expect(text).toContain('- b: B\n- items: ["D","I"]');
+    expect(text).toContain('- b: B\n- D\n- I');
+  });
+
+  it('should have its lists as lines', async () => {
+    const source =
+      '@restrictions {\n  - "A"\n  - "B"\n}\n@standards { c: ["C", "D"] e: [["E"], ["F"]] }';
+
+    const text = await outputs(PARENT, phase(source));
+
+    expect(text).toContain('### Restrictions\n\n- A\n- B\n');
+    expect(text).toContain('### Standards\n\n- c: C, D\n- e: E, F\n');
   });
 });

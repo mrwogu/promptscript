@@ -7,6 +7,7 @@ const META = '@meta { id: "t" syntax: "1.7.0" }';
 describe('a finding in a composed skill', () => {
   it.each([
     ['ph.prs', 'c', `a: "x"\n  b: "${BAD}"`, 5],
+    ['ph.prs', 'c', `- "x\n  y\n  ${BAD}"`, 6],
     ['project.prs', BAD, 'a: "x"', 3],
   ])('should name the line in %s', async (file, content, fields, line) => {
     const project = {
@@ -65,6 +66,17 @@ describe('a template in a context block of a phase', () => {
     const { errors } = await compile(composed('@use ./ph', block), 'project.prs');
 
     expect(errors.map(({ message }) => message).join()).toContain('Nothing fills {{l}}');
+  });
+
+  it('should keep the indent of the first line of an entry', async () => {
+    const entry = 'items: ["""\n      code\n  {{l}}\n  """, "b"]';
+    const files = composed('@use ./ph(l: "py")', `@knowledge {\n  ${entry}\n}`);
+    const { errors, outputs } = await compile(files, 'project.prs', { formatters: ['claude'] });
+
+    expect(errors).toEqual([]);
+    expect([...outputs.values()].map(({ content }) => content).join()).toContain(
+      '-     code\n  py\n- b'
+    );
   });
 
   it('should take the argument of the @use', async () => {

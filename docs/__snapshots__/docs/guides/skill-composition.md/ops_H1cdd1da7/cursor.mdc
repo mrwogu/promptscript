@@ -3,4 +3,4 @@ description: "Project-specific rules"
 alwaysApply: true
 ---
 
-Working on {{projectName}}
+You are working on the project.

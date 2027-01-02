@@ -30,6 +30,7 @@ import {
   withKeptFiles,
   withoutReplacedSources,
   type ReadSources,
+  isRecoveredOutput,
 } from './generated-manifest.js';
 
 export const DIFF_SCHEMA_VERSION = 1 as const;
@@ -140,7 +141,7 @@ export interface BuildCompilationDiffOptions {
   overwrite?: boolean;
   /** Settings files which another build of the config can write too */
   sharedSettings?: ReadonlySet<string>;
-  /** Files of a recovered copy, whose mode compile keeps */
+  /** Files of a recovered copy, which compile keeps as they are */
   recovered?: ReadonlySet<string>;
 }
 
@@ -550,15 +551,18 @@ export async function buildCompilationDiff(
         });
       }
 
+      // Compile keeps a recovered file: no merge into it, also with a marker or
+      // `output.overwrite`
+      const isRecovered = isRecoveredOutput(output, options.recovered, manifest?.files);
       const planned = getPlannedContent(
         output,
-        existingContent,
+        isRecovered ? undefined : existingContent,
         options.header,
         options.overwrite,
         options.sharedSettings?.has(output.path)
       );
       const modeDrift = isExecutableBitDrift(output.mode, outputPath);
-      const modeChanged = modeDrift && !output.modeAdvisory && !options.recovered?.has(output.path);
+      const modeChanged = modeDrift && !output.modeAdvisory && !isRecovered;
       if (modeDrift && output.modeAdvisory) {
         warnings.push({ code: 'DIFF0005', message: `Executable bit differs (advisory): ${path}` });
       }
@@ -579,8 +583,9 @@ export async function buildCompilationDiff(
       if (contentMatches && !modeChanged) {
         unchanged++;
       } else if (existingContent !== undefined) {
-        const ownFile = isOwned(output.path, existingContent);
-        const owned = ownFile || planned.safelyWritable || (contentMatches && modeChanged);
+        const ownFile = !isRecovered && isOwned(output.path, existingContent);
+        const writable = !isRecovered && planned.safelyWritable;
+        const owned = ownFile || writable || (contentMatches && modeChanged);
         changes.push({
           ...common,
           kind: owned ? 'changed' : 'user-owned',

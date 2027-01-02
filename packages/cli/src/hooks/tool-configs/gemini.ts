@@ -1,5 +1,5 @@
 import type { ToolHookConfig } from './types.js';
-import { removePromptScriptHooks, runsPromptScriptHook } from './claude.js';
+import { removePromptScriptHooks, isPrsHookEntry } from './claude.js';
 
 function getHooksSection(existing: Record<string, unknown>): Record<string, unknown> {
   const hooks = existing['hooks'];
@@ -51,11 +51,11 @@ export const geminiConfig: ToolHookConfig = {
     const beforeTool = getHookArray(hooksSection, 'BeforeTool');
     const afterTool = getHookArray(hooksSection, 'AfterTool');
 
-    const newBeforeTool = beforeTool.some(runsPromptScriptHook)
+    const newBeforeTool = beforeTool.some((entry) => isPrsHookEntry(entry, 'pre-edit'))
       ? beforeTool
       : [...beforeTool, this.generatePreEditHook(prsPath)];
 
-    const newAfterTool = afterTool.some(runsPromptScriptHook)
+    const newAfterTool = afterTool.some((entry) => isPrsHookEntry(entry, 'post-edit'))
       ? afterTool
       : [...afterTool, this.generatePostEditHook(prsPath)];
 
@@ -79,11 +79,11 @@ export const geminiConfig: ToolHookConfig = {
       hooks: {
         ...hooksSection,
         BeforeTool: beforeTool.flatMap((entry) => {
-          const cleaned = removePromptScriptHooks(entry);
+          const cleaned = removePromptScriptHooks(entry, 'pre-edit');
           return cleaned === undefined ? [] : [cleaned];
         }),
         AfterTool: afterTool.flatMap((entry) => {
-          const cleaned = removePromptScriptHooks(entry);
+          const cleaned = removePromptScriptHooks(entry, 'post-edit');
           return cleaned === undefined ? [] : [cleaned];
         }),
       },

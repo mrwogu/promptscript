@@ -1,6 +1,6 @@
 import LZString from 'lz-string';
 import { describe, expect, it } from 'vitest';
-import { decodeState, filesForTarget } from './live-compile';
+import { decodeState, filesForTarget, warningTexts } from './live-compile';
 
 function playgroundUrl(state: unknown): string {
   return `https://getpromptscript.dev/playground/?s=${LZString.compressToEncodedURIComponent(JSON.stringify(state))}`;
@@ -43,5 +43,19 @@ describe('filesForTarget', () => {
     const files = filesForTarget(outputs, 'claude').map((file) => file.path);
 
     expect(files).toEqual(['CLAUDE.md', '.claude/skills/review/SKILL.md']);
+  });
+});
+
+describe('warningTexts', () => {
+  it('keeps each text once and drops rules about the source', () => {
+    const texts = warningTexts([
+      { ruleId: 'PS4002', message: 'Target "cursor" will omit @hooks.' },
+      { ruleId: 'PS4002', message: 'Target "cursor" will omit @hooks.' },
+      { ruleId: 'PS010', message: 'Insecure HTTP URL detected: http://localhost:3000' },
+      { ruleId: 'PS018', message: 'Needs a newer syntax' },
+      { ruleId: 'PS038', message: 'Older shape' },
+    ]);
+
+    expect(texts).toEqual(['Target "cursor" will omit @hooks.']);
   });
 });

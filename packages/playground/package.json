@@ -21,6 +21,7 @@
     "monaco-editor": "^0.58.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "shiki": "^4.8.3",
     "zustand": "^5.1.1"
   },
   "devDependencies": {
