@@ -24,6 +24,10 @@ import {
 // Uses .js extension per swc-node convention (see validate-docs-examples.mts for reference)
 import { allTokens } from '../packages/parser/src/lexer/tokens.js';
 import {
+  fenceNames,
+  promptscriptLanguage,
+} from '../apps/docs/src/plugins/promptscript-language.mjs';
+import {
   prsLanguageConfiguration,
   prsLanguageDefinition,
 } from '../packages/playground/src/utils/prs-language.js';
@@ -346,8 +350,15 @@ for (const stringRule of ['double-string', 'single-string', 'text-body']) {
 // {{input.name}} is a runtime slot and \{{ an escaped brace pair, in every
 // string form. Both highlighters must agree, so check real tokenization.
 
+function shikiKnows(language: string): boolean {
+  return language in bundledLanguages || language in bundledLanguagesAlias;
+}
+
+// The same languages as on the docs site
+const docsLanguage = promptscriptLanguage(grammar as unknown as LanguageRegistration);
+const embeddedLanguages = docsLanguage.embeddedLangsLazy.filter(shikiKnows);
 const slotHighlighter = await createHighlighter({
-  langs: [{ ...(grammar as unknown as LanguageRegistration), name: 'promptscript' }],
+  langs: [docsLanguage, ...embeddedLanguages],
   themes: ['github-dark'],
 });
 
@@ -475,12 +486,11 @@ const fenceRuleLanguages = new Map<string, string[]>();
 for (const [name, rule] of fenceRules) {
   if (name === 'fenced-code' || name === 'fenced-plain') continue;
 
-  const infoStringGroup = rule.begin?.match(/\(([\w|]+)\)/);
-  if (!infoStringGroup) {
+  const languages = fenceNames(rule);
+  if (languages.length === 0) {
     syncErrors.push(`TextMate ${name} does not name the languages it covers`);
     continue;
   }
-  const languages = infoStringGroup[1]!.split('|');
   fenceRuleLanguages.set(name, languages);
   for (const language of languages) {
     fenceLanguages.add(language);
@@ -495,13 +505,51 @@ if (fenceLanguages.size === 0) {
 }
 
 // The docs site highlights .prs with Shiki, so every embedded fence rule must
-// cover at least one language Shiki ships. Info-string aliases like golang are
-// fine as long as the rule also names the canonical id.
-const shikiKnows = (language: string): boolean =>
-  language in bundledLanguages || language in bundledLanguagesAlias;
+// start with a language Shiki ships. The site loads the first name of a rule, the
+// others, like golang, are only names for the fence. All of them must give colours.
+const FENCE_SAMPLES: Record<string, string> = {
+  'fenced-typescript': "const a: string = 'b';",
+  'fenced-tsx': "const a = <b c='d'>e</b>;",
+  'fenced-javascript': "const a = 'b';",
+  'fenced-json': '{ "a": true }',
+  'fenced-yaml': 'a: true # b',
+  'fenced-shell': 'if [ -f "$A" ]; then echo b; fi',
+  'fenced-python': "return 'a' if b else None",
+  'fenced-sql': "SELECT a FROM b WHERE c = 'd'",
+  'fenced-go': 'func main() { return "a" }',
+  'fenced-rust': 'fn main() { let a = "b"; }',
+  'fenced-html': '<p class="a">b</p>',
+  'fenced-css': 'a { color: red; }',
+  'fenced-xml': '<a b="c">d</a>',
+  'fenced-diff': '- a\n+ b',
+  'fenced-markdown': '# A\n**b** c',
+};
+
+/** Colours of the code in a fence, without the lines of the fence. */
+function fenceColours(language: string, sample: string): Set<string | undefined> {
+  const code = `@identity {\n${TRIPLE}\n\`\`\`${language}\n${sample}\n\`\`\`\n${TRIPLE}\n}`;
+  const { tokens } = slotHighlighter.codeToTokens(code, {
+    lang: 'promptscript',
+    theme: 'github-dark',
+  });
+  const inside = tokens.slice(3, 3 + sample.split('\n').length).flat();
+  return new Set(inside.filter((token) => token.content.trim()).map((token) => token.color));
+}
+
 for (const [name, languages] of fenceRuleLanguages) {
-  if (!languages.some(shikiKnows)) {
-    syncErrors.push(`Shiki cannot highlight any language of TextMate ${name}`);
+  if (!shikiKnows(languages[0]!)) {
+    syncErrors.push(`Shiki does not know ${languages[0]}, the first language of TextMate ${name}`);
+    continue;
+  }
+  const sample = FENCE_SAMPLES[name];
+  if (!sample) {
+    syncErrors.push(`${name} is not in FENCE_SAMPLES - add it`);
+    continue;
+  }
+  for (const language of languages) {
+    if (fenceColours(language, sample).size < 2) {
+      syncErrors.push(`Code in a ${language} fence inside a prompt has no colours`);
+    }
   }
 }
 
