@@ -53,11 +53,11 @@ export const windsurfConfig: ToolHookConfig = {
     const preWriteCode = getHookArray(hooksSection, 'pre_write_code');
     const postWriteCode = getHookArray(hooksSection, 'post_write_code');
 
-    const newPreWriteCode = preWriteCode.some(isPrsHookEntry)
+    const newPreWriteCode = preWriteCode.some((entry) => isPrsHookEntry(entry, 'pre-edit'))
       ? preWriteCode
       : [...preWriteCode, this.generatePreEditHook(prsPath)];
 
-    const newPostWriteCode = postWriteCode.some(isPrsHookEntry)
+    const newPostWriteCode = postWriteCode.some((entry) => isPrsHookEntry(entry, 'post-edit'))
       ? postWriteCode
       : [...postWriteCode, this.generatePostEditHook(prsPath)];
 
@@ -81,11 +81,11 @@ export const windsurfConfig: ToolHookConfig = {
       hooks: {
         ...hooksSection,
         pre_write_code: preWriteCode.flatMap((entry) => {
-          const cleaned = removePromptScriptHooks(entry);
+          const cleaned = removePromptScriptHooks(entry, 'pre-edit');
           return cleaned === undefined ? [] : [cleaned];
         }),
         post_write_code: postWriteCode.flatMap((entry) => {
-          const cleaned = removePromptScriptHooks(entry);
+          const cleaned = removePromptScriptHooks(entry, 'post-edit');
           return cleaned === undefined ? [] : [cleaned];
         }),
       },

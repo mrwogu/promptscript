@@ -67,6 +67,17 @@ describe('hooks/tool-configs/clineConfig', () => {
     expect(result).toBe(existing);
   });
 
+  it.each([
+    ['node_modules/.bin/prs', false],
+    ['/repo/node_modules/.bin/prs', false],
+    ['/home/dev/.local/share/pnpm/prs', false],
+    ['/usr/lib/node_modules/@promptscript/cli/bin/prs.js', true],
+  ] as const)('identifies the ownership of a script calling %s', (path, owned) => {
+    expect(clineConfig.isOwnedScript?.(`#!/bin/bash\n${path} hook pre-edit`, 'pre-edit')).toBe(
+      owned
+    );
+  });
+
   it('recognizes only exact owned script contents', () => {
     expect(
       clineConfig.isOwnedScript?.(
