@@ -971,15 +971,17 @@ The hooks which PromptScript wrote into a settings file (their command ends with
 `# promptscript-generated:<name>`) go when you remove them from `@hooks`. Your own hooks
 stay. Compile names the hooks which it takes out of a file: `Removed hooks from <file>: <names>`.
 
-When another build of the config, or its top-level `targets`, can write the same settings file,
-each compile writes its own hooks with a marker that names the build
+A named build writes its hooks with a marker that names the build
 (`# promptscript-generated:build:<build>:<name>`). Compile then replaces or removes only the
-hooks of the active build, and leaves the other builds, a top-level compile, and your own hooks
-in place. A top-level compile still uses the unscoped `# promptscript-generated:<name>` marker.
-Older named builds wrote those unscoped markers too. After an upgrade, a named build no longer
-removes them. Delete an unscoped hook by hand when no top-level compile owns it any more,
-including one left behind after you remove it from `@hooks`. Leave unscoped hooks that a
-top-level compile still writes.
+hooks of the active build, and leaves the other builds and your own hooks in place. A top-level
+compile still uses the unscoped `# promptscript-generated:<name>` marker.
+
+Older `prs` versions wrote unscoped markers for named builds too, and they do not recognize the
+new build-scoped marker. Keep using one `prs` version for a project after the upgrade. A named
+build takes over an unscoped hook with the same name, so the upgrade does not write that hook
+twice. When no other build, and no top-level `targets`, can write the same file, the named build
+also removes every other unscoped hook in it. When another writer can write the file, the other
+unscoped hooks stay until that writer compiles.
 
 Compile does not see a second config file, or another project, which writes the same settings file.
 Its hooks go too then. Use one config with `builds`, or give each config its own folder.

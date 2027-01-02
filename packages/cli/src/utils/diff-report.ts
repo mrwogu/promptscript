@@ -142,6 +142,8 @@ export interface BuildCompilationDiffOptions {
   sharedSettings?: ReadonlySet<string>;
   /** Build profile whose hooks this run may replace or remove */
   buildName?: string;
+  /** Hook files another configured writer can also write */
+  sharedHookFiles?: ReadonlySet<string>;
   /** Files of a recovered copy, whose mode compile keeps */
   recovered?: ReadonlySet<string>;
 }
@@ -299,7 +301,8 @@ export function getPlannedContent(
   header?: string,
   overwrite = false,
   isShared = false,
-  buildName?: string
+  buildName?: string,
+  soleWriter = false
 ): { content: string; safelyWritable: boolean } {
   if (existingContent === undefined) {
     return { content: output.content, safelyWritable: true };
@@ -308,15 +311,22 @@ export function getPlannedContent(
   const existingHookOutputOwned = isPromptScriptOwnedHookOutput(output.path, existingContent);
   const migratedCodexContent = overwrite
     ? undefined
-    : migrateCodexConfig(output.path, existingContent, output.content, buildName);
-  const mergedHookContent = replacesHookOutput(output, existingContent, isShared, buildName)
+    : migrateCodexConfig(output.path, existingContent, output.content, buildName, soleWriter);
+  const mergedHookContent = replacesHookOutput(
+    output,
+    existingContent,
+    isShared,
+    buildName,
+    soleWriter
+  )
     ? undefined
     : (mergePromptScriptHookOutput(
         output.path,
         withoutInjectedHeader(output.path, existingContent, header),
         output.content,
         isShared,
-        buildName
+        buildName,
+        soleWriter
       ) ?? migratedCodexContent);
 
   return {
@@ -560,7 +570,8 @@ export async function buildCompilationDiff(
         options.header,
         options.overwrite,
         options.sharedSettings?.has(output.path),
-        options.buildName
+        options.buildName,
+        options.buildName !== undefined && options.sharedHookFiles?.has(output.path) !== true
       );
       const modeDrift = isExecutableBitDrift(output.mode, outputPath);
       const modeChanged = modeDrift && !output.modeAdvisory && !options.recovered?.has(output.path);
@@ -631,6 +642,7 @@ export async function buildCompilationDiff(
       ),
       header: options.header,
       buildName: options.buildName,
+      sharedHookFiles: options.sharedHookFiles,
     });
     for (const removedPath of cleanup.removed) {
       // A file can disappear between the read-only cleanup scan and report.
@@ -659,12 +671,16 @@ export async function buildCompilationDiff(
       } catch {
         // A file can disappear between the read-only cleanup scan and report.
       }
+      const rewrittenKey = relative(outputRoot, rewrittenPath).replaceAll('\\', '/');
+      const soleWriter =
+        options.buildName !== undefined && options.sharedHookFiles?.has(rewrittenKey) !== true;
       const prunedHooks =
         removePromptScriptOwnedHooks(
           rewrittenPath,
           withoutInjectedHeader(rewrittenPath, existingContent, options.header),
-          options.buildName
-        ) ?? removeObsoleteCodexContent(rewrittenPath, existingContent, options.buildName);
+          options.buildName,
+          soleWriter
+        ) ?? removeObsoleteCodexContent(rewrittenPath, existingContent, options.buildName, soleWriter);
       if (!prunedHooks || prunedHooks.empty) continue;
 
       const marker = parseMarkerMetadata(existingContent);

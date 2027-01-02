@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PromptScriptConfig } from '@promptscript/core';
-import { getSharedSettings } from '../build-profile.js';
+import { getSharedHookFiles, getSharedSettings } from '../build-profile.js';
 
 const CLAUDE = '.claude/settings.json';
 const FACTORY = '.factory/settings.json';
@@ -54,5 +54,19 @@ describe('getSharedSettings', () => {
     const config = { builds: { a: {}, b: { targets: ['claude'], output: 'b' } } };
 
     expect(shared(config, 'a', 'out')).toEqual([CLAUDE]);
+  });
+});
+
+describe('getSharedHookFiles', () => {
+  it('should treat a lone named build as the only writer of its hook file', () => {
+    const config = { builds: { a: { targets: ['cursor'] } } } as unknown as PromptScriptConfig;
+    expect([...getSharedHookFiles(config, 'a')]).toEqual([]);
+  });
+
+  it('should see another build that writes the same Cursor hook file', () => {
+    const config = {
+      builds: { a: { targets: ['cursor'] }, b: { targets: ['cursor'] } },
+    } as unknown as PromptScriptConfig;
+    expect([...getSharedHookFiles(config, 'a')]).toEqual(['.cursor/hooks.json']);
   });
 });

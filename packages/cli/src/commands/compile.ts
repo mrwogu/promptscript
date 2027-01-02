@@ -136,6 +136,7 @@ import {
   getBuildProfile,
   getBuildProfiles,
   getOutputFolders,
+  getSharedHookFiles,
   getSharedSettings,
 } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
@@ -997,6 +998,8 @@ interface WriteOwnership {
   grokWithoutVersion?: boolean;
   /** Settings files which another build of the config can write too */
   sharedSettings?: ReadonlySet<string>;
+  /** Hook files another configured writer can also write */
+  sharedHookFiles?: ReadonlySet<string>;
   /** Build profile whose hooks this run may replace or remove */
   buildName?: string;
   /** Skill folders which are links, nothing is written there */
@@ -1360,7 +1363,14 @@ async function writeOutputs(
       const migratedCodexContent =
         existingContent === undefined
           ? undefined
-          : migrateCodexConfig(output.path, existingContent, output.content, ownership.buildName);
+          : migrateCodexConfig(
+              output.path,
+              existingContent,
+              output.content,
+              ownership.buildName,
+              ownership.buildName !== undefined &&
+                ownership.sharedHookFiles?.has(output.path) !== true
+            );
       const mergedHookContent =
         existingContent === undefined || existingHookOutputOwned
           ? undefined
@@ -1369,7 +1379,9 @@ async function writeOutputs(
               withoutInjectedHeader(output.path, existingContent, config.output?.header),
               output.content,
               ownership.sharedSettings?.has(output.path),
-              ownership.buildName
+              ownership.buildName,
+              ownership.buildName !== undefined &&
+                ownership.sharedHookFiles?.has(output.path) !== true
             ) ?? migratedCodexContent);
       if (mergedHookContent !== undefined || existingHookOutputOwned) continue;
       const isRecovered = ownership.recovered?.has(output.path) === true;
@@ -1480,14 +1492,23 @@ async function writeOutputs(
     const migratedCodexContent =
       existingContent === undefined || options.force
         ? undefined
-        : migrateCodexConfig(output.path, existingContent, output.content, ownership.buildName);
+        : migrateCodexConfig(
+            output.path,
+            existingContent,
+            output.content,
+            ownership.buildName,
+            ownership.buildName !== undefined && ownership.sharedHookFiles?.has(output.path) !== true
+          );
+    const soleWriter =
+      ownership.buildName !== undefined && ownership.sharedHookFiles?.has(output.path) !== true;
     const mergedHookContent =
       existingContent === undefined ||
       replacesHookOutput(
         output,
         existingContent,
         ownership.sharedSettings?.has(output.path),
-        ownership.buildName
+        ownership.buildName,
+        soleWriter
       )
         ? undefined
         : (mergePromptScriptHookOutput(
@@ -1495,7 +1516,8 @@ async function writeOutputs(
             withoutInjectedHeader(output.path, existingContent, config.output?.header),
             output.content,
             ownership.sharedSettings?.has(output.path),
-            ownership.buildName
+            ownership.buildName,
+            soleWriter
           ) ?? migratedCodexContent);
     const desiredContent =
       existingContent === undefined ? output.content : (mergedHookContent ?? output.content);
@@ -2076,6 +2098,13 @@ async function compileCommandWithResult(
         ? await prepareLegacyFactoryMigration(result.outputs, effectiveOptions.output, {
             hooksFile: factoryHooksFile,
             buildName: options.build,
+            soleWriter:
+              options.build !== undefined &&
+              !getSharedHookFiles(config, options.build, options.output).has(
+                factoryHooksFile === 'settings.json'
+                  ? '.factory/settings.json'
+                  : '.factory/hooks.json'
+              ),
           })
         : undefined;
     const legacySettingsPath =
@@ -2266,6 +2295,7 @@ async function compileCommandWithResult(
         ),
         header: config.output?.header,
         buildName: options.build,
+        sharedHookFiles: getSharedHookFiles(config, options.build, options.output),
       });
       if (!useManifest) return cleanup.removed;
       const { sources } = manifestRun();
@@ -2312,6 +2342,7 @@ async function compileCommandWithResult(
       appendedSources: skills.appended(),
       grokWithoutVersion: isGrokWithoutVersion(targets),
       sharedSettings: getSharedSettings(config, options.build, options.output),
+      sharedHookFiles: getSharedHookFiles(config, options.build, options.output),
       buildName: options.build,
       ...(previousManifest ? { recorded: previousManifest } : {}),
       ...(previousManifest
@@ -2394,6 +2425,7 @@ async function compileCommandWithResult(
         ...withKeptFiles(cleanupRecords(records, scope, useManifest), installedSkills.files),
         header: config.output?.header,
         buildName: options.build,
+        sharedHookFiles: getSharedHookFiles(config, options.build, options.output),
       });
       drift.push(...cleanupResult.removed, ...(cleanupResult.rewritten ?? []));
       for (const removedPath of cleanupResult.removed) {

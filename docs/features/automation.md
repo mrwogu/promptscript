@@ -128,7 +128,11 @@ A named build writes `# promptscript-generated:build:<build>:<hook-id>` so
 two builds that share a settings file keep each other's hooks. PromptScript
 uses this marker to replace or remove only the entries of the active compile
 when a native JSON hook file also contains user settings or hooks. Unmarked
-entries and top-level user settings remain untouched.
+entries and top-level user settings remain untouched. Older `prs` versions do
+not recognize the build-scoped marker, so a project should stay on one `prs`
+version after the upgrade. A named build takes over a legacy unscoped hook
+with the same name. When no other configured writer can write that file, it
+also takes every other unscoped hook left by an older named build.
 
 VS Code Agent Hooks are separate from GitHub Copilot CLI and cloud-agent hooks.
 PromptScript emits the VS Code file only when a hook contains a `vscode`

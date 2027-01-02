@@ -74,7 +74,12 @@ import {
   parseResourceSelection,
   unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
-import { getBuildProfile, getOutputFolders, getSharedSettings } from '../utils/build-profile.js';
+import {
+  getBuildProfile,
+  getOutputFolders,
+  getSharedHookFiles,
+  getSharedSettings,
+} from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
@@ -164,6 +169,7 @@ async function compareOutput(
     isShared,
     build,
     keepsMode,
+    sharedHookFiles,
     ...comparison
   }: OutputComparison & {
     isOwnedContent: (content: string) => boolean;
@@ -173,6 +179,7 @@ async function compareOutput(
     build?: string;
     /** Compile keeps the mode of a recovered file */
     keepsMode?: boolean;
+    sharedHookFiles?: ReadonlySet<string>;
   }
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
@@ -194,7 +201,8 @@ async function compareOutput(
     header,
     overwrite,
     isShared,
-    build
+    build,
+    build !== undefined && sharedHookFiles?.has(output.path) !== true
   ).content;
 
   const isOwned = (): boolean => isOwnedContent(existingContent);
@@ -598,6 +606,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         ...withKeptFiles(cleanupRecords(manifest, scope, keepsManifest), installedSkills.files),
         header: config.output?.header,
         buildName: options.build,
+        sharedHookFiles: getSharedHookFiles(config, options.build),
       });
       return [...cleanup.removed, ...staleFiles.map((path) => resolve(outputRoot, path))];
     };
@@ -653,6 +662,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       ));
     const check = options.check === true;
     const sharedSettings = getSharedSettings(config, options.build);
+    const sharedHookFiles = getSharedHookFiles(config, options.build);
     const markerDrift = new Set<string>();
     const buildReport = (): Promise<CompilationDiffReport> =>
       buildCompilationDiff({
@@ -669,6 +679,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         header: config.output?.header,
         overwrite: config.output?.overwrite,
         sharedSettings,
+        sharedHookFiles,
         buildName: options.build,
         projectRoot,
         outputRoot,
@@ -763,6 +774,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         isShared: sharedSettings.has(output.path),
         build: options.build,
         keepsMode: recovered?.has(output.path),
+        sharedHookFiles,
       });
       if (hasChanges) {
         hasDiff = true;

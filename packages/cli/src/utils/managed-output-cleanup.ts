@@ -279,6 +279,11 @@ export interface ManagedOutputCleanupOptions {
   header?: string;
   /** Build profile whose hooks this cleanup may remove. Undefined for a top-level compile. */
   buildName?: string;
+  /**
+   * Hook files another configured writer can also write. A named build takes
+   * every legacy unscoped hook only in a file outside this set.
+   */
+  sharedHookFiles?: ReadonlySet<string>;
 }
 
 interface DirectoryGuard {
@@ -387,7 +392,8 @@ export async function cleanupManagedOutputs(
       { removed, rewritten, removedHooks },
       reportUnresolvedWorker,
       options.header,
-      options.buildName
+      options.buildName,
+      soleWriterOf(file, outputRoot, options.buildName, options.sharedHookFiles)
     );
   }
 
@@ -784,15 +790,16 @@ async function removeManagedFile(
   { removed, rewritten, removedHooks }: ManagedFileChanges,
   onUnresolvedWorker: () => void,
   header: string | undefined,
-  buildName: string | undefined
+  buildName: string | undefined,
+  soleWriter: boolean
 ): Promise<void> {
   const fileStat = await safeLstat(file);
   if (!fileStat?.isFile() || fileStat.isSymbolicLink()) return;
   const content = await readFile(file, 'utf-8');
   const repaired = withoutInjectedHeader(file, content, header);
   const prunedHooks =
-    removePromptScriptOwnedHooks(file, repaired, buildName) ??
-    removeObsoleteCodexContent(file, content, buildName);
+    removePromptScriptOwnedHooks(file, repaired, buildName, soleWriter) ??
+    removeObsoleteCodexContent(file, content, buildName, soleWriter);
   if (!prunedHooks) {
     if (!(await isPromptScriptGenerated(file, true))) return;
     // This compile owns none of the remaining hooks, so another compile still needs the file.
@@ -1507,11 +1514,75 @@ export function replacesHookOutput(
   output: Pick<FormatterOutput, 'path' | 'content'>,
   existingContent: string,
   isShared = false,
-  buildName?: string
+  buildName?: string,
+  soleWriter = false
 ): boolean {
   if (!isPromptScriptOwnedHookOutput(output.path, existingContent)) return false;
-  if (hookOutputHasForeignHooks(output.path, existingContent, buildName)) return false;
+  const claim = claimFor(buildName, soleWriter, hookNamesInContent(output.path, output.content));
+  if (hookOutputHasForeignHooks(output.path, existingContent, claim)) return false;
   return !isShared || parseHookOutputObject(output.path, output.content)?.['hooks'] != null;
+}
+
+/** What a named build may take from legacy unscoped markers in one hook file. */
+interface HookClaim {
+  buildName?: string;
+  soleWriter: boolean;
+  hookNames: ReadonlySet<string>;
+}
+
+function claimFor(
+  buildName: string | undefined,
+  soleWriter: boolean,
+  hookNames: ReadonlySet<string> = new Set()
+): HookClaim {
+  return { buildName, soleWriter: buildName !== undefined && soleWriter, hookNames };
+}
+
+function soleWriterOf(
+  file: string,
+  outputRoot: string,
+  buildName: string | undefined,
+  sharedHookFiles: ReadonlySet<string> | undefined
+): boolean {
+  if (buildName === undefined) return false;
+  const relativePath = relative(outputRoot, file).replaceAll('\\', '/');
+  return sharedHookFiles !== undefined && !sharedHookFiles.has(relativePath);
+}
+
+function commandClaimedBy(command: string, claim: HookClaim): boolean {
+  if (hookMarkerBelongsToBuild(command, claim.buildName)) return true;
+  if (claim.buildName === undefined) return false;
+  const parsed = parseHookOwnershipMarker(command);
+  if (!parsed || parsed.buildName !== undefined) return false;
+  return claim.soleWriter || claim.hookNames.has(parsed.hookId);
+}
+
+function hookNamesInContent(path: string, content: string): Set<string> {
+  const names = new Set<string>();
+  const visit = (value: unknown): void => {
+    const object = getJsonObject(value);
+    if (!object) return;
+    for (const field of ['command', 'commandWindows', 'command_windows', 'bash', 'powershell', 'windows']) {
+      const command = object[field];
+      if (typeof command !== 'string') continue;
+      const parsed = parseHookOwnershipMarker(command);
+      if (parsed) names.add(parsed.hookId);
+    }
+    if (Array.isArray(object['hooks'])) object['hooks'].forEach(visit);
+  };
+  if (isCodexConfigPath(path)) {
+    for (const match of content.matchAll(/# promptscript-generated:(?:build:[^:\s]+:)?([A-Za-z0-9._-]+)/g)) {
+      names.add(match[1]!);
+    }
+    return names;
+  }
+  const hooks = parseHookOutputObject(path, content)?.['hooks'];
+  const map = getJsonObject(hooks);
+  if (!map) return names;
+  for (const entries of Object.values(map)) {
+    if (Array.isArray(entries)) entries.forEach(visit);
+  }
+  return names;
 }
 
 /** Whether a hook file still holds any PromptScript-owned command marker. */
@@ -1545,21 +1616,21 @@ function hookEntryHasOwnedMarker(value: unknown): boolean {
 }
 
 /** Whether a hook file holds PromptScript hooks that this compile does not own. */
-function hookOutputHasForeignHooks(path: string, content: string, buildName?: string): boolean {
+function hookOutputHasForeignHooks(path: string, content: string, claim: HookClaim): boolean {
   const object = parseHookOutputObject(path, content);
   const hooks = object ? getJsonObject(object['hooks']) : undefined;
   if (!hooks) return false;
-  return hookMapHasForeignHooks(hooks, buildName);
+  return hookMapHasForeignHooks(hooks, claim);
 }
 
-function hookMapHasForeignHooks(hooks: Record<string, unknown>, buildName?: string): boolean {
+function hookMapHasForeignHooks(hooks: Record<string, unknown>, claim: HookClaim): boolean {
   return Object.values(hooks).some((entries) => {
     if (!Array.isArray(entries)) return false;
-    return entries.some((entry) => hookEntryHasForeignHooks(entry, buildName));
+    return entries.some((entry) => hookEntryHasForeignHooks(entry, claim));
   });
 }
 
-function hookEntryHasForeignHooks(value: unknown, buildName?: string): boolean {
+function hookEntryHasForeignHooks(value: unknown, claim: HookClaim): boolean {
   const object = getJsonObject(value);
   if (!object) return false;
   const commands = ['command', 'commandWindows', 'command_windows', 'bash', 'powershell', 'windows']
@@ -1567,15 +1638,11 @@ function hookEntryHasForeignHooks(value: unknown, buildName?: string): boolean {
     .filter((command): command is string => typeof command === 'string');
   if (commands.some((command) => parseHookOwnershipMarker(command) !== undefined)) {
     return commands.some(
-      (command) =>
-        parseHookOwnershipMarker(command) !== undefined &&
-        !hookMarkerBelongsToBuild(command, buildName)
+      (command) => parseHookOwnershipMarker(command) !== undefined && !commandClaimedBy(command, claim)
     );
   }
   const handlers = object['hooks'];
-  return (
-    Array.isArray(handlers) && handlers.some((entry) => hookEntryHasForeignHooks(entry, buildName))
-  );
+  return Array.isArray(handlers) && handlers.some((entry) => hookEntryHasForeignHooks(entry, claim));
 }
 
 export function isHookOutputPath(path: string): boolean {
@@ -1595,9 +1662,16 @@ export function migrateCodexConfig(
   path: string,
   existingContent: string,
   generatedContent: string,
-  buildName?: string
+  buildName?: string,
+  soleWriter = false
 ): string | undefined {
-  const pruned = removePromptScriptOwnedCodexHooks(path, existingContent, buildName);
+  const pruned = removePromptScriptOwnedCodexHooks(
+    path,
+    existingContent,
+    buildName,
+    soleWriter,
+    hookNamesInContent(path, generatedContent)
+  );
   if (pruned) {
     return pruned.empty
       ? generatedContent
@@ -1705,7 +1779,8 @@ export function mergePromptScriptHookOutput(
   existingContent: string,
   generatedContent: string,
   _isShared = false,
-  buildName?: string
+  buildName?: string,
+  soleWriter = false
 ): string | undefined {
   if (!isHookOutputPath(path)) return undefined;
 
@@ -1728,8 +1803,9 @@ export function mergePromptScriptHookOutput(
       return undefined;
     }
     const settings = mergeGeneratedSettings(path, existing, generated);
-    // Keep hooks of other builds, legacy unscoped hooks, and the user. Drop only this compile's.
-    return JSON.stringify(withoutOwnedHooks(settings, buildName), null, 2) + '\n';
+    const claim = claimFor(buildName, soleWriter);
+    // Keep hooks of other builds, unclaimed legacy hooks, and the user.
+    return JSON.stringify(withoutOwnedHooks(settings, claim), null, 2) + '\n';
   }
   if (
     isSettingsOutputPath(path) &&
@@ -1742,7 +1818,12 @@ export function mergePromptScriptHookOutput(
     JSON.stringify(
       toHookOutputShape(path, {
         ...mergeGeneratedSettings(path, existing, generated),
-        hooks: mergeHookEvents(path, existingHooks ?? {}, generatedHooks, buildName),
+        hooks: mergeHookEvents(
+          path,
+          existingHooks ?? {},
+          generatedHooks,
+          claimFor(buildName, soleWriter, hookNamesInContent(path, generatedContent))
+        ),
       }),
       null,
       2
@@ -1756,11 +1837,11 @@ export function mergePromptScriptHookOutput(
  */
 function withoutOwnedHooks(
   settings: Record<string, unknown>,
-  buildName?: string
+  claim: HookClaim
 ): Record<string, unknown> {
   const hooks = getJsonObject(settings['hooks']);
   if (!hooks) return settings;
-  const pruned = pruneOwnedHookEvents(hooks, buildName);
+  const pruned = pruneOwnedHookEvents(hooks, claim);
   if (!pruned.removed) return settings;
 
   const result: Record<string, unknown> = { ...settings, hooks: pruned.events };
@@ -1771,7 +1852,7 @@ function withoutOwnedHooks(
 /** An event map without the hooks of PromptScript, and without the events they leave empty. */
 function pruneOwnedHookEvents(
   hooks: Record<string, unknown>,
-  buildName?: string
+  claim: HookClaim
 ): {
   events: Record<string, unknown>;
   removed: boolean;
@@ -1783,7 +1864,7 @@ function pruneOwnedHookEvents(
       events[event] = entries;
       continue;
     }
-    const pruned = pruneOwnedHookEntries(entries, buildName);
+    const pruned = pruneOwnedHookEntries(entries, claim);
     if (pruned.removed) removed = true;
     // A list which was empty before is not one which the removal emptied.
     if (pruned.entries.length > 0 || entries.length === 0) events[event] = pruned.entries;
@@ -1910,10 +1991,11 @@ export interface RemovedOwnedHooks {
 export function removeObsoleteCodexContent(
   path: string,
   content: string,
-  buildName?: string
+  buildName?: string,
+  soleWriter = false
 ): RemovedOwnedHooks | undefined {
   if (!isCodexConfigPath(path)) return undefined;
-  const hooks = removePromptScriptOwnedCodexHooks(path, content, buildName);
+  const hooks = removePromptScriptOwnedCodexHooks(path, content, buildName, soleWriter);
   const lines = (hooks?.content ?? content).split('\n');
   const kept = withoutMergedSettings(lines);
   if (kept.length === lines.length) return hooks;
@@ -1960,11 +2042,14 @@ function parseLines(lines: string[]): Record<string, unknown> | undefined {
 export function removePromptScriptOwnedCodexHooks(
   path: string,
   content: string,
-  buildName?: string
+  buildName?: string,
+  soleWriter = false,
+  hookNames: ReadonlySet<string> = new Set()
 ): RemovedOwnedHooks | undefined {
   if (!path.replaceAll('\\', '/').endsWith('.codex/config.toml')) {
     return undefined;
   }
+  const claim = claimFor(buildName, soleWriter, hookNames);
 
   const lines = content.split('\n');
   const remaining: string[] = [];
@@ -1993,7 +2078,7 @@ export function removePromptScriptOwnedCodexHooks(
     }
 
     if (
-      isOwnedCodexHookGroup(group, event, buildName) ||
+      isOwnedCodexHookGroup(group, event, claim) ||
       (buildName === undefined && isLegacyOwnedCodexHookGroup(group, event))
     ) {
       removed = true;
@@ -2196,7 +2281,8 @@ function settingKey(line: string): string {
 export function removePromptScriptOwnedHooks(
   path: string,
   content: string,
-  buildName?: string
+  buildName?: string,
+  soleWriter = false
 ): RemovedOwnedHooks | undefined {
   const contract = getHookOutputContract(path.replaceAll('\\', '/'));
   if (!contract) return undefined;
@@ -2205,7 +2291,10 @@ export function removePromptScriptOwnedHooks(
   const hooks = parsed ? getJsonObject(parsed['hooks']) : undefined;
   if (!parsed || !hooks) return undefined;
 
-  const { events: remainingHooks, removed } = pruneOwnedHookEvents(hooks, buildName);
+  const { events: remainingHooks, removed } = pruneOwnedHookEvents(
+    hooks,
+    claimFor(buildName, soleWriter)
+  );
   if (!removed) return undefined;
 
   const remainingTopLevel = Object.keys(parsed).filter(
@@ -2223,7 +2312,7 @@ function mergeHookEvents(
   path: string,
   existing: Record<string, unknown>,
   generated: Record<string, unknown>,
-  buildName?: string
+  claim: HookClaim
 ): Record<string, unknown> {
   const merged: Record<string, unknown> = {};
   const insertAt = new Map<string, number>();
@@ -2234,7 +2323,7 @@ function mergeHookEvents(
     }
     const kept: unknown[] = [];
     for (const entry of entries) {
-      const pruned = pruneOwnedHookEntries([entry], buildName);
+      const pruned = pruneOwnedHookEntries([entry], claim);
       // Replace this compile's hooks where they stood, so a later compile stays idempotent.
       if (pruned.removed && pruned.entries.length === 0 && !insertAt.has(event)) {
         insertAt.set(event, kept.length);
@@ -2267,12 +2356,12 @@ function mergeHookEvents(
   return merged;
 }
 
-function isOwnedHookEntry(value: unknown, buildName?: string): boolean {
-  return hookEntryOwnedByBuild(value, buildName);
+function isOwnedHookEntry(value: unknown, claim: HookClaim): boolean {
+  return hookEntryOwnedByBuild(value, claim);
 }
 
 /** Whether every generated command in the entry belongs to this compile. */
-function hookEntryOwnedByBuild(value: unknown, buildName?: string): boolean {
+function hookEntryOwnedByBuild(value: unknown, claim: HookClaim): boolean {
   const object = getJsonObject(value);
   if (!object) return false;
 
@@ -2284,14 +2373,14 @@ function hookEntryOwnedByBuild(value: unknown, buildName?: string): boolean {
     return (
       Object.keys(object).every((field) => OWNED_COMMAND_FIELDS.has(field)) &&
       commands.length > 0 &&
-      commands.every((command) => hookMarkerBelongsToBuild(command, buildName))
+      commands.every((command) => commandClaimedBy(command, claim))
     );
   }
 
   const handlers = object['hooks'];
   if (!Array.isArray(handlers) || handlers.length === 0) return false;
   return (
-    handlers.every((handler) => hookEntryOwnedByBuild(handler, buildName)) &&
+    handlers.every((handler) => hookEntryOwnedByBuild(handler, claim)) &&
     hasOnlyGroupFields(object)
   );
 }
@@ -2301,7 +2390,7 @@ interface PrunedHookEntries {
   removed: boolean;
 }
 
-function pruneOwnedHookEntries(entries: unknown[], buildName?: string): PrunedHookEntries {
+function pruneOwnedHookEntries(entries: unknown[], claim: HookClaim): PrunedHookEntries {
   const remaining: unknown[] = [];
   let removed = false;
 
@@ -2309,7 +2398,7 @@ function pruneOwnedHookEntries(entries: unknown[], buildName?: string): PrunedHo
     const object = getJsonObject(entry);
     const handlers = object?.['hooks'];
     if (Array.isArray(handlers)) {
-      const prunedHandlers = pruneOwnedHookEntries(handlers, buildName);
+      const prunedHandlers = pruneOwnedHookEntries(handlers, claim);
       if (prunedHandlers.removed) {
         removed = true;
         // A field which PromptScript does not write belongs to the user, so its group stays
@@ -2320,7 +2409,7 @@ function pruneOwnedHookEntries(entries: unknown[], buildName?: string): PrunedHo
       }
     }
 
-    if (isOwnedHookEntry(entry, buildName)) {
+    if (isOwnedHookEntry(entry, claim)) {
       removed = true;
     } else {
       remaining.push(entry);
@@ -2366,7 +2455,7 @@ function isDisposableHookMetadata(suffix: string, field: string): boolean {
   );
 }
 
-function isOwnedCodexHookGroup(lines: string[], event: string, buildName?: string): boolean {
+function isOwnedCodexHookGroup(lines: string[], event: string, claim: HookClaim): boolean {
   let commandCount = 0;
   for (const line of lines) {
     const trimmed = line.trim();
@@ -2385,7 +2474,7 @@ function isOwnedCodexHookGroup(lines: string[], event: string, buildName?: strin
     const command = trimmed.match(/^(?:command|command_windows)\s*=\s*"(.*)"\s*$/);
     // Ownership contract: hook-adapters.ts appends the marker as the final token
     // of every emitted command; parseHookOwnershipMarker keeps both in sync.
-    if (!command || !hookMarkerBelongsToBuild(command[1]!, buildName)) {
+    if (!command || !commandClaimedBy(command[1]!, claim)) {
       return false;
     }
     commandCount += 1;

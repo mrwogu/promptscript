@@ -48,6 +48,40 @@ const SETTINGS_TARGETS: Readonly<Record<string, readonly string[]>> = {
   '.factory/settings.json': ['factory'],
 };
 
+/** Hook files a target can write, including Factory's choice of hooks file. */
+function writtenHookFiles(targets: unknown): string[] {
+  let entries: ReturnType<typeof parseTargetEntries>;
+  try {
+    entries = parseTargetEntries(targets);
+  } catch {
+    return [
+      ...new Set(Object.values(HOOK_FILE_TARGETS).flatMap((filesOf) => [...filesOf()])),
+    ];
+  }
+  const files = new Set<string>();
+  for (const { name, config } of entries) {
+    for (const file of HOOK_FILE_TARGETS[name]?.(config) ?? []) files.add(file);
+  }
+  return [...files];
+}
+
+const HOOK_FILE_TARGETS: Readonly<
+  Record<string, (config?: { hooksFile?: string; version?: string }) => readonly string[]>
+> = {
+  claude: () => ['.claude/settings.json'],
+  grok: (config) =>
+    config?.version === undefined
+      ? ['.claude/settings.json', '.grok/hooks/promptscript.json']
+      : ['.grok/hooks/promptscript.json'],
+  factory: (config) =>
+    config?.hooksFile === 'settings.json' ? ['.factory/settings.json'] : ['.factory/hooks.json'],
+  cursor: () => ['.cursor/hooks.json'],
+  codex: () => ['.codex/hooks.json', '.codex/config.toml'],
+  github: () => ['.github/hooks/promptscript.json', '.github/hooks/promptscript-vscode.json'],
+  gemini: () => ['.gemini/settings.json'],
+  windsurf: () => ['.windsurf/hooks.json'],
+};
+
 /** The settings files which a target list can write. */
 function writtenSettings(targets: unknown): string[] {
   const files = Object.keys(SETTINGS_TARGETS);
@@ -83,6 +117,30 @@ export function getSharedSettings(
     others
       .filter((profile) => folderOf(profile) === own)
       .flatMap((profile) => writtenSettings(profile.targets ?? config.targets))
+  );
+}
+
+/**
+ * Hook files which another build, or the top-level targets, can write into this
+ * build's folder. A named build may take every legacy unscoped hook only when
+ * this set does not contain that file.
+ */
+export function getSharedHookFiles(
+  config: PromptScriptConfig,
+  buildName: string | undefined,
+  output?: string
+): ReadonlySet<string> {
+  const folderOf = (profile?: BuildProfileConfig): string =>
+    resolve(output ?? profile?.output ?? config.output?.baseDir ?? '.');
+  const own = folderOf(getBuildProfile(config, buildName));
+  const others: BuildProfileConfig[] = Object.entries(getBuildProfiles(config))
+    .filter(([name]) => name !== buildName)
+    .map(([, profile]) => profile);
+  if (buildName !== undefined) others.push({});
+  return new Set(
+    others
+      .filter((profile) => folderOf(profile) === own)
+      .flatMap((profile) => writtenHookFiles(profile.targets ?? config.targets))
   );
 }
 

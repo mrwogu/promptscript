@@ -108,7 +108,7 @@ describe('compile after @hooks was removed, with settings in the config', () => 
       await diffCommand({ build: 'b', check: true, format: 'json' });
 
       const after = JSON.stringify(await read());
-      expect(after).toContain('promptscript-generated:a');
+      expect(after).toMatch(/promptscript-generated:(?:build:a:)?a"/);
       expect(JSON.stringify(before)).toContain('promptscript-generated:a');
       expect(process.exitCode).toBeUndefined();
     });
@@ -126,9 +126,9 @@ describe('compile after @hooks was removed, with settings in the config', () => 
 
       expect(JSON.stringify(before)).toContain('promptscript-generated:a');
       expect(afterFirst).toContain('promptscript-generated:a');
-      expect(afterSecond).toContain('promptscript-generated:a');
+      expect(afterSecond).not.toMatch(/promptscript-generated:a"/);
       expect(afterSecond).toContain('promptscript-generated:build:c:a');
-      expect(afterAll).toContain('promptscript-generated:a');
+      expect(afterAll).not.toMatch(/promptscript-generated:a"/);
       expect(afterAll).toContain('promptscript-generated:build:c:a');
       expect(process.exitCode).toBeUndefined();
     });
@@ -395,6 +395,103 @@ describe('compile after @hooks was removed, with settings in the config', () => 
         hooks: { [event!]: [OWN_HOOK], Stop: [] },
       });
       expect(await readFile(join(directory, path), 'utf8')).toBe(after);
+      expect(process.exitCode).toBeUndefined();
+    });
+  });
+
+  describe.each([
+    ['claude', '.claude/settings.json', { settings: { env: { A: '1' } } }],
+    [
+      'factory',
+      '.factory/settings.json',
+      { hooksFile: 'settings.json', settings: { model: 'mine' } },
+    ],
+  ])('%s upgrade from 2.1.0 unscoped markers', (target, path, options) => {
+    const legacy = (names: string[]): string =>
+      JSON.stringify({
+        hooks: {
+          PostToolUse: names.map((name) => ({
+            matcher: 'Edit',
+            hooks: [
+              {
+                type: 'command',
+                command: `echo ${name} # promptscript-generated:${name}`,
+              },
+            ],
+          })),
+        },
+      });
+
+    const writeNamed = async (builds: object, hooks: string): Promise<void> => {
+      await writeFile(join(directory, '.promptscript', 'project.prs'), sourceText(false));
+      await writeFile(
+        join(directory, 'promptscript.yaml'),
+        JSON.stringify({
+          id: 'removed-hooks',
+          syntax: '1.6.0',
+          builds,
+        })
+      );
+      await writeFile(join(directory, '.promptscript', 'a.prs'), hooks);
+    };
+
+    it('should take over matching hooks and drop a removed legacy hook when it is the only writer', async () => {
+      const hooks =
+        '@meta { id: "removed-hooks" syntax: "1.6.0" }\n@identity { """\n  Helper.\n""" }\n' +
+        '@hooks {\n  keep: { event: "post-tool-use" command: ["echo", "keep"] }\n}\n';
+      await writeNamed({ a: { entry: '.promptscript/a.prs', targets: [{ [target]: { version: 'full', ...options } }] } }, hooks);
+      await mkdir(join(directory, path.split('/')[0]!), { recursive: true });
+      await writeFile(join(directory, path), legacy(['keep', 'gone']));
+
+      await compileCommand({ cwd: directory, build: 'a' });
+      const after = await readFile(join(directory, path), 'utf8');
+      expect(after).toContain('promptscript-generated:build:a:keep');
+      expect(after).not.toMatch(/promptscript-generated:keep"/);
+      expect(after).not.toContain('promptscript-generated:gone');
+      expect(after.match(/promptscript-generated:build:a:keep/g)).toHaveLength(1);
+
+      await writeFile(
+        join(directory, '.promptscript', 'a.prs'),
+        hooks.replace(/@hooks \{[\s\S]*\}\n/, '')
+      );
+      await compileCommand({ cwd: directory, build: 'a' });
+      const removed = await readFile(join(directory, path), 'utf8');
+      expect(removed).not.toContain('promptscript-generated:build:a:keep');
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('should take over only matching legacy hooks when another build shares the file', async () => {
+      const hook = (name: string): string =>
+        '@meta { id: "removed-hooks" syntax: "1.6.0" }\n@identity { """\n  Helper.\n""" }\n' +
+        `@hooks {\n  ${name}: { event: "post-tool-use" command: ["echo", "${name}"] }\n}\n`;
+      await writeFile(join(directory, '.promptscript', 'a.prs'), hook('hook-a'));
+      await writeFile(join(directory, '.promptscript', 'b.prs'), hook('hook-b'));
+      await writeFile(
+        join(directory, 'promptscript.yaml'),
+        JSON.stringify({
+          id: 'removed-hooks',
+          syntax: '1.6.0',
+          targets: [{ [target]: { version: 'full', ...options } }],
+          builds: {
+            a: { entry: '.promptscript/a.prs' },
+            b: { entry: '.promptscript/b.prs' },
+          },
+        })
+      );
+      await mkdir(join(directory, path.split('/')[0]!), { recursive: true });
+      await writeFile(join(directory, path), legacy(['hook-a', 'hook-b']));
+
+      await compileCommand({ cwd: directory, build: 'a' });
+      const afterA = await readFile(join(directory, path), 'utf8');
+      expect(afterA).toContain('promptscript-generated:build:a:hook-a');
+      expect(afterA).not.toMatch(/promptscript-generated:hook-a"/);
+      expect(afterA).toMatch(/promptscript-generated:hook-b"/);
+
+      await compileCommand({ cwd: directory, build: 'b' });
+      const afterB = await readFile(join(directory, path), 'utf8');
+      expect(afterB).toContain('promptscript-generated:build:a:hook-a');
+      expect(afterB).toContain('promptscript-generated:build:b:hook-b');
+      expect(afterB).not.toMatch(/promptscript-generated:hook-b"/);
       expect(process.exitCode).toBeUndefined();
     });
   });
