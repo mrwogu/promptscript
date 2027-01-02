@@ -1,11 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { compileCommand } from '../commands/compile.js';
+import { importCommand } from '../commands/import.js';
 import { initCommand } from '../commands/init.js';
 import { migrateCommand } from '../commands/migrate.js';
+import { validateCommand } from '../commands/validate.js';
 import { copyOf } from '../migrate-sources/foreign-project.js';
 import { ConsoleOutput, LogLevel, setContext } from '../output/console.js';
 import { createDefaultServices } from '../services.js';
@@ -24,6 +36,15 @@ async function put(path: string, content: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, content);
 }
+
+const OWN_TEXT = (tool: string): string =>
+  `If you wrote your own text into a file that ${tool} generated, save it now: run "prs import ` +
+  '<file> --output .promptscript/<name>", with another <name> for each file, and add "@use ' +
+  './<name>/imported" to .promptscript/project.prs. Keep only your own text in the new ' +
+  `files. The next steps can replace or delete the files of ${tool}.`;
+const WARNINGS = (folder: string): string =>
+  `Read the warnings above, if there are any. Move what you still need out of ${folder}/, for ` +
+  'example a secret or an MCP server which was left out.';
 
 describe('messages of a migration from another tool', () => {
   const originalCwd = process.cwd();
@@ -79,7 +100,7 @@ describe('messages of a migration from another tool', () => {
   /** The steps with a text, without their numbers */
   const stepsWith = (text: string): string[] =>
     steps.filter((step) => step.includes(text)).map((step) => step.replace(/^\d+\. /, ''));
-  const oldFiles = (): string[] => stepsWith('stay next to');
+  const oldFiles = (): string[] => stepsWith('Delete these old files');
   const otherFiles = (): string[] => stepsWith('have another text');
   const shared = (): string[] => warnings.filter((text) => text.includes('None of your targets'));
   const settings = (): string[] => warnings.filter((text) => text.startsWith('These settings of'));
@@ -143,8 +164,8 @@ describe('messages of a migration from another tool', () => {
       await migrate();
 
       expect(oldFiles()).toEqual([
-        'These files of rulesync stay next to the new ones: .claude/rules/git.md, ' +
-          '.opencode/memories/git.md. Their text is there twice until you delete them.',
+        'Delete these old files of rulesync: .claude/rules/git.md, .opencode/memories/git.md. ' +
+          'Their rules are now in the new files too.',
       ]);
       await compileCommand({ force: true });
       expect(existsSync('.claude/rules/git.md')).toBe(true);
@@ -216,9 +237,7 @@ describe('messages of a migration from another tool', () => {
 
       await migrate();
 
-      expect(oldFiles()).toEqual([
-        expect.stringContaining('the new ones: .cursor/rules/old.mdc. '),
-      ]);
+      expect(oldFiles()).toEqual([expect.stringContaining('of Ruler: .cursor/rules/old.mdc. ')]);
     });
 
     it('are not named when a new config takes the output of Ruler', async () => {
@@ -279,7 +298,7 @@ describe('messages of a migration from another tool', () => {
       const paths = (...names: string[]): string =>
         names.map((name) => `.cursor/rules/${name}.mdc`).join(', ');
       expect(oldFiles()).toEqual([
-        expect.stringContaining(`the new ones: ${paths('marked', 'same', 'whole')}. Their`),
+        expect.stringContaining(`of Ruler: ${paths('marked', 'same', 'whole')}. Their`),
       ]);
       expect(otherFiles()).toEqual([
         `These files of Ruler have another text than your rules: ${paths('before', 'changed', 'gone', 'header')}. ` +
@@ -308,7 +327,7 @@ describe('messages of a migration from another tool', () => {
       await initCommand({}, { ...services, prompts } as unknown as typeof services);
 
       expect(process.exitCode).toBeUndefined();
-      expect(oldFiles()).toEqual([expect.stringContaining('the new ones: .claude/rules/ts.md. ')]);
+      expect(oldFiles()).toEqual([expect.stringContaining('of rulesync: .claude/rules/ts.md. ')]);
     });
 
     it('are not named when a compile replaces them', async () => {
@@ -340,7 +359,7 @@ describe('messages of a migration from another tool', () => {
 
       expect(oldFiles()).toEqual([
         expect.stringContaining(
-          'These files of Ruler stay next to the new ones: .cursor/rules/ruler_cursor_instructions.mdc. '
+          'Delete these old files of Ruler: .cursor/rules/ruler_cursor_instructions.mdc. '
         ),
       ]);
     });
@@ -388,9 +407,7 @@ describe('messages of a migration from another tool', () => {
           await chmod(closed, 0o755);
         }
 
-        expect(oldFiles()).toEqual([
-          expect.stringContaining('the new ones: .cursor/rules/old.mdc. '),
-        ]);
+        expect(oldFiles()).toEqual([expect.stringContaining('of Ruler: .cursor/rules/old.mdc. ')]);
         expect(existsSync('.promptscript/project.prs')).toBe(true);
       }
     );
@@ -713,14 +730,15 @@ describe('messages of a migration from another tool', () => {
 
       expect(lines).toEqual(
         expect.arrayContaining([
-          '1. Run: prs validate src/web.prs --strict',
-          '2. Run: prs compile --all-builds --dry-run',
+          expect.stringContaining('1. If you wrote your own text'),
+          '3. Run: prs validate src/web.prs --strict',
+          '4. Run: prs compile --all-builds --dry-run',
           '5. Run: prs compile --all-builds --force',
         ])
       );
-      expect(warnings).toContainEqual(
-        expect.stringContaining('add "@use ../.promptscript/imported" to src/web.prs.')
-      );
+      const place = 'add "@use ../.promptscript/<name>/imported" to src/web.prs.';
+      expect(lines[lines.findIndex((line) => line.startsWith('1. '))]).toContain(place);
+      expect(warnings).toContainEqual(expect.stringContaining(place));
       await compileCommand({ allBuilds: true, dryRun: true, force: true });
       expect(process.exitCode).toBeUndefined();
     });
@@ -731,16 +749,10 @@ describe('messages of a migration from another tool', () => {
         "id: own\nsyntax: '1.6.0'\nbuilds:\n  web: { entry: \"src/it's web.prs\", targets: [claude] }\n"
       );
       await put("src/it's web.prs", '@meta { id: "own" syntax: "1.6.0" }\n');
-      await put('.cursor/rules/Team Rules.mdc', 'Rule of a.\n');
-      await rm('CLAUDE.md');
-      await rulesync(['cursor']);
 
       await migrate();
 
-      expect(lines).toContain(String.raw`1. Run: prs validate 'src/it'\''s web.prs' --strict`);
-      expect(warnings).toContainEqual(
-        expect.stringContaining(`run "prs import '.cursor/rules/Team Rules.mdc'" after`)
-      );
+      expect(lines).toContain(String.raw`3. Run: prs validate 'src/it'\''s web.prs' --strict`);
     });
 
     it.each([false, true])('have the own text before a compile, own config: %j', async (isOwn) => {
@@ -750,14 +762,13 @@ describe('messages of a migration from another tool', () => {
 
       expect(lines).toEqual(
         expect.arrayContaining([
-          '3. Did you add own text to a file which rulesync wrote? Import it first: prs import <file>',
-          '4. Move what you still need out of .rulesync/',
+          `${isOwn ? 1 : 2}. ${OWN_TEXT('rulesync')}`,
           '5. Run: prs compile --force',
-          '6. Delete .rulesync/ and rulesync.jsonc when the compiled files are right',
+          '6. Check the compiled files. Then delete .rulesync/ and rulesync.jsonc.',
         ])
       );
       expect(warnings).toContainEqual(
-        expect.stringContaining('add "@use ./imported" to .promptscript/project.prs.')
+        expect.stringContaining('add "@use ./<name>/imported" to .promptscript/project.prs.')
       );
     });
   });
@@ -773,10 +784,11 @@ describe('messages of a migration from another tool', () => {
 
       expect(numbered()).toEqual([
         '1. Review imported .promptscript/ files',
-        '2. Run: prs validate --strict',
-        '3. Move what you still need out of .rulesync/',
-        '4. Run: prs compile',
-        '5. Delete .rulesync/ and rulesync.jsonc when the compiled files are right',
+        `2. ${OWN_TEXT('rulesync')}`,
+        `3. ${WARNINGS('.rulesync')}`,
+        '4. Run: prs validate --strict',
+        '5. Run: prs compile',
+        '6. Check the compiled files. Then delete .rulesync/ and rulesync.jsonc.',
       ]);
     });
 
@@ -791,14 +803,14 @@ describe('messages of a migration from another tool', () => {
 
       expect(numbered()).toEqual([
         '1. Review imported .promptscript/ files',
-        '2. Run: prs validate --strict',
-        expect.stringContaining('3. Did you add own text'),
-        '4. Move what you still need out of .rulesync/',
+        expect.stringContaining('2. If you wrote your own text'),
+        expect.stringContaining('3. Read the warnings above'),
+        '4. Run: prs validate --strict',
         expect.stringContaining('5. Remove the hooks which rulesync wrote'),
         expect.stringContaining('6. The rulesync block in .gitignore'),
         '7. Run: prs compile --force',
-        expect.stringContaining('8. These files of rulesync stay next to the new ones'),
-        expect.stringContaining('9. Delete .rulesync/'),
+        expect.stringContaining('8. Delete these old files of rulesync'),
+        expect.stringContaining('9. Check the compiled files. Then delete .rulesync/'),
       ]);
     });
 
@@ -811,25 +823,42 @@ describe('messages of a migration from another tool', () => {
 
       await migrate();
 
-      expect(numbered().slice(2)).toEqual([
-        '3. Did you add own text to a file which Ruler wrote? Import it first: prs import <file>',
-        expect.stringContaining('4. These files of Ruler have another text than your rules'),
-        '5. Move what you still need out of .ruler/',
+      expect(numbered().slice(1)).toEqual([
+        `2. ${OWN_TEXT('Ruler')}`,
+        expect.stringContaining('3. These files of Ruler have another text than your rules'),
+        `4. ${WARNINGS('.ruler')}`,
+        '5. Run: prs validate --strict',
         '6. Run: ruler revert',
         '7. Run: prs compile',
-        '8. Delete .ruler/ when the compiled files are right',
+        '8. Check the compiled files. Then delete .ruler/.',
       ]);
       expect(warnings.join()).toContain('The .rulesync folder was not read');
     });
 
-    it('ask for own text in an output which only ruler.toml names', async () => {
-      await ruler('default_agents = ["claude"]', '[agents.claude]', 'output_path = "docs/C.md"');
+    it('ask for own text also when no file of the tool is known', async () => {
+      await ruler('default_agents = ["junie"]');
       await put('.ruler/a.md', 'Rule of a.\n');
-      await put('docs/C.md', 'Rule of a. Own text.\n');
+      await put('.junie/guidelines.md', 'Rule of a. Own text.\n');
 
       await migrate();
 
-      expect(numbered()).toContainEqual(expect.stringContaining('3. Did you add own text'));
+      expect(numbered()).toContain(`2. ${OWN_TEXT('Ruler')}`);
+    });
+
+    it('name no value of a server which was left out', async () => {
+      await ruler(
+        'default_agents = ["claude"]',
+        '[mcp_servers.files]',
+        'command = "files"',
+        '[mcp_servers.files.env]',
+        'TOKEN = "Kite9-Kite9-Kite9"'
+      );
+      await put('.ruler/a.md', 'Rule of a.\n');
+
+      await migrate();
+
+      expect(warnings.join()).toContain('TOKEN');
+      expect([...warnings, ...infos, ...steps].join()).not.toContain('Kite9');
     });
 
     it('have nothing of a tool whose folder is a link', async () => {
@@ -842,22 +871,91 @@ describe('messages of a migration from another tool', () => {
       expect(numbered().slice(2)).toEqual(['3. Run: prs compile']);
     });
 
-    it('name no flag which nobody typed', async () => {
+    it.each([
+      ['claude', 1],
+      ['github', 1],
+      ['codex', 0],
+    ])('name the hooks only for a target which has them: %s', async (target, count) => {
       await put('CLAUDE.md', 'Use tabs.\n');
 
-      await migrate();
+      await migrateCommand({ static: true, targets: [target] });
 
       expect(steps.join()).not.toContain('--no-hooks');
-      expect(steps).toContain(
-        'Run "prs hooks install" to compile each time an AI tool changes a .prs file.'
-      );
+      expect(steps.filter((step) => step.includes('prs hooks install'))).toHaveLength(count);
+    });
+  });
+
+  describe('a person who follows all steps', () => {
+    const FILES = ['CLAUDE.md', 'AGENTS.md'];
+    const numbered = (): string[] =>
+      steps.filter((step) => /^\d+\. /.test(step)).map((step) => step.replace(/^\d+\. /, ''));
+
+    /** Does what a step says, with a name for each file. Fails for a step which nobody knows. */
+    async function follow(step: string, tool: string): Promise<void> {
+      const command =
+        /^If you .* run "prs import <file> --output (\S+)<name>".* add "(.*)" to (\S+)\. Keep/;
+      const own = command.exec(step);
+      if (own) {
+        const [, folder, use, entry] = own;
+        for (const file of FILES) {
+          const name = file.toLowerCase().replace('.', '-');
+          await importCommand(file, { output: `${folder}${name}` });
+          await appendFile(entry!, `\n${use!.replace('<name>', name)}\n`);
+        }
+      } else if (step.endsWith('prs validate --strict')) {
+        await validateCommand({ strict: true });
+      } else if (step === 'Run: ruler revert') {
+        for (const file of FILES) await rm(file);
+      } else if (/^Run: prs compile/.test(step)) {
+        await compileCommand({
+          dryRun: step.includes('--dry-run'),
+          force: step.includes('--force'),
+        });
+      } else if (step.startsWith('Check the compiled files. Then delete')) {
+        await rm(tool === 'Ruler' ? '.ruler' : '.rulesync', { recursive: true });
+      } else {
+        expect(step).toMatch(/^(?:Review imported|Read the warnings above)/);
+      }
+      expect(process.exitCode).toBeUndefined();
+    }
+
+    it.each([
+      ['Ruler', false],
+      ['Ruler', true],
+      ['rulesync', false],
+      ['rulesync', true],
+    ])('of %s keeps the own text of two files, own config: %j', async (tool, isOwn) => {
+      if (tool === 'Ruler') {
+        await ruler('default_agents = ["claude", "codex"]');
+        await put('.ruler/a.md', 'Rule of a.\n');
+      } else {
+        await rulesync(['claudecode', 'codexcli']);
+        await put('.rulesync/rules/a.md', 'Rule of a.\n');
+      }
+      if (isOwn) await ownProject('claude', 'codex');
+      const start = tool === 'Ruler' ? '<!-- Source: .ruler/a.md -->\n\n' : '';
+      for (const file of FILES) {
+        await put(file, `${start}Rule of a.\n\n## Mine\n\nOwn text of ${file}.\n`);
+      }
+
+      await migrate();
+      const list = numbered();
+      for (const step of list) await follow(step, tool);
+
+      expect(list.at(-1)).toContain('Then delete');
+      for (const output of FILES) {
+        const text = await readFile(output, 'utf-8');
+        for (const own of ['Rule of a.', ...FILES.map((file) => `Own text of ${file}.`)]) {
+          expect(text).toContain(own);
+        }
+      }
     });
   });
 
   describe('sections with an unknown heading', () => {
     const SECTIONS =
       '# App\n\nYou are a developer.\n\n## Style\n\nUse tabs.\n\n## Git\n\nSmall commits.\n';
-    const kept = (): string[] => infos.filter((text) => text.includes('kept as text'));
+    const kept = (): string[] => infos.filter((text) => text.includes('does not know'));
 
     afterEach(() => setContext({ logLevel: LogLevel.Normal }));
 
@@ -871,8 +969,8 @@ describe('messages of a migration from another tool', () => {
       await migrate();
 
       expect(kept()).toEqual([
-        `CLAUDE.md: 2 of 3 sections are kept as text in @context. Look at ${path}, and move a ` +
-          'list of rules to @standards if you like.',
+        'CLAUDE.md: 2 of 3 sections have a heading that PromptScript does not know. ' +
+          `Their text is kept in the @context block of ${path}.`,
       ]);
       expect(existsSync(path)).toBe(true);
       expect([...warnings, ...steps].join()).not.toMatch(/confidence|%/);
@@ -886,7 +984,7 @@ describe('messages of a migration from another tool', () => {
 
       expect(kept()).toEqual([
         expect.stringMatching(
-          /^a\.md: 1 of 1 section is kept .* \.promptscript\/migrated\/context/
+          /^a\.md: 1 of 1 section has .* Its text .* of \.promptscript\/migrated\/context/
         ),
       ]);
     });
@@ -902,10 +1000,31 @@ describe('messages of a migration from another tool', () => {
       await migrate();
 
       expect(kept()).toEqual([
-        expect.stringContaining('in @knowledge. Look at .promptscript/migrated/commands.prs,'),
+        expect.stringContaining('in the @knowledge block of .promptscript/migrated/commands.prs.'),
       ]);
       const text = await readFile('.promptscript/migrated/commands.prs', 'utf-8');
       expect(text).toMatch(/@knowledge \{[^]*Small commits/);
+    });
+
+    it.each([false, true])('name no file with --dry-run, own config: %j', async (isOwn) => {
+      await put('CLAUDE.md', SECTIONS);
+      if (isOwn) await ownProject('claude');
+
+      await migrateCommand({ static: true, dryRun: true });
+
+      expect(kept()).toEqual([
+        expect.stringMatching(/Their text is kept in the @context block\.$/),
+      ]);
+    });
+
+    it('are counted without one which has only a reference', async () => {
+      await put('AGENTS.md', 'You are a developer.\n');
+      await put('CLAUDE.md', '# Claude notes\n\n@AGENTS.md\n\n## Style\n\nUse tabs.\n');
+
+      await migrate();
+
+      expect(kept()).toEqual([expect.stringContaining('CLAUDE.md: 1 of 1 section has')]);
+      expect(warnings.join()).not.toContain('confidence');
     });
 
     it('have their headings and the percentages only with --verbose', async () => {
@@ -952,12 +1071,48 @@ describe('messages of a migration from another tool', () => {
     ]);
   });
 
-  it('says so too without a config and an entry file', async () => {
-    await put('.promptscript/migrated/old.prs', '@meta { id: "old" syntax: "1.6.0" }\n');
+  describe('files of an earlier migration', () => {
+    const META = '@meta { id: "own" syntax: "1.6.0" }\n';
+    const OLD = '.promptscript/migrated/old.prs';
 
-    await migrate();
+    beforeEach(async () => {
+      await ownProject('claude');
+      await put(OLD, META);
+    });
 
-    expect(infos[1]).toContain('no entry file uses them: .promptscript/migrated/old.prs.');
+    it.each(['@use ./team', '@inherit ./team', '@use @company/base\n@use ./team'])(
+      'are in use through another file: %j',
+      async (line) => {
+        await put('.promptscript/project.prs', `${META}${line}\n`);
+        await put('.promptscript/team.prs', `${META}@inherit ./migrated/old\n`);
+
+        await migrate();
+
+        expect(infos.slice(1)).toEqual([
+          expect.stringContaining(`your project uses them: ${OLD}.`),
+        ]);
+      }
+    );
+
+    it.each([
+      ['a registry', `${META}@use @company/base\n`],
+      ['a file which is not there', `${META}@use ./gone\n`],
+      ['a place outside of the project', `${META}@use ../../team\n`],
+      ['a file which cannot be read', `${META}@context {\n`],
+    ])('are not to delete when the entry imports %s', async (_name, entry) => {
+      await put('.promptscript/project.prs', entry);
+
+      await migrate();
+
+      expect(infos[1]).toContain(`maybe nothing uses them: ${OLD}. Not every import`);
+      expect(infos[1]).not.toMatch(/delete/i);
+    });
+
+    it('are not to delete without an entry file', async () => {
+      await migrate();
+
+      expect(infos[1]).toContain('maybe nothing uses them');
+    });
   });
 
   it.skipIf(process.platform === 'win32')(

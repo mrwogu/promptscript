@@ -22,7 +22,8 @@ prs validate --strict
 prs compile --force
 ```
 
-The command ends with these steps as a numbered list, and leaves out those which your project does not need.
+`prs migrate --static` ends with these steps as a numbered list, and leaves out those which your project does
+not need. With `--dry-run`, `--files` or `--llm` the list of these steps is not there.
 
 Look for [own text in the files which rulesync wrote](#files-which-rulesync-wrote) before you use
 `--force`, because it replaces them. Commit your work too, so that `git diff` shows what is different.
@@ -317,12 +318,12 @@ When you have added own text to such a file, run `prs import` for it after the m
 before you compile, because `prs compile --force` replaces the file:
 
 ```bash
-prs import CLAUDE.md
+prs import CLAUDE.md --output .promptscript/claude-md
 ```
 
-Then add `@use ./imported` to `.promptscript/project.prs`. When `promptscript.yaml` has another entry
+Then add `@use ./claude-md/imported` to `.promptscript/project.prs`. When `promptscript.yaml` has another entry
 file, in `input.entry` or in the `entry` of a build, add it there, with a path relative to that file. For
-an entry file in the project root it is `@use ./.promptscript/imported`. With more than one entry file add
+an entry file in the project root it is `@use ./.promptscript/claude-md/imported`. With more than one entry file add
 it to each one which needs the text.
 
 For a second file use another folder, and add a second line:
@@ -332,12 +333,12 @@ prs import AGENTS.md --output .promptscript/agents-md
 ```
 
 ```promptscript
-@use ./imported
+@use ./claude-md/imported
 @use ./agents-md/imported
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH343ODsKAHoIMmZqDm9fUvKKjU5TAFoScSqauukQfLp0bDxEEGq0WvqqWhAGFnY2nl4AZTc0cghpWXlbXiJScjtqD2UcGGoYCl4AOWYseww6wzAFc95xZkY3LREsCDYdDEnl4rHuYl4lwwUEejAA1q0KMUhCJeIErCEUuNevU8sE4AkRMlwiB0llciA4iQIIQIKwwlgTjAfIVfHARJ4nuJlOjgiwpGFkBEAApQDCMGA4ZhQKTUWQc8RciIAXTiHHZdPUgpFYolUplF3lGE51G8IFVBWKl3Z1AgjH+bB5cXaJNF4sl0tlkPgjLtDtYeXyAyGIEwuHwrXYcE63QmU2kM3oTDYHC4Yz4aw2UC2MjkbzsB2ix1OvHOl2udwemGezFee0+31+2ABrCBxpkYIeoihMMw8MRyP8aLiEFCJMjHS6PUmfTNcQJiWJaUyOTxvGptPpCiZLOK7PbXKdGP5MG1IDdes9hv3JrNFuC6v+rC1vCF591HoNcpvitNKt3vjWr69otkewQujq7r6l6QG2iBbCBgMyoMG01COPghZHImcwgAAbhccAtvgqQDEAA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH343ODsKAHpGKAw3KQBaEnEKiDJmag5vX1Lyio1OU0bm1rR2zpB8unRsPEQmGrqYIZa2jukqWhAGFnYBnl4AZTc0cghpWXlbXiJScjtqD2UcGGoYCl4AOWYsewwOwzACmevHEzEYbi0IiwEDYdDEnl4rG+Yl4rwwUF+jAA1v0KMUhCJeIErCEUvNag0mitRmtvCA4nAEiJkuEQOksrl6SSSBBCBBWGEsA8YD5Cr44CJPH9xMpicEWFIwsgIgAFGqMGA4ZhQKTUWSS8TSiIAXTiHAl-PUStV6s12t1+owUuodNNBWKrwl1AgjGhbFlcXqrLVGA1Wp1L1R8CFPr9rDy+QmUxAmFw+H67DgyxGY3WNHoTDYHC4cz4RxOUDOMjkQLsN2i90evGer3eXx+mH+zEBV1B4Mh2BhrDhTpkSJ+ojRGMw2Nx+P8RLiEFCrIzgypOdpeWCjMSLLSmRy294PL5AoUwtFxQlo+lAZJCpg1pAIbD9sjN+drrN0ctz9fdoRnqn6Gi6JpXr4noxr6Q73sEQY2qGgEOlB3owWwCYTMaDADNQjj4PWdwbAWABuLxwEO+CpBMQA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->

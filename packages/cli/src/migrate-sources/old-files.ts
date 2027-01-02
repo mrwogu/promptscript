@@ -254,8 +254,8 @@ export function addOldFileSteps(
   const others = pathsOf((file) => file.rules.length === 0);
   if (copies !== '') {
     steps.afterCompile.push(
-      `These files of ${toolName} stay next to the new ones: ${copies}. ` +
-        'Their text is there twice until you delete them.'
+      `Delete these old files of ${toolName}: ${copies}. ` +
+        'Their rules are now in the new files too.'
     );
   }
   if (others !== '') {

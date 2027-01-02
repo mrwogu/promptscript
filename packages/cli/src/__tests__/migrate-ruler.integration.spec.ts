@@ -1186,7 +1186,7 @@ describe('migrate a Ruler project', () => {
     await migrateCommand({ static: true, targets: ['claude'] });
 
     expect(await program()).not.toContain('My text.');
-    expectWarning('Not imported, because Ruler writes it: AGENTS.md.', 'prs import AGENTS.md');
+    expectWarning('Not imported, because Ruler writes it: AGENTS.md.', 'prs import <file>');
 
     await migrateCommand({ static: true, files: ['AGENTS.md'], force: true });
 

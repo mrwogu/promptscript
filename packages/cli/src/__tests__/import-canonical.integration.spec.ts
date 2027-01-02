@@ -270,13 +270,31 @@ describe('fresh import', () => {
 
       const text = printed.join('\n');
       expect(text).toContain(
-        'CLAUDE.md: 1 of 3 sections is kept as text in @context. Look at out/base/imported.prs, and'
+        'CLAUDE.md: 1 of 3 sections has a heading that PromptScript does not know. Its text is ' +
+          'kept in the @context block of out/base/imported.prs.'
       );
       expect(text).not.toContain('Low confidence');
       expect(text.includes('Overall confidence')).toBe(all);
       expect(printed.map((line) => line.trim()).includes('Style')).toBe(all);
     }
   );
+
+  it('names no file with the text when it writes none', async () => {
+    await writeFile('CLAUDE.md', '## Style\n\nUse tabs.\n');
+    await writeFile('imported.prs', 'mine');
+    const printed: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...args) => printed.push(args.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...args) => printed.push(args.join(' ')));
+
+    await importCommand('CLAUDE.md', { output: 'new', dryRun: true });
+    await importCommand('CLAUDE.md', { output: '.' });
+
+    const text = printed.join('\n');
+    expect(text.match(/does not know/g)).toHaveLength(1);
+    expect(text).not.toContain('block of');
+    expect(process.exitCode).toBe(2);
+    process.exitCode = undefined;
+  });
 
   it('warns about dropped frontmatter keys on a directory import', async () => {
     await mkdir('rules', { recursive: true });

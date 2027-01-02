@@ -29,6 +29,11 @@ export interface LowConfidence {
   warning: string;
 }
 
+/** A section whose heading has no block, so its text goes to `@context`. */
+export function isLowConfidence({ confidence }: ScoredSection): boolean {
+  return confidence < 0.5;
+}
+
 export async function importFile(
   filepath: string,
   options: ImportOptions = {}
@@ -72,7 +77,7 @@ export function importContent(
     const dropped = (section.metadata?.['warnings'] as string[] | undefined) ?? [];
     warnings.push(...dropped.map((warning) => `${filepath}: ${warning}`));
 
-    if (section.confidence < 0.5) {
+    if (isLowConfidence(section)) {
       const warning = `Low confidence for "${section.heading}" (${Math.round(section.confidence * 100)}%) — review suggested`;
       warnings.push(warning);
       lowConfidence.push({ heading: section.heading, warning });

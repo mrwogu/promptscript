@@ -30,19 +30,22 @@ export function otherWarnings(
 /**
  * Say for each file how many sections have a heading which the importer does not know. Their text
  * is kept, so this is no warning.
+ *
+ * @param path - The file with the text, or none when nothing is written
  */
 export function printTextSections(
   reports: readonly SectionReport[],
-  { block, path }: { block: string; path: string }
+  { block, path }: { block: string; path?: string }
 ): void {
+  const place = path === undefined ? '' : ` of ${path}`;
   for (const { file, sectionCount, lowConfidence = [] } of reports) {
     const count = lowConfidence.length;
     if (count === 0) continue;
     ConsoleOutput.info(
       stripControlCharacters(
         `${basename(file)}: ${count} of ${counted(sectionCount, 'section')} ` +
-          `${count === 1 ? 'is' : 'are'} kept as text in @${block}. Look at ${path}, and move a ` +
-          'list of rules to @standards if you like.'
+          `${count === 1 ? 'has' : 'have'} a heading that PromptScript does not know. ` +
+          `${count === 1 ? 'Its' : 'Their'} text is kept in the @${block} block${place}.`
       )
     );
     if (!isVerbose()) continue;

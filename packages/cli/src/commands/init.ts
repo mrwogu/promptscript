@@ -48,7 +48,7 @@ import {
 } from '../utils/write-plan.js';
 import {
   printForeignNotes,
-  compileSteps,
+  nextSteps,
   printSteps,
   printWarnings,
   printWarningsWithLines,
@@ -93,6 +93,11 @@ import { getToolConfig } from '../hooks/tool-configs/index.js';
 const TARGET_TO_HOOK_NAME: Record<string, string> = {
   github: 'copilot',
 };
+
+function hookNameOf(target: string): string {
+  return TARGET_TO_HOOK_NAME[target] ?? target;
+}
+
 import {
   loadManifest,
   loadManifestFromUrl,
@@ -408,7 +413,7 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     const installedHookTargets: AIToolTarget[] = [];
     if (options.hooks !== false) {
       for (const target of config.targets) {
-        const hookName = TARGET_TO_HOOK_NAME[target] ?? target;
+        const hookName = hookNameOf(target);
         if (!getToolConfig(hookName)) {
           // No hook config registered for this target — silently skip
           continue;
@@ -502,8 +507,10 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     } else if (migrationMode === 'static') {
       printSteps([
         'Review imported .promptscript/ files',
-        'Run: prs validate --strict',
-        ...compileSteps(project, hasOldFiles(project, aiToolsDetection.outputs, services)),
+        ...nextSteps(project, {
+          checks: ['Run: prs validate --strict'],
+          hasOldFiles: hasOldFiles(project, aiToolsDetection.outputs, services),
+        }),
       ]);
     } else {
       ConsoleOutput.muted('1. Edit .promptscript/project.prs to customize your AI instructions');
@@ -528,14 +535,19 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       }
     }
 
+    if (options._forceMigrate) {
+      // Nobody typed the flag, `migrate` never installs hooks
+      if (!config.targets.some((target) => getToolConfig(hookNameOf(target)))) return;
+      ConsoleOutput.newline();
+      ConsoleOutput.muted(
+        'Optional: run "prs hooks install" once. Then your AI tool runs prs compile by itself ' +
+          'after it changes a .prs file.'
+      );
+      return;
+    }
     ConsoleOutput.newline();
     if (installedHookTargets.length > 0) {
       ConsoleOutput.info(`Auto-compile hooks installed for: ${installedHookTargets.join(', ')}`);
-    } else if (options._forceMigrate) {
-      // Nobody typed the flag, `migrate` never installs hooks
-      ConsoleOutput.muted(
-        'Run "prs hooks install" to compile each time an AI tool changes a .prs file.'
-      );
     } else if (options.hooks === false) {
       ConsoleOutput.muted(
         'Hooks skipped (--no-hooks). Run "prs hooks install" later to enable auto-compilation.'
@@ -730,7 +742,10 @@ async function handleStaticMigration(
     ConsoleOutput.muted(`  Deduplicated: ${result.deduplicatedCount} lines`);
   }
   printWarnings(otherWarnings(result.warnings, result.perFileReports));
-  printTextSections(result.perFileReports, { block: 'context', path: `${folder}/context.prs` });
+  printTextSections(result.perFileReports, {
+    block: 'context',
+    ...(options.dryRun ? {} : { path: `${folder}/context.prs` }),
+  });
 
   return result;
 }

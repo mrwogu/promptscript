@@ -1,4 +1,4 @@
-import { dirname, relative } from 'node:path';
+import { dirname, posix, relative } from 'node:path';
 import { fixSyntaxVersion } from '../commands/validate.js';
 import { readDeclaredSyntax } from '../utils/declared-syntax.js';
 import { neededSyntax, raisedSyntax } from '../utils/needed-syntax.js';
@@ -164,6 +164,28 @@ async function migratedFiles(services: CliServices): Promise<string[]> {
     : [];
 }
 
+/** The programs which a file imports, and whether these are surely all. */
+async function importsOf(
+  from: string,
+  services: CliServices
+): Promise<{ files: string[]; isSure: boolean }> {
+  const files: string[] = [];
+  try {
+    const { valid, uses, inherit } = readImports(await services.fs.readFile(from, 'utf-8'), from);
+    let isSure = valid;
+    for (const { path } of inherit ? [...uses, inherit] : uses) {
+      if (path.endsWith('.md')) continue;
+      const file = posix.join(posix.dirname(from), `${path.replace(/\.prs$/, '')}.prs`);
+      // A registry can have anything, and nothing outside of the project is read
+      if (/^\.\.?\//.test(path) && !file.startsWith('../')) files.push(file);
+      else isSure = false;
+    }
+    return { files, isSure };
+  } catch {
+    return { files, isSure: false };
+  }
+}
+
 /** Say what an earlier migration wrote, when there is nothing new. Most of it is still in use. */
 export async function earlierNotes(
   entryPaths: () => Promise<readonly string[]>,
@@ -171,25 +193,26 @@ export async function earlierNotes(
 ): Promise<string[]> {
   const files = await migratedFiles(services);
   if (files.length === 0) return [];
-  const reached = new Set(await entryPaths());
+  const reached = new Set((await entryPaths()).map((path) => posix.normalize(path)));
+  let isSure = true;
   for (const from of reached) {
-    if (!services.fs.existsSync(from)) continue;
-    const { uses } = readImports(await services.fs.readFile(from, 'utf-8'), from);
-    const paths = new Set(uses.map(({ path }) => path.replace(/\.prs$/, '')));
-    for (const file of files) if (paths.has(toUsePath(from, file))) reached.add(file);
+    const imports = await importsOf(from, services);
+    isSure &&= imports.isSure;
+    for (const file of imports.files) reached.add(file);
   }
-  const used = files.filter((file) => reached.has(file));
-  const unused = files.filter((file) => !reached.has(file));
+  // Some file systems find a file also by a name with other capitals
+  const names = new Set([...reached].map((path) => path.toLowerCase()));
+  const used = files.filter((file) => names.has(file.toLowerCase()));
+  const unused = files.filter((file) => !names.has(file.toLowerCase()));
+  const advice = isSure
+    ? `and no entry file uses them: ${unused.join(', ')}. Delete them when you do not need them.`
+    : `and maybe nothing uses them: ${unused.join(', ')}. Not every import of your project could ` +
+      'be read, so look for these names first, and keep them when you are not sure.';
   return [
     ...(used.length > 0
       ? [`An earlier migration wrote these files, and your project uses them: ${used.join(', ')}.`]
       : []),
-    ...(unused.length > 0
-      ? [
-          `An earlier migration wrote these files, and no entry file uses them: ${unused.join(', ')}. ` +
-            'Delete them when you do not need them.',
-        ]
-      : []),
+    ...(unused.length > 0 ? [`An earlier migration wrote these files, ${advice}`] : []),
   ];
 }
 

@@ -481,32 +481,56 @@ export function printForeignNotes({ notes }: { notes: string[] }): void {
   printWarnings(notes);
 }
 
+const DEFAULT_PLACE = importPlace('./<name>/imported', '.promptscript/project.prs');
+
+/** Where the line for an import goes. */
+export function importPlace(usePath: string, entryPath: string): string {
+  return `"@use ${usePath}" to ${entryPath}`;
+}
+
+/** How to keep the own text of a file, also when there is more than one. */
+export function saveOwnText(places: readonly string[] = []): string {
+  return (
+    'run "prs import <file> --output .promptscript/<name>", with another <name> for each file, ' +
+    `and add ${places.length > 0 ? places.join(', or ') : DEFAULT_PLACE}.`
+  );
+}
+
+export interface NextStepOptions {
+  /** What to run when all texts are there */
+  checks: readonly string[];
+  /** Whether files of the tool were found, which only a compile with `--force` may replace */
+  hasOldFiles: boolean;
+  /** The command which compiles the project */
+  compile?: string;
+  /** The lines for an import with their entry files */
+  places?: readonly string[];
+}
+
 /**
  * The steps from the migration to the first compile and after it. Own text comes first, because a
- * revert and a compile can replace it, and the sources go last.
- *
- * @param hasOldFiles - Whether files of the tool are there which can have own text
- * @param compile - The command which compiles the project
+ * check has to see it, and a revert or a compile can replace it. The sources go last.
  */
-export function compileSteps(
+export function nextSteps(
   project: ForeignProject | undefined,
-  hasOldFiles: boolean,
-  compile = 'prs compile'
+  { checks, hasOldFiles, compile = 'prs compile', places }: NextStepOptions
 ): string[] {
-  if (!project) return [`Run: ${compile}`];
+  if (!project?.steps.sources) return [...checks, `Run: ${compile}`];
   const { toolName, folder, steps } = project;
-  const question =
-    `Did you add own text to a file which ${toolName} wrote? Import it first: ` +
-    'prs import <file>';
   return [
-    ...(hasOldFiles ? [question] : []),
+    // Always, because nobody knows all files which the tool can write
+    `If you wrote your own text into a file that ${toolName} generated, save it now: ` +
+      `${saveOwnText(places)} Keep only your own text in the new files. The next steps can ` +
+      `replace or delete the files of ${toolName}.`,
     ...steps.ownText,
-    ...(steps.sources ? [`Move what you still need out of ${folder}/`] : []),
+    `Read the warnings above, if there are any. Move what you still need out of ${folder}/, for ` +
+      'example a secret or an MCP server which was left out.',
+    ...checks,
     ...steps.beforeCompile,
     // Without the flag a compile stops at a file which nobody has looked at
     `Run: ${compile}${steps.needsForce && hasOldFiles ? ' --force' : ''}`,
     ...steps.afterCompile,
-    ...(steps.sources ? [`Delete ${steps.sources} when the compiled files are right`] : []),
+    `Check the compiled files. Then delete ${steps.sources}.`,
   ];
 }
 

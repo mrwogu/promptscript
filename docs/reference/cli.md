@@ -314,8 +314,9 @@ is named in a warning. See [Migrate from Ruler](../guides/migrate-from-ruler.md)
 [Migrate from rulesync](../guides/migrate-from-rulesync.md). With `--files` or `--llm` only the rule files
 are used.
 
-A section whose heading is not known stays as text in `@context`. One line for each file says how many
-there are and where to look. `prs --verbose migrate` also prints their headings and the confidence scores.
+A section whose heading is not known stays as text in `@context`, or in another block when your project
+already uses `@context` in another way. One line for each file says how many there are, in which block and in
+which file. `prs --verbose migrate` also prints their headings.
 
 `@identity` holds the longest identity. Paragraphs that only another identity has go to
 `@context`, so no text is lost.

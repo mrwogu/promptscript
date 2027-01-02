@@ -30,8 +30,9 @@ import {
   type WritePlanResult,
 } from '../utils/write-plan.js';
 import {
+  importPlace,
   printForeignNotes,
-  compileSteps,
+  nextSteps,
   printSteps,
   printWarnings,
   printWarningsWithLines,
@@ -219,7 +220,7 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
           selectedCandidates,
           config,
           entryPaths,
-          { facts, onlyFor: rulePlan.onlyFor },
+          { facts, onlyFor: rulePlan.onlyFor, dryRun: options.dryRun },
           services,
           project
         )
@@ -302,7 +303,8 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
     if (project) {
       const isOld = hasOldFiles(project, detection.outputs, services);
       ConsoleOutput.stats('Next steps:');
-      printSteps([...checks, ...compileSteps(project, isOld, compile)]);
+      const places = placesIn(entryPaths);
+      printSteps(nextSteps(project, { checks, hasOldFiles: isOld, compile, places }));
     } else {
       for (const check of checks) ConsoleOutput.muted(check);
     }
@@ -468,9 +470,12 @@ async function importPlaces(
   services: CliServices
 ): Promise<string[]> {
   if (!configPath) return [];
-  const entryPaths = getMigrationEntryPaths(await readProjectConfig(configPath, services));
-  return entryPaths.map(
-    (path) => `"@use ${toUsePath(path, '.promptscript/imported.prs')}" to ${path}`
+  return placesIn(getMigrationEntryPaths(await readProjectConfig(configPath, services)));
+}
+
+function placesIn(entryPaths: readonly string[]): string[] {
+  return entryPaths.map((path) =>
+    importPlace(toUsePath(path, '.promptscript/<name>/imported.prs'), path)
   );
 }
 
@@ -650,6 +655,7 @@ function movedNotes(blockFor: Record<string, string>, { problem }: ProjectFacts)
 interface RuleContext {
   facts: ProjectFacts;
   onlyFor: RulePlan['onlyFor'];
+  dryRun?: boolean;
 }
 
 interface ImportedRules {
@@ -663,7 +669,7 @@ async function importedRules(
   candidates: MigrationCandidate[],
   config: PromptScriptConfig,
   targets: ParsedTarget[],
-  { facts, onlyFor }: RuleContext,
+  { facts, onlyFor, dryRun }: RuleContext,
   services: CliServices
 ): Promise<ImportedRules> {
   const paths = candidates.map((candidate) => resolve(services.cwd, candidate.path));
@@ -687,7 +693,7 @@ async function importedRules(
   ]);
   const block = blockFor['context'] ?? 'context';
   const path = `${MIGRATED_DIR}/${fileWithBlock(result.files, block)}`;
-  printTextSections(result.perFileReports, { block, path });
+  printTextSections(result.perFileReports, { block, ...(dryRun ? {} : { path }) });
   if (!result.files.get('project.prs')) {
     throw new Error('Importer did not produce a project entry file');
   }

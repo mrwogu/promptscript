@@ -170,6 +170,20 @@ describe('importMultipleFiles with @path references', () => {
     );
   });
 
+  it('counts no section with an unknown heading which has only a reference', async () => {
+    const { result } = await importSources({
+      'CLAUDE.md': '# Claude notes\n\n@AGENTS.md\n\n## Style\n\nUse tabs.\n',
+      'AGENTS.md': 'You are a developer.\n',
+    });
+
+    const warning = expect.stringContaining('Low confidence for "Style"');
+    expect(result.perFileReports[0]).toMatchObject({
+      sectionCount: 1,
+      lowConfidence: [{ heading: 'Style', warning }],
+    });
+    expect(result.warnings).toEqual([expect.stringContaining('"Claude notes"'), warning]);
+  });
+
   it('does not depend on the file order', async () => {
     const { output } = await importSources({ 'AGENTS.md': RULES, 'CLAUDE.md': '@AGENTS.md\n' });
 

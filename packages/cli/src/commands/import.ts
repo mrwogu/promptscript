@@ -176,9 +176,9 @@ export async function importCommand(file: string, options: ImportCommandOptions)
       ...otherWarnings(result.warnings, [report]),
       ...scopedRuleWarning(scopedRulesOf(result.sections, filepath), process.cwd()),
     ]);
-    printTextSections([report], { block: 'context', path: shownPath(options) });
 
     if (options.dryRun) {
+      printTextSections([report], { block: 'context' });
       ConsoleOutput.newline();
       console.log(result.prsContent);
       return;
@@ -199,6 +199,7 @@ export async function importCommand(file: string, options: ImportCommandOptions)
     const hints = await entryVersionHints(result.prsContent);
     writeFileSync(outputPath, result.prsContent, 'utf-8');
     ConsoleOutput.success(`Written to ${outputPath}`);
+    printTextSections([report], { block: 'context', path: shownPath(options) });
     for (const hint of hints) ConsoleOutput.info(hint);
 
     if (options.validate) await reportRoundtrip(filepath);

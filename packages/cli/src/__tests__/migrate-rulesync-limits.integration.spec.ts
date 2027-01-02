@@ -572,11 +572,12 @@ describe('what the import of a rulesync project never makes wider', () => {
       await put('CLAUDE.md', 'Rule of a.\n\nMy text.\n');
       await migrate();
       const before = await outputs('.promptscript/migrated');
-      const file = /"prs import ([^"]+)"/.exec(warnings.join('\n'))![1]!;
-      const use = /add "(@use [^"]+)"/.exec(warnings.join('\n'))![1]!;
+      const text = warnings.join('\n').replaceAll('<name>', 'own');
+      const output = /"prs import <file> --output ([^"]+)"/.exec(text)![1]!;
+      const use = /add "(@use [^"]+)"/.exec(text)![1]!;
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
-      await importCommand(file, {});
+      await importCommand('CLAUDE.md', { output });
       log.mockRestore();
       const entry = '.promptscript/project.prs';
       await put(entry, `${await read(entry)}\n${use}\n`);

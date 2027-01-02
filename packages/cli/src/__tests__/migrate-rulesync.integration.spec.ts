@@ -1696,7 +1696,7 @@ describe('migrate a rulesync project', () => {
         const cursor = await read('.cursor/rules/project.mdc');
         expect(cursor).toContain('Other text.');
         expect(cursor).not.toMatch(/Rule of a|My own text/);
-        expectWarning('Not imported', 'CLAUDE.md', 'prs import CLAUDE.md');
+        expectWarning('Not imported', 'CLAUDE.md', 'prs import <file>');
       }
     );
 
