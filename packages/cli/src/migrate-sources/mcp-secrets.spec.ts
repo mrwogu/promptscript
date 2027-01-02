@@ -269,8 +269,37 @@ describe('a line of a shell', () => {
     'cmd /c zip --version&&scp -P 2222 a b',
     'CMD.EXE /c zip --version&&scp -P 2222 a b',
     'ssh build unzip -t a.zip; scp -P 2222 a.zip backup:/incoming/',
+    '7z a x.7z && ssh -p 22 build',
   ])('ends a command in the arguments of %s', (line) => {
     expect(canCommandHaveSecret(line.split(' '))).toBe(false);
+  });
+
+  it.each([
+    ['sqlcmd', '-Q', 'SELECT 1;', '-P', 'watch'],
+    ['sqlcmd', '-Q', 'SELECT 1;', '-P', 'ssh'],
+    ['zip', 'a.zip', '(PDF) Report.pdf', '-P', 'find'],
+  ])('takes no value for a program which runs commands: %s %s', (...parts) => {
+    expect(canCommandHaveSecret(parts)).toBe(true);
+  });
+
+  it('looks for no program in the target of a mount, also without another argument', () => {
+    const mount = ['docker', 'run', '-v', '/srv/a:/zip'];
+
+    expect(canCommandHaveSecret([...mount, '-P', 'nginx'])).toBe(false);
+    expect(canCommandHaveSecret([...mount, 'img', 'zip', '-P', 'demo', 'a.zip'])).toBe(true);
+  });
+
+  it.each([
+    ['-v', '/srv/a:/zip'],
+    ['--volume=/srv/a:/zip', '--rm'],
+    ['--mount', 'type=bind,source=/srv/a,target=/zip'],
+    ['-v', String.raw`C:\data:/zip`],
+  ])('takes the target of a mount for no program: %s %s', (option, mount) => {
+    const url = 'URL=https://example.org/?a=1&b=2';
+
+    expect(canCommandHaveSecret(['docker', 'run', option, mount, '-e', url, '-P', 'nginx'])).toBe(
+      false
+    );
   });
 
   it('counts an unknown option only in the command of a server', () => {

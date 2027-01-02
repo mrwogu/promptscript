@@ -1,5 +1,11 @@
 import { isContainerUser } from './container-user.js';
-import { hasKnownPassword, programPlace, SEPARATORS } from './known-password.js';
+import {
+  hasKnownPassword,
+  isMount,
+  programPlace,
+  SEPARATORS,
+  runsPasswordProgram,
+} from './known-password.js';
 import { commandName, hasShortPassword } from './short-password.js';
 
 /** Names of secrets. A word such as `licenseKey` counts by its end, and `author` is no `auth`. */
@@ -261,12 +267,30 @@ const COMMAND_RUNNERS = new Set(
   'cmd eval fd find parallel powershell pwsh ssh watch wsl'.split(' ')
 );
 
+/** An argument which is only the end of a command, as `;` of `find -exec` */
+const END_ARGUMENT = /^(?:&&?|\|\|?|\\?;)$|[^\\];$/;
+
+/** Whether the first program which runs commands is a program here, and not a value or a file. */
+function runsCommands(words: readonly string[]): boolean {
+  const runner = words.findIndex(
+    (word) => COMMAND_RUNNERS.has(commandName(word)) && !isMount(word)
+  );
+  if (runner < 0) return false;
+  // Before an option, as in `-s ; -Q`, a separator is the value of another one
+  const ends = words
+    .slice(0, runner)
+    .map((word, index) => END_ARGUMENT.test(word) && !words[index + 1]!.startsWith('-'));
+  const start = ends.lastIndexOf(true);
+  const before = words.slice(start + 1, runner);
+  return !runsPasswordProgram(before.join(' ').split(/\s+/));
+}
+
 /**
  * Whether the arguments have the literal password of a known program. No shell reads them, so a
  * separator in one is text, and the options behind it count for the same program.
  */
 function hasPasswordArgument(parts: readonly string[]): boolean {
-  if (parts.some((part) => COMMAND_RUNNERS.has(commandName(part)))) return false;
+  if (runsCommands(parts)) return false;
   const words = parts.map((part) =>
     SEPARATORS.test(part) ? masked(part).replaceAll(/[;&|()`\s]/g, '_') : masked(part)
   );

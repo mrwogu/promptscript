@@ -51,6 +51,15 @@ export const SEPARATORS = /(?<![<>])[&|](?!>)|[;()`\n]/;
 const OPTION = /^-p=?(.*)$/;
 const ATTACHED_OPTION = /^-(?:hp|p)(?!-$)(.+)$/;
 const UPPER_OPTION = /^-P=?(.*)$/;
+/** `source:target` of a mount, or its target by name. A drive letter alone is no source. */
+const MOUNT_PAIR = /^(?:--(?:volume|mount)=)?(?:[a-z]:)?[^-:][^:]+:\//i;
+const MOUNT_TARGET = /,(?:target|dst|destination)=\//;
+
+/** The target of a mount can have the name of a program, such as `/zip`. */
+export function isMount(word: string): boolean {
+  return MOUNT_PAIR.test(word) || MOUNT_TARGET.test(word);
+}
+
 /**
  * The place of the first of the programs which a command runs, or -1. It can stand after any word,
  * such as `sudo` or a part of a path with spaces. A name, a task or a file is no program.
@@ -59,7 +68,7 @@ export function programPlace(words: readonly string[], programs: ReadonlySet<str
   const first = words.findIndex((word) => word !== '' && !/^\w+=/.test(word));
   const isPlain = first >= 0 && PLAIN_COMMANDS.has(commandName(words[first]!));
   return words.findIndex((word, index) => {
-    if (!programs.has(commandName(word))) return false;
+    if (!programs.has(commandName(word)) || isMount(word)) return false;
     const before = words[index - 1] ?? '';
     return before === '--' || !(isPlain || NAME_OPTION.test(before));
   });
@@ -73,6 +82,16 @@ function loginPlace(words: readonly string[]): number {
   return words.findIndex(
     (word, index) =>
       word === 'login' && index > program && index < option && !NAME_OPTION.test(words[index - 1]!)
+  );
+}
+
+/** Whether the words run a program which `hasKnownPassword` looks at. */
+export function runsPasswordProgram(words: readonly string[]): boolean {
+  return (
+    loginPlace(words) >= 0 ||
+    [PROGRAMS, ATTACHED_PROGRAMS, UPPER_PROGRAMS].some(
+      (programs) => programPlace(words, programs) >= 0
+    )
   );
 }
 
