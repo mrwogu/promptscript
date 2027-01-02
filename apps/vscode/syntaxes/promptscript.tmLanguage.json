@@ -81,11 +81,16 @@
       "patterns": [
         {
           "comment": "A code fence right before the closing quotes does not open code",
-          "match": "`{3,}(?=[ \\t]*\"\"\")",
+          "match": "(?<!`)`{3,}(?!`)(?=[ \\t]*\"\"\")",
           "name": "punctuation.definition.fence.prs"
         },
         { "include": "#triple-lines" },
-        { "include": "#text-body" }
+        {
+          "comment": "A line with the closing quotes. Code in one line stops before them, and no fence opens.",
+          "match": "(?<!`)`{3,}(?!`)(?:(?!\"\"\")[^`\\n])+`{3,}",
+          "name": "string.quoted.triple.prs"
+        },
+        { "include": "#text-parts" }
       ]
     },
     "triple-lines": {
@@ -98,6 +103,16 @@
       "patterns": [
         { "include": "#inline-code" },
         { "include": "#code-fence" },
+        { "include": "#text-parts" }
+      ]
+    },
+    "text-parts": {
+      "patterns": [
+        {
+          "comment": "Backticks which open nothing are taken together, so no rule tries again inside of them",
+          "match": "`+",
+          "name": "string.quoted.triple.prs"
+        },
         { "include": "#escaped-slot" },
         { "include": "#template-in-string" },
         { "include": "#env-variable" },
@@ -109,12 +124,12 @@
     },
     "inline-code": {
       "comment": "Backticks around code in one line open no fence",
-      "match": "`{3,}[^`\\n]+`{3,}",
+      "match": "(?<!`)`{3,}(?!`)[^`\\n]+`{3,}",
       "name": "string.quoted.triple.prs"
     },
     "code-fence": {
       "comment": "Takes one backtick of the opening fence, a fenced rule the rest. The while rule of that one ends the code and all that is open in it, also in Markdown, before the closing line.",
-      "begin": "`(?=`{2,}(?:(?!\"\"\")[^`\\n])*$)",
+      "begin": "(?<!`)`(?=`{2,}(?!`)[^`\\n]*$)",
       "beginCaptures": {
         "0": { "name": "punctuation.definition.fence.prs" }
       },

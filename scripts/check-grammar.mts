@@ -333,7 +333,12 @@ if (!textMateControlPattern) {
   }
 }
 
-for (const stringRule of ['double-string', 'single-string', 'text-body']) {
+for (const textRule of ['text-body', 'triple-string']) {
+  if (!grammar.repository?.[textRule]?.patterns?.some((p) => p.include === '#text-parts')) {
+    syncErrors.push(`TextMate ${textRule} is missing #text-parts`);
+  }
+}
+for (const stringRule of ['double-string', 'single-string', 'text-parts']) {
   const nestedIncludes = new Set(
     grammar.repository?.[stringRule]?.patterns
       ?.map((pattern) => pattern.include)

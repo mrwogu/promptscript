@@ -801,28 +801,34 @@ async function insertPlaygroundLinks(
 
 type LinkChanges = Pick<ProcessResult, 'added' | 'removed' | 'updated'>;
 
-/** The badges of `content` which are not in `other`. Two equal badges count twice. */
-function linksOnlyIn(content: string, other: string): number {
-  const rest = (other.match(LINK_BLOCK_REGEX) ?? []).map((block) => block.trim());
-  let count = 0;
-  for (const block of content.match(LINK_BLOCK_REGEX) ?? []) {
-    const at = rest.indexOf(block.trim());
-    if (at === -1) count++;
-    else rest.splice(at, 1);
+/**
+ * The badges of a page by their place, which is the length of the text before them. Other
+ * badges and white space do not count, so an example has the same place in both versions.
+ */
+function linksByPlace(content: string): Map<number, string> {
+  const links = new Map<number, string>();
+  let place = 0;
+  let cursor = 0;
+  for (const match of content.matchAll(LINK_BLOCK_REGEX)) {
+    place += content.slice(cursor, match.index).replace(/\s+/g, '').length;
+    cursor = match.index + match[0].length;
+    links.set(place, match[0].trim());
   }
-  return count;
+  return links;
 }
 
-/** Count the badges which differ. A new badge in place of an old one is an update. */
+/** Count the badges which differ. The text of both versions is the same. */
 function countLinkChanges(original: string, next: string): LinkChanges {
-  if (next === original) {
-    return { added: 0, removed: 0, updated: 0 };
-  }
-  const fresh = linksOnlyIn(next, original);
-  const gone = linksOnlyIn(original, next);
-  // Any difference counts, also when the same badges only have another place
-  const updated = fresh + gone === 0 ? 1 : Math.min(fresh, gone);
-  return { added: Math.max(fresh - gone, 0), removed: Math.max(gone - fresh, 0), updated };
+  const before = linksByPlace(original);
+  const after = linksByPlace(next);
+  const added = [...after.keys()].filter((place) => !before.has(place)).length;
+  const removed = [...before.keys()].filter((place) => !after.has(place)).length;
+  const updated = [...after].filter(
+    ([place, link]) => before.has(place) && before.get(place) !== link
+  ).length;
+  // A page where only the white space at a badge differs is out of date too
+  const onlySpace = next !== original && added + removed + updated === 0;
+  return { added, removed, updated: onlySpace ? 1 : updated };
 }
 
 /**

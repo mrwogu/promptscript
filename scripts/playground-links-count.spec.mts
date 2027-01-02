@@ -66,4 +66,42 @@ describe('number of playground links in the message', () => {
     },
     TIMEOUT
   );
+
+  it(
+    'counts both links of two swapped examples',
+    () => {
+      writeFileSync(page, `${fence('One')}\n${fence('Two')}\n${fence('Three')}`);
+      run();
+      const swap: Record<string, string> = { One: 'Two', Two: 'One' };
+      const swapped = readFileSync(page, 'utf-8').replace(
+        /"""(One|Two)"""/g,
+        (_, text: string) => `"""${swap[text]}"""`
+      );
+      writeFileSync(page, swapped);
+
+      const check = run('--check');
+
+      expect(check.output).toContain('page.md: ~2 updated\n');
+    },
+    TIMEOUT
+  );
+
+  it(
+    'counts a link in front of the others as one',
+    () => {
+      writeFileSync(page, `${fence('One')}\n${fence('Two')}`);
+      run();
+      const withLinks = readFileSync(page, 'utf-8');
+
+      writeFileSync(page, `${fence('New')}\n${withLinks}`);
+      const added = run();
+      const all = readFileSync(page, 'utf-8');
+      writeFileSync(page, all.replace(fence('New'), 'Text.\n'));
+      const removed = run('--check');
+
+      expect(added.output).toContain('page.md: +1 added\n');
+      expect(removed.output).toContain('page.md: -1 removed\n');
+    },
+    TIMEOUT
+  );
 });

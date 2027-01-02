@@ -9,8 +9,12 @@ import { PRS_LANGUAGE_ID, registerPrsLanguage } from '../utils/prs-language';
 const F3 = '```';
 const F4 = '````';
 const F5 = '`````';
+const LONG_RUN = '`'.repeat(960);
 const CODE = 'code {{x}}';
 const TEXT = 'text {{x}}';
+
+/** Lines after the prompt. A comment has no slot, in a prompt it is text. */
+const AFTER = ['# {{x}}', 'a: "{{x}}"'];
 
 /** Lines of a prompt. A slot has its colour in text, but not in code. */
 const FORMS: Array<[string, string[]]> = [
@@ -29,6 +33,16 @@ const FORMS: Array<[string, string[]]> = [
   ['two fences', [`${F3}ts`, CODE, F3, TEXT, F4, CODE, F4, TEXT]],
   ['an open fence', [`${F3}ts`, CODE]],
   ['an open longer fence', [`${F4}md`, CODE, F3, CODE]],
+  ['another space after the closing fence', [`${F3}ts`, CODE, `${F3}\u00a0`, CODE, F3, TEXT]],
+  ['a backtick in the opening line', [`${F4}ts \`a`, TEXT]],
+  ['a long run of backticks', [`${LONG_RUN}${'a'.repeat(960)}\``, TEXT]],
+  ['a long run of backticks in code', [`${F3}ts`, `${LONG_RUN}a`, CODE, F3, TEXT]],
+];
+
+/** Three quotes are only text inside of four. */
+const LONG_TEXT_FORMS: Array<[string, string[]]> = [
+  ['quotes in the opening line', [`${F3}python title='"""'`, CODE, F3, TEXT]],
+  ['quotes in code in one line', [`${F3}a """ b${F3}`, TEXT]],
 ];
 
 type SlotLines = (source: string) => boolean[];
@@ -81,23 +95,33 @@ describe('forms of a code fence in a prompt', () => {
     vi.unstubAllGlobals();
   });
 
-  describe.each(['"""', '""""'])('in a %s text', (quotes) => {
+  describe.each([
+    ['"""', FORMS],
+    ['""""', [...FORMS, ...LONG_TEXT_FORMS]],
+  ])('in a %s text', (quotes, forms) => {
     describe.each(['Monaco', 'TextMate'])('in %s', (name) => {
-      it.each(FORMS)('reads %s', (_form, lines) => {
+      it.each(forms)('reads %s', (_form, lines) => {
         const text = lines.map((line) => `    ${line}`);
-        const source = ['@identity {', `  ${quotes}`, ...text, `  ${quotes}`, '}', `a: "{{x}}"`];
+        const source = ['@identity {', `  ${quotes}`, ...text, `  ${quotes}`, '}', ...AFTER];
 
         const slots = highlighters[name]!(source.join('\n'));
 
-        expect(slots.slice(2, -3)).toEqual(lines.map((line) => line === TEXT));
-        expect(slots.at(-1)).toBe(true);
+        expect(slots.slice(2, -4)).toEqual(lines.map((line) => line === TEXT));
+        expect(slots.slice(-2)).toEqual([false, true]);
       });
     });
   });
 
-  it.each(['Monaco', 'TextMate'])('ends the text at quotes in the opening line in %s', (name) => {
-    const source = `@identity { """${F3}ts """ }\n@context { a: "{{x}}" }`;
+  describe.each(['Monaco', 'TextMate'])('ends the text at its quotes in %s', (name) => {
+    it.each([
+      ['in the opening line', `${F3}ts """ }`],
+      ['before more backticks', `Use ${F3}""" } # ${F3}`],
+      ['after a name and before more backticks', `Use ${F3}ts""" } # ${F3}`],
+      ['after code in one line', `Use ${F3}ts${F3} and ${F3}""" } # ${F3}`],
+    ])('%s', (_place, line) => {
+      const source = [`@identity { """${line}`, ...AFTER].join('\n');
 
-    expect(highlighters[name]!(source)).toEqual([false, true]);
+      expect(highlighters[name]!(source)).toEqual([false, false, true]);
+    });
   });
 });

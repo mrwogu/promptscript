@@ -30,14 +30,18 @@ interface NestedStates {
   slot: string;
 }
 
-/** The rest of the opening line. Closing quotes in it end the text, so it opens no code. */
-const FENCE_INFO = '(?:(?!""")[^`])*$';
+/**
+ * A whole run of backticks, and a whole name. They give nothing back, because a rule which
+ * tries every shorter run is slow on a long line.
+ */
+const TICKS = '(`{3,})(?!`)';
+const NAME_END = String.raw`(?![\w+#.-])`;
 
-/** Fenced code hands its body to a language of Monaco. */
-function codeFenceRules(code: string): Rules {
+/** Fenced code hands its body to a language of Monaco. `info` is the rest of the line. */
+function codeFenceRules(code: string, info: string): Rules {
   const named = Object.entries(FENCE_LANGUAGES).map(
     ([id, names]): Monaco.languages.IMonarchLanguageRule => [
-      new RegExp(String.raw`(\`{3,})(${names.join('|')})(?![\w+#.-])${FENCE_INFO}`),
+      new RegExp(`${TICKS}(${names.join('|')})${NAME_END}${info}`),
       { token: 'string.fence', next: code, nextEmbedded: id },
     ]
   );
@@ -45,19 +49,24 @@ function codeFenceRules(code: string): Rules {
   return [
     ...named,
     [
-      new RegExp(String.raw`(\`{3,})([\w+#.-]+)${FENCE_INFO}`),
+      new RegExp(String.raw`${TICKS}([\w+#.-]+)${NAME_END}${info}`),
       { token: 'string.fence', next: code, nextEmbedded: '$2' },
     ],
   ];
 }
 
-/** Rules shared by both text block forms. */
-function textBodyRules({ plain, code, slot }: NestedStates): Rules {
+/**
+ * Rules shared by both text block forms. `character` is one of the text beside backticks,
+ * the closing quotes of the text are none.
+ */
+function textBodyRules({ plain, code, slot }: NestedStates, character: string): Rules {
+  const info = `${character}*$`;
   return [
     // Backticks around code in one line open no fence
-    [/`{3,}[^`]+`{3,}/, 'string'],
-    ...codeFenceRules(code),
-    [new RegExp('(`{3,})' + FENCE_INFO), 'string.fence', plain],
+    [new RegExp(`${TICKS}${character}+\`{3,}`), 'string'],
+    ...codeFenceRules(code, info),
+    [new RegExp(TICKS + info), 'string.fence', plain],
+    [/`+/, 'string'],
     // \{{ is an escaped brace pair, not the start of a template or slot
     [/\\\{\{/, 'string.escape'],
     [/\{\{/, 'variable.template', slot],
@@ -67,7 +76,6 @@ function textBodyRules({ plain, code, slot }: NestedStates): Rules {
     [/\\/, 'string'],
     [/\$(?!\{)/, 'string'],
     [/\{(?!\{)/, 'string'],
-    [/`/, 'string'],
   ];
 }
 
@@ -90,7 +98,9 @@ const SLOT_REST_RULES: Rules = [
 /**
  * Code and slots left open inside a text block still end at its closing quotes.
  * `closer` consumes those quotes, `ahead` stops in front of them. `ticks` is the opening
- * code fence, only a line of at least as many backticks ends the code.
+ * code fence, only a line of at least as many backticks ends the code. Monaco takes one `^`
+ * away when it looks for the end of embedded code, the second one keeps it from trying
+ * every place of the line.
  */
 function nestedStates(
   names: NestedStates & { rest: string },
@@ -99,7 +109,7 @@ function nestedStates(
   ticks: string
 ): Record<string, Rules> {
   const close: Monaco.languages.IMonarchLanguageRule = [closer, 'string', '@popall'];
-  const codeEnd = new RegExp(String.raw`^\s*${ticks}\`*\s*(?:$|${ahead.source})`);
+  const codeEnd = new RegExp(String.raw`^^[ \t]*${ticks}\`*[ \t]*(?:$|${ahead.source})`);
   return {
     [names.plain]: [
       close,
@@ -255,11 +265,14 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
     ],
 
     multilineString: [
-      ...textBodyRules({
-        plain: '@plainFence.$1',
-        code: '@embeddedCode.$1',
-        slot: '@templateInBlock',
-      }),
+      ...textBodyRules(
+        {
+          plain: '@plainFence.$1',
+          code: '@embeddedCode.$1',
+          slot: '@templateInBlock',
+        },
+        '(?:(?!""")[^`])'
+      ),
       [/"""/, 'string', '@pop'],
       [/"/, 'string'],
     ],
@@ -273,21 +286,24 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
     // A long fence closes on a line that starts with the same number of quotes.
     fencedString: [
       [
-        /^\s*("{4,})(?!")/,
+        /^[ \t]*("{4,})(?!")/,
         { cases: { '$1==$S2': { token: 'string', next: '@pop' }, '@default': 'string' } },
       ],
       // $S2 is the opening fence, the nested states keep it.
-      ...textBodyRules({
-        plain: '@fencedPlain.$S2.$1',
-        code: '@fencedCode.$S2.$1',
-        slot: '@fencedSlot.$S2',
-      }),
+      ...textBodyRules(
+        {
+          plain: '@fencedPlain.$S2.$1',
+          code: '@fencedCode.$S2.$1',
+          slot: '@fencedSlot.$S2',
+        },
+        '[^`]'
+      ),
       [/"/, 'string'],
     ],
     ...nestedStates(
       { plain: 'fencedPlain', code: 'fencedCode', slot: 'fencedSlot', rest: 'fencedSlotRest.$S2' },
-      /^\s*$S2(?!")/,
-      /^(?=\s*$S2(?!"))/,
+      /^[ \t]*$S2(?!")/,
+      /^^(?=[ \t]*$S2(?!"))/,
       '$S3'
     ),
 
