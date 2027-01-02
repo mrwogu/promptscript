@@ -17,10 +17,11 @@ const STATE = {
   entry: 'example.prs',
 };
 
-function successResult(): unknown {
+function successResult(warnings: unknown[] = []): unknown {
   return {
     success: true,
     errors: [],
+    warnings,
     outputs: new Map([
       ['CLAUDE.md', { content: '# Claude' }],
       ['.github/copilot-instructions.md', { content: '# Copilot', target: 'github' }],
@@ -106,10 +107,48 @@ describe('enhanceSnippets', () => {
     expect(panel.hidden).toBe(false);
   });
 
+  async function openWith(warnings: unknown[]): Promise<HTMLDetailsElement | null> {
+    compile.mockResolvedValue(successResult(warnings));
+    document.body.innerHTML = badge('Try in Playground', STATE);
+    enhanceSnippets(document);
+    document.querySelector<HTMLButtonElement>('.ps-compile-button')!.click();
+    await settle();
+    return document.querySelector<HTMLDetailsElement>('.ps-compile-warnings');
+  }
+
+  it('shows warnings under the result, as text', async () => {
+    const message = 'Variable {{name}} has no value <img src="x">';
+
+    const box = await openWith([{ ruleId: 'PS045', message }]);
+
+    expect(box?.previousElementSibling?.className).toBe('ps-compile-body');
+    expect(box?.open).toBe(true);
+    expect(box?.querySelector('summary')?.textContent).toBe('Warnings (1)');
+    expect(box?.querySelector('li')?.textContent).toBe(message);
+    expect(box?.querySelector('img')).toBeNull();
+  });
+
+  it('folds a long list of warnings', async () => {
+    const warnings = ['a', 'b', 'c', 'd'].map((message) => ({ ruleId: 'PS4002', message }));
+
+    const box = await openWith(warnings);
+
+    expect(box?.open).toBe(false);
+    expect(box?.querySelectorAll('li')).toHaveLength(4);
+  });
+
+  it('has no warnings box when only the source is judged', async () => {
+    const box = await openWith([{ ruleId: 'PS010', message: 'Insecure HTTP URL detected' }]);
+
+    expect(box).toBeNull();
+    expect(document.querySelector('.ps-compile-path')?.textContent).toBe('CLAUDE.md');
+  });
+
   it('shows compiler errors', async () => {
     compile.mockResolvedValue({
       success: false,
       errors: [{ message: 'Unknown block @nope' }],
+      warnings: [],
       outputs: new Map(),
     });
     document.body.innerHTML = badge('Try in Playground', STATE);
