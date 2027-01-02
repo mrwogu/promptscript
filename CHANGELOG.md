@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1](https://github.com/mrwogu/promptscript/compare/v2.1.0...v2.1.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **cli:** count a command runner only where it runs as a program ([#1551](https://github.com/mrwogu/promptscript/issues/1551)) ([d127297](https://github.com/mrwogu/promptscript/commit/d127297f4dc77c33cf84b5bf18b13bc486048a77))
+* **cli:** keep user hook commands and match actions by event ([#1539](https://github.com/mrwogu/promptscript/issues/1539)) ([fdef96d](https://github.com/mrwogu/promptscript/commit/fdef96dd4e47b2f3abb108e4549a18fec5ac8ad6)), refs [#1414](https://github.com/mrwogu/promptscript/issues/1414)
+* **cli:** keep your own files in a recovered skill folder ([#1550](https://github.com/mrwogu/promptscript/issues/1550)) ([77d1366](https://github.com/mrwogu/promptscript/commit/77d13667fcca2d17bd7a18e278b496b17b053f80))
+* **core:** write lists of a skill phase like the formatters do ([#1553](https://github.com/mrwogu/promptscript/issues/1553)) ([e48d3ad](https://github.com/mrwogu/promptscript/commit/e48d3ade015a6da40d2749c6ef354c25b9045cd7))
+* **docs:** show both files when an example uses params ([#1549](https://github.com/mrwogu/promptscript/issues/1549)) ([61dc97f](https://github.com/mrwogu/promptscript/commit/61dc97f07c316b016d2fee3bdebad224e424031d))
+* **formatters:** keep a project name which is a part of a word ([#1552](https://github.com/mrwogu/promptscript/issues/1552)) ([862b549](https://github.com/mrwogu/promptscript/commit/862b5498c74fe243ab95d2e48bee03793b3d9c79))
+* **playground:** colour the code inside of a prompt ([#1548](https://github.com/mrwogu/promptscript/issues/1548)) ([c10cde7](https://github.com/mrwogu/promptscript/commit/c10cde728aba3954d723451d71e43241e247b64c))
+* **vscode:** end a code fence only at a fence as long as its start ([#1556](https://github.com/mrwogu/promptscript/issues/1556)) ([c258efb](https://github.com/mrwogu/promptscript/commit/c258efbec9f3122fbece0d5d8033837af862a779))
+
 ## [2.1.0](https://github.com/mrwogu/promptscript/compare/v2.0.2...v2.1.0) (2027-01-01)
 
 

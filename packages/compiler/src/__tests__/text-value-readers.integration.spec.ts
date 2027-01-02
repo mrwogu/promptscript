@@ -26,7 +26,11 @@ interface Compiled {
 }
 
 /** Compile a project, and check that no node and no path of the machine is in an output. */
-async function compile(source: string, files: Record<string, string> = {}): Promise<Compiled> {
+async function compile(
+  source: string,
+  files: Record<string, string> = {},
+  printed = /demo\/SKILL\.md$|a\.toml$/
+): Promise<Compiled> {
   const root = createTempProject({ ...files, 'project.prs': `${META}\n${source}\n` });
   const formatters = ['claude', 'github', 'cursor', 'codex', 'factory'].map((name) => ({
     name,
@@ -39,7 +43,7 @@ async function compile(source: string, files: Record<string, string> = {}): Prom
   }
   return {
     files: [...result.outputs.values()]
-      .filter(({ path }) => /demo\/SKILL\.md$|a\.toml$/.test(path))
+      .filter(({ path }) => printed.test(path))
       .map(({ content }) => content),
     errors: result.errors.map(({ message }) => message),
   };
@@ -168,7 +172,7 @@ ${source}`,
     ['by name', '@standards { q: { r: "s" t: """ST""" } p: """P""" }'],
     ['by path', '@standards { q: { r: "s" } p: """P""" }\n@extend standards.q.t { """ST""" }'],
   ])('should be a string: %s', async (_name, source) => {
-    await expectPrinted(PARENT, ['- q: {"r":"s","t":"ST"}', '- p: P'], phase(source));
+    await expectPrinted(PARENT, ['- q: r: s, t: ST', '- p: P'], phase(source));
   });
 
   it('should give the skill its tools', async () => {
@@ -180,7 +184,7 @@ ${source}`,
   it('should be the field "text" when it has fields', async () => {
     await expectPrinted(
       PARENT,
-      ['- p: {"text":"P","a":"A"}'],
+      ['- p: text: P, a: A'],
       phase('@standards { p: """P""" }\n@extend standards.p { a: """A""" }')
     );
   });
@@ -188,6 +192,46 @@ ${source}`,
   it('should keep its text, its fields and its dash entries', async () => {
     const source = '@standards { """P""" a: "A" }\n@knowledge { b: "B" items: ["I"]\n  - "D"\n}';
 
-    await expectPrinted(PARENT, ['P\n\n- a: A', '- b: B\n- items: ["D","I"]'], phase(source));
+    await expectPrinted(PARENT, ['P\n\n- a: A', '- b: B\n- D\n- I'], phase(source));
+  });
+});
+
+describe('the lists of a composed phase', () => {
+  const FIELDS = `
+  - "Never one"
+  - "Never two"
+  Codes: ["Strict", "No any"]
+  Limits: { cpu: 90 names: ["n1", "n2"] }
+  Nested: [["a", "b"], ["c"]]
+  Maps: [{ name: "n3" tags: ["t1"] }, { name: "n4" }]
+  Single: "One"`;
+  const LINES = [
+    '- Never one',
+    '- Never two',
+    '- Codes: Strict, No any',
+    '- Limits: cpu: 90, names: n1, n2',
+    '- Nested: a, b, c',
+    '- Maps: name: n3, tags: t1, name: n4',
+    '- Single: One',
+  ];
+  const listLines = (content: string): Set<string> =>
+    new Set(content.split('\n').filter((line) => line.startsWith('- ')));
+
+  it.each(['restrictions', 'standards', 'knowledge'])('should have all of @%s', async (name) => {
+    const ph = `${META}\n@skills { ph: { description: "p" } }\n@${name} {${FIELDS}\n}\n`;
+    const parent = '@skills {\n  demo: { description: "d" content: "c" }\n  @use ./ph\n}';
+
+    const { files, errors } = await compile(parent, { 'ph.prs': ph });
+
+    expect(errors).toEqual([]);
+    expect(files.length).toBeGreaterThan(0);
+    for (const content of files) expect(listLines(content)).toEqual(new Set(LINES));
+  });
+
+  it('should be written as in the file of the agent', async () => {
+    const { files } = await compile(`@knowledge {${FIELDS}\n}`, {}, /CLAUDE\.md$|project\.mdc$/);
+
+    expect(files).toHaveLength(2);
+    for (const content of files) expect(listLines(content)).toEqual(new Set(LINES));
   });
 });
