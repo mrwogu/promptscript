@@ -9,6 +9,7 @@ import {
   CONTEXTUAL_OPERATION_DIRECTIVES,
 } from '@promptscript/core';
 import { getCompletions, type CompletionEntry } from '@promptscript/parser/editor';
+import { FENCE_LANGUAGES, diffThemeRules, registerDiffLanguage } from './fence-languages';
 
 export const PRS_LANGUAGE_ID = 'promptscript';
 const CONTROL_DIRECTIVES = ['@meta', '@inherit', '@extend', '@use', ...CONTEXTUAL_DIRECTIVES];
@@ -29,13 +30,25 @@ interface NestedStates {
   slot: string;
 }
 
+/** Fenced code hands its body to a language of Monaco. */
+function codeFenceRules(code: string): Rules {
+  const named = Object.entries(FENCE_LANGUAGES).map(
+    ([id, names]): Monaco.languages.IMonarchLanguageRule => [
+      new RegExp(String.raw`(\`\`\`)(${names.join('|')})(?![\w+#.-])`),
+      { token: 'string.fence', next: code, nextEmbedded: id },
+    ]
+  );
+  // Monaco knows more languages by their own name, an unknown one has no colours
+  return [
+    ...named,
+    [/(```)([\w+#.-]+)/, { token: 'string.fence', next: code, nextEmbedded: '$2' }],
+  ];
+}
+
 /** Rules shared by both text block forms. */
 function textBodyRules({ plain, code, slot }: NestedStates): Rules {
   return [
-    // Fenced code hands its body to the language named by the info string.
-    // Monaco colours it only when that language is registered; the plain
-    // fence rule keeps the delimiters styled either way.
-    [/(```)([\w+#.-]+)/, { token: 'string.fence', next: code, nextEmbedded: '$2' }],
+    ...codeFenceRules(code),
     [/```/, 'string.fence', plain],
     // \{{ is an escaped brace pair, not the start of a template or slot
     [/\\\{\{/, 'string.escape'],
@@ -328,6 +341,7 @@ export const prsThemeRules: Monaco.editor.ITokenThemeRule[] = [
   { token: 'variable.env', foreground: 'fbbf24' },
   { token: 'string.url', foreground: '67e8f9' },
   { token: 'string.fence', foreground: '64748b' },
+  ...diffThemeRules,
 ];
 
 /**
@@ -347,6 +361,8 @@ export function registerPrsLanguage(monaco: typeof Monaco): void {
     aliases: ['PromptScript', 'prs'],
     mimetypes: ['text/x-promptscript'],
   });
+
+  registerDiffLanguage(monaco);
 
   // Set language tokens
   monaco.languages.setMonarchTokensProvider(PRS_LANGUAGE_ID, prsLanguageDefinition);
