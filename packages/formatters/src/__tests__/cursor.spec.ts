@@ -33,34 +33,6 @@ describe('CursorFormatter', () => {
     expect(formatter.description).toBe('Cursor rules (MDC with frontmatter)');
   });
 
-  describe('convention validation', () => {
-    it('should throw error when using xml convention', () => {
-      const ast = createMinimalProgram();
-      expect(() => formatter.format(ast, { convention: 'xml' })).toThrow(
-        "Cursor formatter does not support 'xml' convention. Only 'markdown' convention is supported for Cursor targets."
-      );
-    });
-
-    it('should throw error when using custom convention', () => {
-      const ast = createMinimalProgram();
-      expect(() => formatter.format(ast, { convention: 'custom' })).toThrow(
-        "Cursor formatter does not support 'custom' convention. Only 'markdown' convention is supported for Cursor targets."
-      );
-    });
-
-    it('should work with markdown convention', () => {
-      const ast = createMinimalProgram();
-      const result = formatter.format(ast, { convention: 'markdown' });
-      expect(result.path).toBe('.cursor/rules/project.mdc');
-    });
-
-    it('should work without convention (defaults to markdown)', () => {
-      const ast = createMinimalProgram();
-      const result = formatter.format(ast);
-      expect(result.path).toBe('.cursor/rules/project.mdc');
-    });
-  });
-
   describe('the project of @context next to an @identity', () => {
     const withProject = (project: string, identity?: string): Program => {
       const loc = createLoc();
@@ -136,6 +108,34 @@ describe('CursorFormatter', () => {
       const { content } = formatter.format(withProject(' ', 'You help.'));
 
       expect(content).not.toContain('- Project:');
+    });
+  });
+
+  describe('convention validation', () => {
+    it('should throw error when using xml convention', () => {
+      const ast = createMinimalProgram();
+      expect(() => formatter.format(ast, { convention: 'xml' })).toThrow(
+        "Cursor formatter does not support 'xml' convention. Only 'markdown' convention is supported for Cursor targets."
+      );
+    });
+
+    it('should throw error when using custom convention', () => {
+      const ast = createMinimalProgram();
+      expect(() => formatter.format(ast, { convention: 'custom' })).toThrow(
+        "Cursor formatter does not support 'custom' convention. Only 'markdown' convention is supported for Cursor targets."
+      );
+    });
+
+    it('should work with markdown convention', () => {
+      const ast = createMinimalProgram();
+      const result = formatter.format(ast, { convention: 'markdown' });
+      expect(result.path).toBe('.cursor/rules/project.mdc');
+    });
+
+    it('should work without convention (defaults to markdown)', () => {
+      const ast = createMinimalProgram();
+      const result = formatter.format(ast);
+      expect(result.path).toBe('.cursor/rules/project.mdc');
     });
   });
 
