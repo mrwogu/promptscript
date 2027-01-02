@@ -6,7 +6,7 @@
 
 # Interface: LockfileReference
 
-Defined in: [core/src/types/lockfile.ts:25](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/lockfile.ts#L25)
+Defined in: [core/src/types/lockfile.ts:25](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/lockfile.ts#L25)
 
 A locked reference file from a registry.
 Key format in lockfile: `<repoUrl>\0<relativePath>\0<version>`
@@ -17,7 +17,7 @@ Key format in lockfile: `<repoUrl>\0<relativePath>\0<version>`
 
 > **hash**: `string`
 
-Defined in: [core/src/types/lockfile.ts:27](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/lockfile.ts#L27)
+Defined in: [core/src/types/lockfile.ts:27](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/lockfile.ts#L27)
 
 Content integrity hash in SRI format: "sha256-<hex>"
 
@@ -27,6 +27,6 @@ Content integrity hash in SRI format: "sha256-<hex>"
 
 > **lockedAt**: `string`
 
-Defined in: [core/src/types/lockfile.ts:29](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/lockfile.ts#L29)
+Defined in: [core/src/types/lockfile.ts:29](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/lockfile.ts#L29)
 
 ISO timestamp of when prs lock recorded this hash

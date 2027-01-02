@@ -8,7 +8,7 @@
 
 > `const` **PATH\_TOKEN\_NAMES**: readonly \[`"dotDir"`, `"skillsDir"`, `"skillDir"`\]
 
-Defined in: [core/src/utils/path-tokens.ts:9](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/utils/path-tokens.ts#L9)
+Defined in: [core/src/utils/path-tokens.ts:9](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/utils/path-tokens.ts#L9)
 
 Names of the target path tokens, written as `{{prs.<name>}}`.
 

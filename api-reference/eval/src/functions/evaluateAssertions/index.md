@@ -8,7 +8,7 @@
 
 > **evaluateAssertions**(`assertions`, `response`, `context`): [`EvalAssertionResultV1`](https://getpromptscript.dev/api-reference/core/src/interfaces/EvalAssertionResultV1/index.md)[]
 
-Defined in: [eval/src/assertions.ts:302](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/assertions.ts#L302)
+Defined in: [eval/src/assertions.ts:302](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/eval/src/assertions.ts#L302)
 
 Check a response with the four deterministic assertion kinds: `equals`,
 `contains`, `regex` and `json-schema`. A `field` reads one property of the

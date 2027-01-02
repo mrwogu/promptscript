@@ -6,7 +6,7 @@
 
 # Interface: EvalDatasetAllow
 
-Defined in: [core/src/types/eval.ts:34](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L34)
+Defined in: [core/src/types/eval.ts:34](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/eval.ts#L34)
 
 A dataset scan rule the suite owner expects to fire, with the reason.
 
@@ -16,7 +16,7 @@ A dataset scan rule the suite owner expects to fire, with the reason.
 
 > **reason**: `string`
 
-Defined in: [core/src/types/eval.ts:46](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L46)
+Defined in: [core/src/types/eval.ts:46](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/eval.ts#L46)
 
 Why the content is expected; copied into the report.
 
@@ -34,7 +34,7 @@ Why the content is expected; copied into the report.
 
 > **rule**: `string`
 
-Defined in: [core/src/types/eval.ts:40](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/eval.ts#L40)
+Defined in: [core/src/types/eval.ts:40](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/eval.ts#L40)
 
 Validator rule id whose findings are expected in the dataset.
 

@@ -8,7 +8,7 @@
 
 > `const` **GIT\_TIMEOUT\_ENV\_VAR**: `"PROMPTSCRIPT_GIT_TIMEOUT"` = `'PROMPTSCRIPT_GIT_TIMEOUT'`
 
-Defined in: [resolver/src/git-registry.ts:81](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-registry.ts#L81)
+Defined in: [resolver/src/git-registry.ts:81](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/git-registry.ts#L81)
 
 Environment variable that overrides the default Git operation timeout.
 Useful when a registry clone needs more than the default 60 seconds

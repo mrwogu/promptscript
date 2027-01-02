@@ -6,7 +6,7 @@
 
 # Interface: Navigation
 
-Defined in: [language-server/src/navigation.ts:35](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/navigation.ts#L35)
+Defined in: [language-server/src/navigation.ts:35](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/navigation.ts#L35)
 
 Everything in one text which leads somewhere, sorted by its place.
 
@@ -16,7 +16,7 @@ Everything in one text which leads somewhere, sorted by its place.
 
 > `readonly` **complete**: `boolean`
 
-Defined in: [language-server/src/navigation.ts:42](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/navigation.ts#L42)
+Defined in: [language-server/src/navigation.ts:42](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/navigation.ts#L42)
 
 False when the text has errors, so blocks can be missing.
 
@@ -26,7 +26,7 @@ False when the text has errors, so blocks can be missing.
 
 > `readonly` **imports**: readonly [`ImportPlace`](https://getpromptscript.dev/api-reference/language-server/src/interfaces/ImportPlace/index.md)[]
 
-Defined in: [language-server/src/navigation.ts:38](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/navigation.ts#L38)
+Defined in: [language-server/src/navigation.ts:38](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/navigation.ts#L38)
 
 ***
 
@@ -34,7 +34,7 @@ Defined in: [language-server/src/navigation.ts:38](https://github.com/mrwogu/pro
 
 > `readonly` **keys**: `ReadonlyMap`\<`string`, `number`\>
 
-Defined in: [language-server/src/navigation.ts:40](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/navigation.ts#L40)
+Defined in: [language-server/src/navigation.ts:40](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/navigation.ts#L40)
 
 The keys of the names, which stay the same for a broken text.
 
@@ -44,7 +44,7 @@ The keys of the names, which stay the same for a broken text.
 
 > `readonly` **names**: readonly [`NamePlace`](https://getpromptscript.dev/api-reference/language-server/src/interfaces/NamePlace/index.md)[]
 
-Defined in: [language-server/src/navigation.ts:37](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/navigation.ts#L37)
+Defined in: [language-server/src/navigation.ts:37](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/navigation.ts#L37)
 
 ***
 
@@ -52,4 +52,4 @@ Defined in: [language-server/src/navigation.ts:37](https://github.com/mrwogu/pro
 
 > `readonly` **text**: `string`
 
-Defined in: [language-server/src/navigation.ts:36](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/navigation.ts#L36)
+Defined in: [language-server/src/navigation.ts:36](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/navigation.ts#L36)

@@ -6,7 +6,7 @@
 
 # Interface: SimpleFormatterVersions
 
-Defined in: [formatters/src/create-simple-formatter.ts:16](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/create-simple-formatter.ts#L16)
+Defined in: [formatters/src/create-simple-formatter.ts:16](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/create-simple-formatter.ts#L16)
 
 Standard three-version map returned by `getSupportedVersions()`.
 
@@ -20,7 +20,7 @@ Standard three-version map returned by `getSupportedVersions()`.
 
 > `readonly` **full**: [`VersionEntry`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/VersionEntry/index.md)
 
-Defined in: [formatters/src/create-simple-formatter.ts:20](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/create-simple-formatter.ts#L20)
+Defined in: [formatters/src/create-simple-formatter.ts:20](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/create-simple-formatter.ts#L20)
 
 ***
 
@@ -28,7 +28,7 @@ Defined in: [formatters/src/create-simple-formatter.ts:20](https://github.com/mr
 
 > `readonly` **multifile**: [`VersionEntry`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/VersionEntry/index.md)
 
-Defined in: [formatters/src/create-simple-formatter.ts:19](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/create-simple-formatter.ts#L19)
+Defined in: [formatters/src/create-simple-formatter.ts:19](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/create-simple-formatter.ts#L19)
 
 ***
 
@@ -36,4 +36,4 @@ Defined in: [formatters/src/create-simple-formatter.ts:19](https://github.com/mr
 
 > `readonly` **simple**: [`VersionEntry`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/VersionEntry/index.md)
 
-Defined in: [formatters/src/create-simple-formatter.ts:18](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/create-simple-formatter.ts#L18)
+Defined in: [formatters/src/create-simple-formatter.ts:18](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/create-simple-formatter.ts#L18)

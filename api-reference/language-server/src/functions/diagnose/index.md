@@ -8,7 +8,7 @@
 
 > **diagnose**(`text`, `fileName`): `Diagnostic`[]
 
-Defined in: [language-server/src/diagnostics.ts:84](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/diagnostics.ts#L84)
+Defined in: [language-server/src/diagnostics.ts:84](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/diagnostics.ts#L84)
 
 The diagnostics of one file, from its text alone. A text with syntax errors
 gives only those, because the rules would report the holes of the tree.

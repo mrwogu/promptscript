@@ -6,7 +6,7 @@
 
 # Class: ImportTargets
 
-Defined in: [resolver/src/import-targets.ts:18](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/import-targets.ts#L18)
+Defined in: [resolver/src/import-targets.ts:18](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/import-targets.ts#L18)
 
 The files which the imports of one result lead to: the ones which its file writes, and the ones
 of the results which it imports. The resolver adds each one when it reads it, so nobody has to
@@ -28,7 +28,7 @@ repeat its rules for paths, aliases and versions.
 
 > **targetOf**(`path`): `string` \| `undefined`
 
-Defined in: [resolver/src/import-targets.ts:34](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/import-targets.ts#L34)
+Defined in: [resolver/src/import-targets.ts:34](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/import-targets.ts#L34)
 
 The file of an import, or the folder when it imports one. An import which the resolver
 did not find has none, and so has a path or a link which it refused. A file which it did not

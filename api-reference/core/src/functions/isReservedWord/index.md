@@ -8,7 +8,7 @@
 
 > **isReservedWord**(`word`): word is "string" \| "number" \| "boolean" \| "params" \| "identity" \| "context" \| "standards" \| "restrictions" \| "knowledge" \| "shortcuts" \| "commands" \| "guards" \| "skills" \| "agents" \| "local" \| "workflows" \| "prompts" \| "examples" \| "null" \| "range" \| "enum" \| "list" \| "mcpServers" \| "hooks" \| "plugins" \| "meta" \| "inherit" \| "use" \| "extend" \| "as" \| "true" \| "false"
 
-Defined in: [core/src/types/constants.ts:83](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/constants.ts#L83)
+Defined in: [core/src/types/constants.ts:83](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/constants.ts#L83)
 
 Check if a string is a reserved word.
 

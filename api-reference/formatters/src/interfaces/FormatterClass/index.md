@@ -6,7 +6,7 @@
 
 # Interface: FormatterClass
 
-Defined in: [formatters/src/types.ts:235](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/types.ts#L235)
+Defined in: [formatters/src/types.ts:235](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/types.ts#L235)
 
 Static interface for formatter classes.
 
@@ -31,7 +31,7 @@ FormatterRegistry.register('missing', MissingFormatter);
 
 > **new FormatterClass**(): [`Formatter`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/Formatter/index.md)
 
-Defined in: [formatters/src/types.ts:237](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/types.ts#L237)
+Defined in: [formatters/src/types.ts:237](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/types.ts#L237)
 
 Create a new formatter instance
 
@@ -45,7 +45,7 @@ Create a new formatter instance
 
 > **getSupportedVersions**(): [`FormatterVersionMap`](https://getpromptscript.dev/api-reference/formatters/src/type-aliases/FormatterVersionMap/index.md)
 
-Defined in: [formatters/src/types.ts:239](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/types.ts#L239)
+Defined in: [formatters/src/types.ts:239](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/types.ts#L239)
 
 Return version configuration for this formatter
 

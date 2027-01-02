@@ -6,7 +6,7 @@
 
 # Interface: ModelInvocation
 
-Defined in: [core/src/types/prompts.ts:65](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/prompts.ts#L65)
+Defined in: [core/src/types/prompts.ts:65](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/prompts.ts#L65)
 
 A model catalog reference plus invocation parameters.
 
@@ -16,7 +16,7 @@ A model catalog reference plus invocation parameters.
 
 > **params**: [`ModelParams`](https://getpromptscript.dev/api-reference/core/src/interfaces/ModelParams/index.md)
 
-Defined in: [core/src/types/prompts.ts:69](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/prompts.ts#L69)
+Defined in: [core/src/types/prompts.ts:69](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/prompts.ts#L69)
 
 Invocation parameters
 
@@ -26,6 +26,6 @@ Invocation parameters
 
 > **ref**: `string`
 
-Defined in: [core/src/types/prompts.ts:67](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/prompts.ts#L67)
+Defined in: [core/src/types/prompts.ts:67](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/prompts.ts#L67)
 
 Model catalog reference as authored

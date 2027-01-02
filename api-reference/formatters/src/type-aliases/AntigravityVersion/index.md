@@ -8,6 +8,6 @@
 
 > **AntigravityVersion** = `"simple"` \| `"frontmatter"` \| `"agents-md"`
 
-Defined in: [formatters/src/formatters/antigravity.ts:18](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/formatters/antigravity.ts#L18)
+Defined in: [formatters/src/formatters/antigravity.ts:18](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/formatters/antigravity.ts#L18)
 
 Supported Antigravity format versions.

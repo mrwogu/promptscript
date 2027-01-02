@@ -6,7 +6,7 @@
 
 # Interface: CanonicalFormatter
 
-Defined in: [compiler/src/types.ts:118](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L118)
+Defined in: [compiler/src/types.ts:118](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/compiler/src/types.ts#L118)
 
 Canonical formatter contract for immutable pipeline consumers.
 
@@ -20,7 +20,7 @@ Canonical formatter contract for immutable pipeline consumers.
 
 > `readonly` **defaultConvention**: `string`
 
-Defined in: [compiler/src/types.ts:90](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L90)
+Defined in: [compiler/src/types.ts:90](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/compiler/src/types.ts#L90)
 
 Default convention for this formatter
 
@@ -34,7 +34,7 @@ Default convention for this formatter
 
 > `readonly` **description**: `string`
 
-Defined in: [compiler/src/types.ts:86](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L86)
+Defined in: [compiler/src/types.ts:86](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/compiler/src/types.ts#L86)
 
 Human-readable description
 
@@ -48,7 +48,7 @@ Human-readable description
 
 > `readonly` **name**: `string`
 
-Defined in: [compiler/src/types.ts:82](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L82)
+Defined in: [compiler/src/types.ts:82](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/compiler/src/types.ts#L82)
 
 Formatter name (e.g., "github", "claude", "cursor")
 
@@ -62,7 +62,7 @@ Formatter name (e.g., "github", "claude", "cursor")
 
 > `readonly` **outputPath**: `string`
 
-Defined in: [compiler/src/types.ts:84](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L84)
+Defined in: [compiler/src/types.ts:84](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/compiler/src/types.ts#L84)
 
 Output path pattern
 
@@ -76,7 +76,7 @@ Output path pattern
 
 > `readonly` `optional` **sharedFileRank?**: [`SharedFileRank`](https://getpromptscript.dev/api-reference/core/src/type-aliases/SharedFileRank/index.md)
 
-Defined in: [compiler/src/types.ts:88](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L88)
+Defined in: [compiler/src/types.ts:88](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/compiler/src/types.ts#L88)
 
 Which file wins when targets with different content share one path. Default 2.
 
@@ -90,7 +90,7 @@ Which file wins when targets with different content share one path. Default 2.
 
 > **format**(`ast`, `options?`): [`FormatterOutput`](https://getpromptscript.dev/api-reference/compiler/src/interfaces/FormatterOutput/index.md)
 
-Defined in: [compiler/src/types.ts:92](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L92)
+Defined in: [compiler/src/types.ts:92](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/compiler/src/types.ts#L92)
 
 Format the AST to target format
 
@@ -118,7 +118,7 @@ Format the AST to target format
 
 > **formatCanonical**(`ast`, `options?`): [`FormatterOutput`](https://getpromptscript.dev/api-reference/compiler/src/interfaces/FormatterOutput/index.md)
 
-Defined in: [compiler/src/types.ts:119](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L119)
+Defined in: [compiler/src/types.ts:119](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/compiler/src/types.ts#L119)
 
 Optional canonical entry point for migrated formatters.
 
@@ -146,7 +146,7 @@ Optional canonical entry point for migrated formatters.
 
 > **getSkillBasePath**(): `string` \| `null`
 
-Defined in: [compiler/src/types.ts:96](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L96)
+Defined in: [compiler/src/types.ts:96](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/compiler/src/types.ts#L96)
 
 Base path for skills (e.g., '.claude/skills'), or null if no skill support
 
@@ -164,7 +164,7 @@ Base path for skills (e.g., '.claude/skills'), or null if no skill support
 
 > **getSkillFileName**(): `string` \| `null`
 
-Defined in: [compiler/src/types.ts:98](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L98)
+Defined in: [compiler/src/types.ts:98](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/compiler/src/types.ts#L98)
 
 Skill file name (e.g., 'SKILL.md' or 'skill.md'), or null if no skill support
 
@@ -182,7 +182,7 @@ Skill file name (e.g., 'SKILL.md' or 'skill.md'), or null if no skill support
 
 > **referencesMode**(): `"none"` \| `"directory"` \| `"inline"`
 
-Defined in: [compiler/src/types.ts:100](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L100)
+Defined in: [compiler/src/types.ts:100](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/compiler/src/types.ts#L100)
 
 How this formatter handles skill references: 'directory', 'inline', or 'none'
 
@@ -200,7 +200,7 @@ How this formatter handles skill references: 'directory', 'inline', or 'none'
 
 > `optional` **transformInjectedSkillContent**(`content`): `string`
 
-Defined in: [compiler/src/types.ts:107](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/compiler/src/types.ts#L107)
+Defined in: [compiler/src/types.ts:107](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/compiler/src/types.ts#L107)
 
 Optional hook to transform the raw content of a pass-through skill file
 (e.g. the bundled PromptScript SKILL.md) before it is written. Formatters

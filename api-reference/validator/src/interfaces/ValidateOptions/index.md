@@ -6,7 +6,7 @@
 
 # Interface: ValidateOptions
 
-Defined in: [validator/src/types.ts:223](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L223)
+Defined in: [validator/src/types.ts:223](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L223)
 
 Options for standalone validate function.
 
@@ -20,7 +20,7 @@ Options for standalone validate function.
 
 > `optional` **allowedPatterns?**: (`string` \| `RegExp`)[]
 
-Defined in: [validator/src/types.ts:184](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L184)
+Defined in: [validator/src/types.ts:184](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L184)
 
 Pattern sources exempt from blocked-patterns detection. A blocked pattern
 is subtracted from the active set when its source text matches an entry
@@ -36,7 +36,7 @@ exactly.
 
 > `optional` **blockedPatterns?**: (`string` \| `RegExp`)[]
 
-Defined in: [validator/src/types.ts:141](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L141)
+Defined in: [validator/src/types.ts:141](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L141)
 
 Patterns to block in content (strings are converted to RegExp)
 
@@ -50,7 +50,7 @@ Patterns to block in content (strings are converted to RegExp)
 
 > `optional` **customRules?**: [`ValidationRule`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidationRule/index.md)[]
 
-Defined in: [validator/src/types.ts:145](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L145)
+Defined in: [validator/src/types.ts:145](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L145)
 
 Custom validation rules to add
 
@@ -64,7 +64,7 @@ Custom validation rules to add
 
 > `optional` **disableRules?**: `string`[]
 
-Defined in: [validator/src/types.ts:143](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L143)
+Defined in: [validator/src/types.ts:143](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L143)
 
 Array of rule names to disable
 
@@ -78,7 +78,7 @@ Array of rule names to disable
 
 > `optional` **excludes?**: [`ValidationExclude`](https://getpromptscript.dev/api-reference/core/src/interfaces/ValidationExclude/index.md)[]
 
-Defined in: [validator/src/types.ts:176](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L176)
+Defined in: [validator/src/types.ts:176](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L176)
 
 Rule exclusions for specific imports, bound to the commit pinned in the
 lockfile. Declared by the consumer in promptscript.yaml; an imported file
@@ -94,7 +94,7 @@ can never mute its own scan.
 
 > `optional` **externalRoots?**: `string`[]
 
-Defined in: [validator/src/types.ts:164](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L164)
+Defined in: [validator/src/types.ts:164](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L164)
 
 Absolute path roots holding imported (registry cache, vendored) content.
 Heuristic content rules skip text located under these roots by default.
@@ -109,7 +109,7 @@ Heuristic content rules skip text located under these roots by default.
 
 > `optional` **forcedRules?**: [`ForcedRules`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ForcedRules/index.md)
 
-Defined in: [validator/src/types.ts:178](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L178)
+Defined in: [validator/src/types.ts:178](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L178)
 
 Set for a release, which runs the security rules as errors
 
@@ -123,7 +123,7 @@ Set for a release, which runs the security rules as errors
 
 > `optional` **governance?**: [`GovernanceConfig`](https://getpromptscript.dev/api-reference/core/src/interfaces/GovernanceConfig/index.md)
 
-Defined in: [validator/src/types.ts:200](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L200)
+Defined in: [validator/src/types.ts:200](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L200)
 
 Governance settings from promptscript.yaml (`governance`). Policies check
 approval roles against it; PS047 runs only when it is set.
@@ -138,7 +138,7 @@ approval roles against it; PS047 runs only when it is set.
 
 > `optional` **ignoreHashes?**: `boolean`
 
-Defined in: [validator/src/types.ts:159](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L159)
+Defined in: [validator/src/types.ts:159](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L159)
 
 Skip reference integrity checks
 
@@ -152,7 +152,7 @@ Skip reference integrity checks
 
 > `optional` **importRoots?**: [`ImportRoot`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ImportRoot/index.md)[]
 
-Defined in: [validator/src/types.ts:190](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L190)
+Defined in: [validator/src/types.ts:190](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L190)
 
 Absolute roots holding imported content, keyed by import source and the
 commit the lockfile pins for it. Computed by the compiler from the
@@ -168,7 +168,7 @@ lockfile (registry cache, vendor directory, reference roots).
 
 > `optional` **lockfile?**: [`Lockfile`](https://getpromptscript.dev/api-reference/core/src/interfaces/Lockfile/index.md)
 
-Defined in: [validator/src/types.ts:153](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L153)
+Defined in: [validator/src/types.ts:153](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L153)
 
 Lockfile for reference integrity checks
 
@@ -182,7 +182,7 @@ Lockfile for reference integrity checks
 
 > `optional` **logger?**: [`Logger`](https://getpromptscript.dev/api-reference/core/src/interfaces/Logger/index.md)
 
-Defined in: [validator/src/types.ts:147](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L147)
+Defined in: [validator/src/types.ts:147](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L147)
 
 Logger for verbose/debug output
 
@@ -196,7 +196,7 @@ Logger for verbose/debug output
 
 > `optional` **models?**: [`ModelsConfig`](https://getpromptscript.dev/api-reference/core/src/interfaces/ModelsConfig/index.md)
 
-Defined in: [validator/src/types.ts:195](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L195)
+Defined in: [validator/src/types.ts:195](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L195)
 
 Model catalog settings from promptscript.yaml (`models`). Custom profiles
 extend the catalog; `supported` enables model set checks.
@@ -211,7 +211,7 @@ extend the catalog; `supported` enables model set checks.
 
 > `optional` **policies?**: [`PolicyDefinition`](https://getpromptscript.dev/api-reference/core/src/type-aliases/PolicyDefinition/index.md)[]
 
-Defined in: [validator/src/types.ts:149](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L149)
+Defined in: [validator/src/types.ts:149](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L149)
 
 Policies for skill extensions and prompts
 
@@ -225,7 +225,7 @@ Policies for skill extensions and prompts
 
 > `optional` **registryReferencePaths?**: `Map`\<`string`, `Map`\<`string`, `string`\>\>
 
-Defined in: [validator/src/types.ts:157](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L157)
+Defined in: [validator/src/types.ts:157](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L157)
 
 Canonical lock keys keyed by source file and declared reference
 
@@ -239,7 +239,7 @@ Canonical lock keys keyed by source file and declared reference
 
 > `optional` **registryReferences?**: `Set`\<`string`\>
 
-Defined in: [validator/src/types.ts:155](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L155)
+Defined in: [validator/src/types.ts:155](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L155)
 
 Set of resolved absolute paths that came from registry cache
 
@@ -253,7 +253,7 @@ Set of resolved absolute paths that came from registry cache
 
 > `optional` **releases?**: [`ReleasesConfig`](https://getpromptscript.dev/api-reference/core/src/interfaces/ReleasesConfig/index.md)
 
-Defined in: [validator/src/types.ts:205](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L205)
+Defined in: [validator/src/types.ts:205](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L205)
 
 Release settings from promptscript.yaml (`releases`). Policies check their
 `environments` against it.
@@ -268,7 +268,7 @@ Release settings from promptscript.yaml (`releases`). Policies check their
 
 > `optional` **requiredGuards?**: `string`[]
 
-Defined in: [validator/src/types.ts:134](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L134)
+Defined in: [validator/src/types.ts:134](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L134)
 
 List of guards that must be present in
 
@@ -286,7 +286,7 @@ block
 
 > `optional` **rules?**: `Record`\<`string`, `"off"` \| [`Severity`](https://getpromptscript.dev/api-reference/validator/src/type-aliases/Severity/index.md)\>
 
-Defined in: [validator/src/types.ts:132](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L132)
+Defined in: [validator/src/types.ts:132](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L132)
 
 Override severity for specific rules (rule name -> severity or 'off')
 
@@ -300,7 +300,7 @@ Override severity for specific rules (rule name -> severity or 'off')
 
 > `optional` **scanExternalContent?**: `boolean`
 
-Defined in: [validator/src/types.ts:170](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L170)
+Defined in: [validator/src/types.ts:170](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L170)
 
 Scan imported content under externalRoots with heuristic rules anyway.
 Concrete security findings (decoded payloads, suspicious URLs) always scan.
@@ -321,7 +321,7 @@ false
 
 > `optional` **skipPolicies?**: `boolean`
 
-Defined in: [validator/src/types.ts:151](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L151)
+Defined in: [validator/src/types.ts:151](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L151)
 
 Skip policy evaluation
 
@@ -335,7 +335,7 @@ Skip policy evaluation
 
 > `optional` **targets?**: [`ValidatorTarget`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidatorTarget/index.md)[]
 
-Defined in: [validator/src/types.ts:139](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L139)
+Defined in: [validator/src/types.ts:139](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L139)
 
 The targets of the project, to check `onlyFor` lists. A compile of one target needs all of
 them too. The compiler adds the targets which it compiles.
@@ -350,6 +350,6 @@ them too. The compiler adds the targets which it compiles.
 
 > `optional` **validator?**: `Validator`
 
-Defined in: [validator/src/types.ts:225](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L225)
+Defined in: [validator/src/types.ts:225](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L225)
 
 Reuse an existing validator instance

@@ -8,7 +8,7 @@
 
 > **getAgentFieldStatus**(`target`, `field`): [`AgentFieldStatus`](https://getpromptscript.dev/api-reference/core/src/type-aliases/AgentFieldStatus/index.md)
 
-Defined in: [core/src/agent-capabilities.ts:131](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/agent-capabilities.ts#L131)
+Defined in: [core/src/agent-capabilities.ts:131](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/agent-capabilities.ts#L131)
 
 Return the capability status of one canonical agent field on a target.
 

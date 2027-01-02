@@ -6,7 +6,7 @@
 
 # Interface: ParseOptions
 
-Defined in: [parser/src/parse.ts:25](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/parse.ts#L25)
+Defined in: [parser/src/parse.ts:25](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/parse.ts#L25)
 
 Options for parsing PromptScript source code.
 
@@ -16,7 +16,7 @@ Options for parsing PromptScript source code.
 
 > `optional` **envProvider?**: [`EnvProvider`](https://getpromptscript.dev/api-reference/parser/src/type-aliases/EnvProvider/index.md)
 
-Defined in: [parser/src/parse.ts:51](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/parse.ts#L51)
+Defined in: [parser/src/parse.ts:51](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/parse.ts#L51)
 
 Custom environment provider function for variable interpolation.
 When provided, this function is used to look up environment variable values
@@ -29,7 +29,7 @@ Only used when interpolateEnv is true.
 
 > `optional` **filename?**: `string`
 
-Defined in: [parser/src/parse.ts:27](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/parse.ts#L27)
+Defined in: [parser/src/parse.ts:27](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/parse.ts#L27)
 
 Filename for error reporting. Defaults to '<unknown>'.
 
@@ -39,7 +39,7 @@ Filename for error reporting. Defaults to '<unknown>'.
 
 > `optional` **interpolateEnv?**: `boolean`
 
-Defined in: [parser/src/parse.ts:44](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/parse.ts#L44)
+Defined in: [parser/src/parse.ts:44](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/parse.ts#L44)
 
 Enable environment variable interpolation. Defaults to false.
 When true, ${VAR} and ${VAR:-default} syntax will be replaced with
@@ -51,7 +51,7 @@ actual environment variable values.
 
 > `optional` **recovery?**: `boolean`
 
-Defined in: [parser/src/parse.ts:38](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/parse.ts#L38)
+Defined in: [parser/src/parse.ts:38](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/parse.ts#L38)
 
 Enable recovery mode for partial parsing. Alias for `tolerant`.
 When true, the parser will attempt to continue after errors.
@@ -62,7 +62,7 @@ When true, the parser will attempt to continue after errors.
 
 > `optional` **tolerant?**: `boolean`
 
-Defined in: [parser/src/parse.ts:33](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/parse.ts#L33)
+Defined in: [parser/src/parse.ts:33](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/parse.ts#L33)
 
 Return an AST also for a broken source, next to its errors. Defaults to false.
 Such an AST misses parts of the source, so check `errors` before it is compiled.

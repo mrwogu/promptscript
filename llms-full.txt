@@ -1603,6 +1603,8 @@ pass.
 
 Create `.promptscript/org-base.prs`:
 
+<!-- playground-link-file: org-base.prs -->
+
 ```promptscript
 @meta {
   id: "commerce-org-base"
@@ -1649,7 +1651,10 @@ explicit, reviewable changes after inheritance.
 
 ## Step 2: Add Reusable Payment Policy
 
-Create `.promptscript/payment-policy.prs`:
+Create `.promptscript/payment-policy.prs`. The values of `{{provider}}` and `{{maxRetries}}` come from the
+file which uses this one, in step 3:
+
+<!-- playground-link-file: payment-policy.prs -->
 
 ```promptscript
 @meta {
@@ -1677,12 +1682,6 @@ Create `.promptscript/payment-policy.prs`:
 }
 ```
 
-<!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEhMATz7sAtGmZQIjRfLES4i9hkKz5ARgoBWCgAY94wQIDmcWcnlKVWOPLpyFRgh5AF19QUxqUjdhcIkaZgA3aRhqWU4AVxIACnkAZSxqCDQYPwCAQSlFTnkASkEAXgCCopKHCQkSEwAlfiL4WVYsgCNUxsEAZnCAXzFZ1jFuOAFWKQxqKThYxw5liFZnd3kAFXgsQQw0BMSYKX8pGEYtVlv-LAg+ZgysfwxVwWofUUEWwOF8IDCjjgjwyRSwiiOIGOzAA1pwIAAvGAg5Scc5rARleQANVSEDAwOAwGuKWo02mggA7jBhjhmKjBHAIM5WNhYfBQuFAVoMMNoBB4UdHBJ5ABVaGSB5kZgcVg6QRoxTguhxAIAIS+-ypNIedIZgMKEHgTmYwmAXUIvUt8HpFywHDIPiZEpwgmGGEYKOYYDA7UEkPmi0ByyKjHebC2okcqgCADkYDdqIIoMxnIIAArlVP+ADCxOJv0YjHgWywqM4cH8zCzUUZTJZbI50MYFvB4RT8nTmcERGrtztDqd-TgruN1CStNdXjxAL6Vr7rGmIGmIQYeOoinwRFI5BgVFoIAYma5bHw5m3QA" target="_blank" rel="noopener noreferrer">
-  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
-</a>
-<!-- playground-link-end -->
-
 The payment policy is composed with `@use`, so another payment service can use
 the same rules without inheriting checkout identity or project metadata.
 `provider` accepts only `Stripe` or `Adyen`. `maxRetries` defaults to `3`, so
@@ -1691,8 +1690,6 @@ services override it only when their provider contract requires another limit.
 ## Step 3: Compose Checkout Policy
 
 Create `.promptscript/project.prs`:
-
-<!-- playground-link-skip -->
 
 ```promptscript
 @meta {
@@ -1784,6 +1781,12 @@ Create `.promptscript/project.prs`:
   }
 }
 ```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJFMcMRgGtmAVywBaODGoA3CIxjyxEuAE92GQrPkBGCgFYKABhPjBAgOZxZyeYyKKupY8nRyIJjmfOxwYRE0zFJqjFgQbPIAumIAvmJi3BCsitQQWIIUAPTM1F6aAEYYOgVqOhWVUTFaaMxQhuYAFIkGUrq2IACCUuac8STWAEr8pfCyAEwAlPms3CzsROWiHjr6hjDjgUqqGu4SYNSkMADuNcrjAGJNaWDmt4JS2AwjR04wACsw4FgvNQYABlACKABk-swnqxfIJ-JEMNFOOUMBocDUIAAvbDpVjxeSdPGCGFYFZxEDheRPGD1InMZSCRJGOBwIpeLK5bbcSEYVgA6hSODCUyCbiKDCjagRADCQWu5QAoqwvEUYLpBYJwX1GL8QPLFTBlbpBPqtCwSCQyrL5BqriFBGrmM6yibev13PLmPUTnogdAyuY-PKJPIJlgBIFBJdghoAJJSQQS7M09iJjhkLBZzzMQSQ6gpLBqGHZqDMHxhOMRbUu8pQbCcc05yWCMAYaC1mCCPgMwyysA1QQ2lP58rDaS6P7ZVh5Sk7Zh6XSlUYVgSSjDSuAUDiQ41HCRYgCyRQgJDUJEEAE5HABSVNb3QYLwjqeq+d+wbJ4mVXdcCgOThsxhStDDSNhZUvQRNAiAA5GBt1VQIJV-OllnMQRpyXMhmA4Vge3qGAcAwAxpyeMoiQ0SR9mhck2E8eAsCZEUNzFZRoCgRD5XnbQlFraNZCQiRRjgRhSjQeDWHGJYDGeVNNS9bC9Xgftp0A3N-kBTRqMlPo9TpCA4GUP4JAwKBgJgKQABVmF6DEsSWZUqRAABxGE0G8gAhJocGFDwJD2MisHGExLXCiRBBUiA1K039szTLVe2zNkOVc7kWFGCgWwkD0VBzQliTJRTBHqdRD0ZcJiJ6MjzXCHQ5P4QQTKkMyvDoYrBByzluUwiBIEYNjWHCBsfHCAyByHGE8JYTDzCK+KJCWHpqHKSBJUFWV6gInRRqwAj6NwT9yPpEcYT4KQIEm9aEoiWL5XXcCdh-PEhI8ESYVUtlqEklsZLkiAFIpZSMOSp51M9JjUp0yj-xHPhamMOKXqwVzBNjEBPKkby-JgALmQiHyG3qIKQrCl6SCSGAoHGOA2FYfgbIrfj7Pc6kcS6UTGHEs66YSyK8Riy0sZewQM3RNAlHKXARwesAwDmtXFccjjITgOa+2YBWHkUuzJDIDBUmemWlgAK0V9ScJ03BsEGm1lE4SRRhIlrzHCIa8sEUbxsm-qNvKh6BHqKMzvCadqF6KBGjKuAMDAfg1pbN7pY+0Vht+iQg-MTQRMc10QfijCJYSCEtBx3pNFaTGW3mLBLmB1sI4AHwAdVKDhOadeZJXxtBWDQEhvLPUJyfkTRNG8uBqEYSoMpCBel8qf2uVAls0j4EJrwxOw1hcU+3HigQMa48uZftBi1HqG-b9HbA2-GUusE7jqu05iR1xe-+ggc68TgESHaQsuJyg8DCWATQYCaBhMqA0-In7SXgODSGbAwT+SPCOIQq8mIwJtG0f8XVHwShzGgYYdlOaJGLLIBkahjDxXFuwSWv9BAOESjDFKJlfyyhxvDdMWBwj0gallV2uUuQ8njnyAUeoBprAoIlNQ4hVH+gMkUDgrFqpT0nHpfmtIwDATiGHAAzMogAakaH4hlQG1SPDKOasAdp637DaGsS1jE-jcQZeO9kk7ckhKTUxt8AAsyjYSPnmKUEkt14DSDUKbUoVkBrOEELCHGaAaowFRv8UmDZcTsAkTCAAjkwyEZCh6UOoVATOUs-gfRADkOg6BsB4EQCAGodRgQwCoLQZkTA2BRR4GOIQSFpAXF9OjIwmhukNDgX8CwVgbARAcM4Nw0tvC8yGc6XQRhJ7mAVrJeS08wKiiXOwaMUD4wNOlgATXUDmJaFDOD6nZkacyTQBTimKaQoQiRkipApJ+PZS8RzkGwP+EgVtQQwjTqqFOadY5hl0BGeosBRGV1oBADFI4kYnnlFnHiBRxaEEOPKTseokm-nGE5I5cIMHT3lFWK5fBxioUZhQG2soT5-EwCob614JTfXbtSMeE84qfTFAeKUMobk6zSHqfGt5WD3kfIIAAHC4D8K1vy-lFg6VBulqAt3GD6Vg24rlsFNj6P0XFGksp4U8fGSxykQCWmwPBVD44GHMgDWGotDbfkUjsqY2ZKzVmHPWRsTIWQgAACLMCFl0OkCdAn7hCWFaVMFxzAoQgqlC8h0KYVBe2VMdY8SPUEoRAC8cgXVSFpCX0doAQCD+EWkAJa7RHUwPyPC7q6xCOULKdiiQOCpG1vUB45FFDcTXM01p2JcD4BEj0M0a0aD0CGfsLgnTeD8HGfKSZCRDHsGLoGc0SzLACFWfYJwrg-jbJHmeh1M9IiMAgKLTADwSAYikjIrcS526cEfAMeQmT5KY3jVMGYlIQAbEEAAXgiJBiGTd4rzEIEsccqxBCsEfJRVUKGzHvRJTsX5cr86KsFPjJynEam+scuEUYjAzLMc8PeGAIR9bQXwjydpO9jhiT7jGTE8gXLuzVXEgTRTyhtowN5axpRbHAGAIuFUOQciSOGhWCAXhWDYGHEJiQMDHpRz6GdWM8V5AAFU2hNVIt2Ai7tzBxvqYFOq2Y1Mad0FpvCuGBHljU1hnDjJ-PYCLApWUF0cA1QtqoNWK5yPcFzaUfN6JC1oWxYIGaJoJioXCGqSxli5qMDkWWKTbi44YDhlvIJSh6TzokJ27tqoiBGG1iFxYyxkpwH8z531wH-OATEX19wORmmZAYHiag5h8BEFIOQPpW7BmYQFGwfAdhmlAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
 
 Declaration order is intentional:
 
@@ -11581,7 +11584,7 @@ Use `@use` directives inside a `@skills` block to import sub-skills as ordered p
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEhmaOPLES4AT3YZCs+QEYKBgAwrWAXzFjucANbQocYasGK4s0eImCp8RtQhoWBBsuiAACtTMUgCujEFsglj+GADmMIJgzNSCjFDM0VKCcDDUAG4QjPCmXjlsHOyhKiDONQCa+YIY1OlCNFGx8eJJEKnpWYw48EnYWRSCAGLMUHkA7omTgmg4GMWOAEYwqy1eEOJZPtRzAMorEFgTggdYKzCcgiQYrNEYUJ2shX4EiQouk9jsYIUEix2EQsBRjk1qoILJ5uNFioIKAB6LbguBYyY-XAAWjgjE+zjRGOxuN2WOGowAFMVSiU7upQn47hUfvIAJSU9HpGnbOksHzEyCETqODDRLDMKViMwgMx0dDYPCIEC0+AEmBEnCk8msKi0EAMaH1LD4ADEgiu0TQ5AgEKKzHW6SIpHI6Wo0VYjkm3TmADlmFhNl1I4rPd5mIxonwtIM6H9CqwI51BN0flHGDZRvDWLx+EIPBJpKFdfjCVASWSKc1PBotDo5CADAA2CgmZsSEgQQinWRJaIwZVWOACf5dKSOCu1HyyZDyMJQDCVHBLC5FGdSOfyAC6zg409OKRXa43W53JT3nwP1Ckx8nJe60-8cWCgacnmJHbrpuMDblAu4fsM35sKYKpqhquD4DW9LJGkZr0EwdScDa2r2o6zpQK6hRwB6uBesQZCwDmAZBiUMBhlmmDUDGYBxlICZJlh2A-mmj6CJmkZCLmvyYAWRZWHwAh-pWMgdkhDJpEirYCO2+gUD2fbOIOw6sKO-oTp4jGkG4UleCybJYOoAD8sifheggALwdt6FETv2yJvtY+5zguzjijAV7hDeIF3tk06PoeIAnp4Z5BKwl6CKugXAaBu5hbOz6vuYVgQV+gw+f+gFBSl945RUgwwaq6o6pqiGinqfmSkOaEWhhMJcDhDpOi6brEXGzm+lRv7BnRgjhpGjHMax7HJgIqbpnxWaCQawmboWqHiWWJlVrJdX4g1SpuUp2ihN2vZIlpI6JHpHlpU+84mX5AVAbeYH3rdEVRRIMUXk9RUhQ+6UvpFHmlVBv6LgB17Jf9oPlc2sFHgwWHUOo+D9ZQNDoaytA-vgeiqkAA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEhmaOPLES4AT3YZCs+QEYKBgAwrWAXzFjucANbQocYasGK4s0eImCp8RtQhoWBBsuiAACtTMUgCujEFsglj+GADmMIJgzNSCjFDM0VKCcDDUAG4QjPCmXjlsHOyhKiDONQCa+YIY1OlCNFGx8eJJEKnpWYw48EnYWRSCAGLMUHkA7omTgmg4GMWOAEYwqy1eEOJZPtRzAMorEFgTggdYKzCcgiQYrNEYUJ2shX4EiQouk9jsYIUEix2EQsBRjk1qoILJ5uNFioIKAB6LbguBYyY-XAAWjgjE+zjRGOxuN2WOGowAFMVSiU7upQn47hUfvIAJSU9HpGnbOksHzEyCETqODDRLDMKViMwgMx0dDYPCIEC0+AEmBEnCk8msKi0EAMaH1LA8PgCYSSGRyECEqAkskUkBFTQCHTOgzGeTIyysbg2VjMFawKRpJyeRHNTwACQNbpwOUmjBsgk4UjQzFOWDczmJgn1hoyWUESYAKjWwkUSuVKspPKWsd0MFJ1JXsgBpaIHaisfjwQSdqSneCtiTtu3+RiOTLZCLMO2TdFFPwYNCnFLOBPKkPWOzLRweCSu90m9zHHxk-yBYKsUIAJWi4gAsgBhBtX9MTDAWaOKcmxdD8sBQEiEgQZGEI1swSxuIIyDyCQjBoAA+phwKsHcWR7thgFZphGHRPIdDOuhWE4Ww+H+KwKREZmNg4TAwLUOo8gALrHFanBYI0zSJjUEjvuIEGCP+GZATYIHiJg1AQYccyvjA+bUFgRRJAM0TdIUkD-HuM6ibcuCNmUFTpKwpAwJRcACFg6KUZ8hTdHA+asBiQR8PCngSIengoiqaoarg+C6viDJpGa9BMHUAm2vwQgXo6oTRTASIaFofr6IYFAmCJYFKSQyHAI2rL+FgHLaQxKSCAAvM6EFBsFx7ucMcTPueJbOgAcjAlU5h6UDYOkZk4PkWmDdInCVBkkQkJ0WmwDsWkAEySP86m5gJMnAUipbyANQ25DscAQGAPYsmy1VSRAKSTNkuCfMIwA3VV6hmGY6zuZNUBSKYKJWLY9g9Z4GW3v53i+I+gyhN+o1wBdV1-IUKSRNEaBSam5mGZOjH7Ndg23VxRUSPxDTOoi0MSIj52XT2kn48ZcwAOKY9jezE5ZlSUbgbzcxVpN+aJggAPKsFAPanLkBTpCzhPLS42QYHszCsm9H3st9giwKyUCi14gUSMFqrqjqmoRaKerijAkoQIQsUWvFMJcNqvDJQ60iciCDuEEG2W+qEAYFa17VTAugzg7O-Uk9kaDoumk7dHE0uJMw7wYKBexKawEyHXHQ3ApOqOQLAjhTRdPjrD0YBgEBHCFMUvPpCnjdZGTR6sCDp4OHGFN+1KUM1PeXJPiEzoADLMOSHC1D4lF+Aa8+558EyUSsVUK47S+dvPYSvtBnTLHBUgIUhsioSAaldhRzoAKKTlg9-yAAQjsOCvyAHPqTxfEJSpibUSixsgGgeFyII5JfiKxSIgY4EgDCCBnnPdIAtxyHEGp8LScB8jUHmnbBBgh1pzG-PvHoGQV56VBHnAutNBAAGY5gAEE0DkB7OgpU9CAAsqkPyJCmCZGoABWUh5DOibGiMsDBABHaIUxBATVrhkU4BN6o7FqDCQgL9obALNmYbiDABKcXwEQUg5AYDOwYJVC6bB8B6FVEAA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
@@ -11630,6 +11633,11 @@ A sub-skill is a standard `.prs` file with a `@skills` block. It can also includ
 
 ### Sub-Skill with Context Blocks
 
+The value of `{{severity}}` comes from the parent, for example
+`@use ./phases/triage(severity: "critical")`. See the [full example](#full-example).
+
+<!-- playground-link-skip -->
+
 ```promptscript
 # phases/triage.prs
 @meta {
@@ -11664,13 +11672,8 @@ A sub-skill is a standard `.prs` file with a `@skills` block. It can also includ
 }
 ```
 
-<!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEaODHHgB6LNQgYA5jCq0AOqwACJGFgy9gi3rwgATRL3khxkmce284AT3YZCh4wEYKLgAwXWOzNVJxDWl46VjAAbjASWNaGcKasUrwAvEYgGFBQnjoAvoo5rIpKANaszADusHoympa41PA4zFB6-tVBOoxoAK4A+oyREIxphgCcHm28qiTM1Na9-YNQIwCsljoR1NPdvhxzEFgDQ7xOY9m5igV1sRKM+2xwrToAtCkAcmERvPAL2DC8pXsNTpYT6hfScRi-MAbEi8bC8WBCYEAJl0rD0MDQnHR7F4jBwMEYhTgmV4z2Mb3C1FxUCEcAgYGsIUpe0ZOAgUnxVNwGC8wGAwmZUSyWV4tXqjT0njyBTghWgUHugR0pmkMACq146LgfQgaFurEcIAAwjS4HSGbC0bwpBtOmhePi0rheJA0RB4vcAEaMgURFkk9psDjsQ0WEAanQm2n0xlpKAu916d1SOAUXgAcVt9u9IWooIhdFF+K8Od9kWsFAjvAA8qwoIz3YwoJ10Qm3R7YcDprDPcxwpp+e9y8L4e8oJXxmGSXksiAsgBdBiccTWfBEUjkWQ0eggSl0tj4JxzoA" target="_blank" rel="noopener noreferrer">
-  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
-</a>
-<!-- playground-link-end -->
-
 When this sub-skill is composed, its `@knowledge` and `@restrictions` appear under the phase's section header in the flattened output.
+Each entry of a list is a line of its own, and a list or a map in a field is one line, for example `- cpu: 80, 90`.
 
 ## `@use` Syntax Inside Skills
 
@@ -11927,7 +11930,7 @@ prs validate --strict
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEhmaOPLES4AT3YZCs+QEYKBgAwrWAXzFjucANbQocYasGK4s0eImCp8RtQhoWBBsuiAACtTMUgCujEFsglj+GADmMIJgzNSCjFDM0VKCcDDUAG4QjPCmXoLRxdQAkqylzIwYAEawsknRMM4SLOycWKEqIP1eAJr5ghjU6UI0UbHx4kkQqelZjDjwSdhZFJaeNQBizFB5AO6Ju4JoOBjFju0w15LiWT7UiBMSBoIAErRcS7DBQXA5XaMGyODB+ZhwOGXIolcqVZQnLwAJgoggAKsk0rNWIVck84BAwOoMhBSXSUpiahIAMx4gCCaHINIw0SwzBI2BghUghHggiuu3mRQwYD6rD+ggAylcIFgdoJXlgrjBOIJBaxouDBAAKOkcajwoKlGAAShJZMi4hNIOwHFJwvtJCi8uZmqewpc4kGHEIWCOWLG1UEFk83Dq6QoAHoHgG4EmwRCcABaOBtBVxhOCZOp55J9abE3FG3+LDqUJ+NUVcHyW3OePFYspx5llg+bOi2ZwvnMUViMwgMx0dDYPCIECl+AZmDg3C5-NUWggBgh4b4ADEyuiXKgEEDcGYt3SRFI5HS1BBjilMDxADlmFh7nNP6Or95WtEfBaKsdAOoIrAfrMgjzMamAwpsEa8PwQgeBI0ihIu6aZmueYYAq4yeBoWg6HIIAGAAbBQJgERIJAQIQdLdA+8qxtYAiknMUiOKhOQ+rIyDyGEUDwjAOAXN8RTsVInHyAAus4HBwEErApPxgnCZUYlQBJSl4dJ1BSHJ45WPMSn+HEwSsNxzjZqRQkiVpEmmesFlsKYE5TjOuD4Jh5ZEi+ND0EwbDulgB5HieZ6FBef43mQsDQY+gjPm+kGYNQP5gH+UgAUBAggWBEGfkIMFQF+8FpIhfACE4njoaRvkVmk0ZEQIJH6BQlHUc4dEMawTG9M46WkG4tU1NWJRquoAD8shmQyggALykXFd7RrGrG6RxBnWZ4fYwGp4QaaJ4klJJekySA8meIpymqYIAlHQ5p3ZFt+mGVdxmsNwznmasu0SLZ6nPdpZ2-RUqzuZO04LrOPk9ku+0DvRm5BbuXDzoeSrHuQUVFJeuDXsQ8X3klKWCO+n7pZl2W5cM2CWaBengZBJUrmVcE2AhVjVShzj1fIvlI2ONFFJobWhBRVHRr1jGJMxX1sRdO1jbxPiHfZmkved20fddEi3QyGvHY5Z1vZd12seDrlWarQNPVroPZNbkMER5skMMM1DqPgq2UIF24gDWlJsPgeiTkAA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEhmaOPLES4AT3YZCs+QEYKBgAwrWAXzFjucANbQocYasGK4s0eImCp8RtQhoWBBsuiAACtTMUgCujEFsglj+GADmMIJgzNSCjFDM0VKCcDDUAG4QjPCmXoLRxdQAkqylzIwYAEawsknRMM4SLOycWKEqIP1eAJr5ghjU6UI0UbHx4kkQqelZjDjwSdhZFJaeNQBizFB5AO6Ju4JoOBjFju0w15LiWT7UiBMSBoIAErRcS7DBQXA5XaMGyODB+ZhwOGXIolcqVZQnLwAJgoggAKsk0rNWIVck84BAwOoMhBSXSUpiahIAMx4gCCaHINIw0SwzBI2BghUghHggiuu3mRQwYD6rD+ggAylcIFgdoJXlgrjBOIJBaxouDBAAKOkcajwoKlGAAShJZMi4hNIOwHFJwvtJCi8uZmqewpc4kGHEIWCOWLG1UEFk83Dq6QoAHoHgG4EmwRCcABaOBtBVxhOCZOp55J9abE3FG3+LDqUJ+NUVcHyW3OePFYspx5llg+bOi2ZwvnMUViMwgMx0dDYPCIECl+AZmDg3C5-NUWggBgh4Y8PgCYSSGRyECZtd5jAKkBFTQCHSngzGeQx47cGysZhXWBSYkeCRRuMngABIrlmUIwDCgicFIaDMOabjONmgjLquOAZFkgjAfi+JhKiZQVFUnjIUm8wYFINKZNkADS0SvNQrD8OKZFSHS8BMoIJEHv4jCOFRggRAK-C7HURR+BgaAMs4gHjm+tj2I4-6COeOaXqw7gTD4eb+IEwTqaewLiAAsgAwnhKkQTCjh0vcczgrAUDRhI9lfsK+LMBcbiCMg8gkIwaAAPoBd6rBqlkDJBTskE2AF-nRPIdCnn5gXBWwYX+KwKSRdCMV8N61DqPIAC6Ey7uwozjEBfqGbMKIWVFVkfLZlqXG8eKAjAcHUFgRQ9HE0TzCKdKsZlHE1KqkL1Oi6SsKQMCJXAAhYHUiVXoU8xwHBrCdkEfARjUMmeLGE5TjOuD4Iu6YVmkm70EwbDulg+78EISnSKE119FVt5aA++iGBQJjfZglokF5wCojWar1r1GUpIIAC8p72S+x1vht6xxHpilIaeAByMA1tBl5QEKEpqjg+Q9YT0icJUGSRCQsw9bATw9diHw+GgMHDJZsLRsh8gE0T5JIlSNLViU0PKRAKRSrcV7CMAku1uoZhmLcG2U1AUimLGVjyZcOOeJ9GlYlpja6SEp4maTYvUg6ggpJE0RoMpYGQpA9KjZqEuE1LdZOTkD3DBVQcSLbFLi7VUC0t7jJ4gA4i7bvtH7BGVIluB6mnkMB+o+3MgA8qwUA0nSuQFOkXsjYyzMuNkHTMDaSsq9D6uCLANpQIXAGVdGx2TtOC6zhdPZLn2MADhAhC3du91DFw868C9R7vaek-T4QL4aL9oRPoDqPo3sPGrMbEiCyAwslPcdToax8xxGXiTMPqGA2e0lqsDsAv4-72TelYg7SAsBHBU0pD4W4CwwByjiIGKahFvAQEfvyAqes5J2CNk4Twm9RRmxqBbHSqxQgABlWhk0nolPwK4OCai-jsRKVxazVxnlQsitCwiAiDi5HUUh3KeVkD5EAHVyIJVPAAUVYlgMR8gABCTwcAyJAMnTqxVSoh3KqeKMWIJDnGyCuDUjYghtFjjXBkvwdGCABGQtotDs6CHmF3K8PU4D5GoPTSeipcSCBMuwhYGQaEDXSJ-K8P9LFskEJybkUDaTb0sQAFnaiCRIewxpeAAKx4l8TQ-xaBogonmAAR16ItcmkJ7FmMykOYOQwwwTEOhIQeZgioMGGAVfARBSDkBgHPBgNZKRsHwHoScQA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
@@ -11935,6 +11938,8 @@ prs validate --strict
 ### Sub-Skills
 
 **`phases/health-scan.prs`** — runs health checks with dedicated MCP tools:
+
+<!-- playground-link-file: phases/health-scan.prs -->
 
 ```promptscript
 @meta { id: "health-scan" syntax: "1.1.0" }
@@ -11968,6 +11973,8 @@ prs validate --strict
 
 **`phases/triage.prs`** — classifies findings with parameterized severity:
 
+<!-- playground-link-file: phases/triage.prs -->
+
 ```promptscript
 @meta {
   id: "triage"
@@ -11991,13 +11998,9 @@ prs validate --strict
 }
 ```
 
-<!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEgs1CBgDmMeWIlwAnuwyFZ8gIwUTABg3jBmaqTizgguDABuMJVm2y4iiKxWCALxyIBhQUPKCAL5iMaxi3NTwvoxYEGxwwpqCALQhAHKu7oLwjGHYMIIA7hC4zACuWCUu0pyMlWDUzCSC2IKwGD6CAEySrFIwaJwT7IKMODCMANZwlhJ58oVu1HNQg3AQYNpORR7HOBAqCzu4GOLAwM7btdpRUYK4SXA4zFBSlnEEnAltAoJlRFZfKoYA5shIJnBGEo0Gk2IYQABhPZwA5HXrjQQqLr1NCCBZhXCCSDjPwqTIAI2OT3cLzWEjmbA47HRGhAcPZWP2h2OYSgVL8UlpcAoggA4sTSYyTtQWu06B8FuIlcyzhR+RIAPKsKDHPyMKD1Cbimn+TJ9Zg7DD05huYSPU4vN79IpQPVWCS8tlxKIgKIAXQYnEU2nwRFI5BgVFoIAY2wObHwRlDQA" target="_blank" rel="noopener noreferrer">
-  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
-</a>
-<!-- playground-link-end -->
-
 **`phases/code-fix.prs`** — applies automated fixes with restricted tools:
+
+<!-- playground-link-file: phases/code-fix.prs -->
 
 ```promptscript
 @meta { id: "code-fix" syntax: "1.1.0" }
@@ -14576,6 +14579,8 @@ PromptScript supports parameterized inheritance, allowing you to create reusable
 
 Define parameters in the `@meta` block using the `params` field:
 
+<!-- playground-link-file: @stacks/typescript-lib.prs -->
+
 ```promptscript
 # @stacks/typescript-lib.prs
 @meta {
@@ -14589,7 +14594,7 @@ Define parameters in the `@meta` block using the `params` field:
   }
 }
 
-@project {
+@context {
   name: {{projectName}}
   runtime: {{runtime}}
 }
@@ -14631,7 +14636,7 @@ Pass parameters when using `@inherit` or `@use`:
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAENzAFYxGWKrQA6rAAIkYWDL2BTevCABNEvCSBIBPALQY0aHSt5w97DIS06AjBQAMzs6wC+UqdIiscMaggsXmk4BUYAazgAeiw9NHhGQLQsAygIACMACgFhUQA5Uhg7XUNjUxA6XmoAV3YIORLWZnUYACYnHQBKEHc6dGw8RBBQ8KjY+MTk1PSM8XomNg4uYb4AZRqTdJh1C2ZeXBheIlJyI9rWOF5-ahgKXnzmYMxqYOYwA-9edWZGGrlrFgIGwqhhWLtmsFFLcMFB+BhIhgAOZ3bxyBRKcwaEqjBHjOIJOBJCApNKZNyqSzWWzaECOABsrhA5hIEEIvi0WFqMHML1IcC0ylYqlUuREWEKcgA-FowoFWEjeABeWknMiwCkii5A6Wyrm+RUqnRqs6azwebxhMHqDDUdRXIWqFitLTIHQABSgCJgOGYUFa1AsCnBtvUOgAuuYOGEDa6PV7GD6-QGg9bQxGpObpLc5RBRMDLpjhbwDLTPd7ff6AtV4Pr82w3O5euGGJwuXp8CbKDQFgA3AJwAv4ey9IA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAENzAFYxGWKrQA6rAAIkYWDL2BTevCABNEvCSBIBPALQY0aHSt5w97DIS06AjBQAMzs6wC+UqdIiscMaggsXmk4BUYAazgAeiw9NHhGQLQsAygIACMACgFhUQA5Uhg7XUNjUxA6XmoAV3YIORLWZnUYACYnHQBKEHc6dGw8RBBQ8KjY+MTk1PSM8XomNg4uYb5RjEiYuIS4JIgUtMz57zkFJXMNEvXNiZ29g9m3VUtrW20QRxdOkHNMalI4FplKxVKpciIsIVGhYsIFWABzcyqWr1aFhOHw3gAXnezVa9gAHE9QeiIKIAPxaDLMZiwDCsJG8DhhABi-zkAHdmNQIlpODUSFkdAA3ILwLA6Ko6YRhSXvEjMRg4DDdbHvUXMiU-EG8TweLwyFjsIjBYGqVhFIHAcEFIruPXIupYBrFJTAFHOuT2qR67xhenqDDUdRwc46zW+eFaZA6ACqcBgbs1bKKXJ59t4YG5vAwUCgTPFcB0AF0fb1iwxOLC9PgiKRyDB5pUQMKAnAIGx8PZekA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
@@ -14650,9 +14655,13 @@ Or with `@use`:
 
 ### Template Variables
 
-Use `{{variable}}` syntax to reference parameters in content:
+Write `{{name}}` where the value of a parameter should go. The value comes from the file which uses
+this one. `projectName` has no default, so that file must give it. `author` has the default `Team`:
+
+<!-- playground-link-file: template.prs -->
 
 ```promptscript
+# template.prs
 @meta {
   id: "template"
   syntax: "1.0.0"
@@ -14669,22 +14678,40 @@ Use `{{variable}}` syntax to reference parameters in content:
   """
 }
 
-@project {
+@context {
   name: {{projectName}}
   maintainer: {{author}}
 }
 ```
 
+This file uses it and gives the name:
+
+```promptscript
+# project.prs
+@meta {
+  id: "shop"
+  syntax: "1.0.0"
+}
+
+@inherit ./template(projectName: "Shop")
+```
+
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEgOZKNhjyxEuAE92GQrPkBGCgAYTa8YMzVScWaIsSazAFYxGWAHKkYsuFmoQrADm6hKCGACuuMzUvv6BQYIAvHIgACowpOYSAL5ieaxi3NKcWBBYmsKhaiDZggCazBHh1DCCAO4xANYJgmzCwE6u7l58OTkUoWk4EHCW1C5uWJJzJBiBAoEwUoIARpXAwJHR1OOTFjXmBUVDS1UWrN52gwvDnt7joWsb66wwsQNjjgYp9WDkQDkALoMUrUTT4IikcgwKi0EAMABu-zgEDY+AMEKAA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAENzAFYxGWKrQA6rAAIkYWDL2BTevCABNEvCSDg5maHSt5wAnuwyEtOgIwUADA6OsAvlKnSIrHDGoQsvBQA9BxkUNgwABQCwqIAcqQw1iAAyvqGIACUIC506Nh4iCCh5BHi9ExsHFxFfCXhHOUecgpKxhrJ9RHOqmYWVtogdo72PfwY1KRwWsqsqqoxIlgJclpwWH6sAObGqhgArrjM1GsbXlu8ALyDACowpGNuru4yGpxY-qZtc4NGIMYATWY+14ExgvAA7scANbnXhsJTARbxRIuFwUYw3HAQOD8ahCJZqXEkDBeBReGDqXgAIy+wGAByO1DRGJ+f2cTw8LHYRACs1UrESMyR+Niy1RT1UJLJpNYvmFjP0zKeLhyAF0GO9qKZ8ERSOQYOUQAwAG6+OAQNj4Gw5IA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
+
+The result says "You are working on Shop." and "This project is maintained by Team." Compile the file
+which gives the values. `template.prs` compiled alone prints `{{projectName}}` and `{{author}}` as they
+are written.
 
 ### Complete Example
 
 ::::tabs
 :::tab[Template (Parent)]
+
+<!-- playground-link-file: @stacks/react-app.prs -->
 
 ```promptscript
 # @stacks/react-app.prs
@@ -14715,12 +14742,6 @@ Use `{{variable}}` syntax to reference parameters in content:
 }
 ```
 
-<!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAnCwZGAazgB6ajBFYAtBjRoqtADqt+JGMN7B1vXhAAmiXqpCDhYydNkKl5-bzgBPdhkKnzARgoAGf0dWA0xqUjhTPWCDXhpmACsYRiwAOVIYUyFqCFYAcycQ5mosU1YAVxIAIxhqXgBeXgBmPxaC5yxs5NNK5mZYDGCGjrKYJwBfdQnWdX5jTiwILBddJ0cQIIMATWYy3gxpPd4AJRlk3iMYADcYKGY0Gt4AdyLRHNzeNl1gOMTktK0xmMKKt1qDJuoZix2EQsCtoj8kiUvgi-ulAU4LpcAMo1a7ULwgHBYLBoRASCS3RgYKA4ZhCRDAb5FLDo9bRLIQZIAWWYF0iwA5yXRrCmMyEAyM+yMcDhBhYfN4yHMABUXPcsYxsmhYYLYSReTBeJwMJVYEZzABdSYgMYWhjzagufBEUjkGAqeggPFwCBsfDeG1AA" target="_blank" rel="noopener noreferrer">
-  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
-</a>
-<!-- playground-link-end -->
-
 :::
 ::::
 
@@ -14744,7 +14765,7 @@ Use `{{variable}}` syntax to reference parameters in content:
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAENzAFYxGWKrQA6rAAIkYWDL2BTevCABNEvCUxwiA1swCuWALQY0aHSt5wAnuwyEtOgIwUADJ+usAvlKlpCFY9aggsXmk4BUZ9OAB6ahgMUXNLAAoBYVEAOVIYFxAAYT1Y4wiAQUsdOn5maiwtAA4PFoBKAJkNTixwuyUbaxAfVQBNY1s0EQgMKAgALxg1Vl4YUxYSOWpGJcZSwxNeMChmAHc4CkHh66lfEF86dGw8RBAomLjE5NSLNHF6JhsDhcV58ADKRkscxg6lszF4uCWRFI5CW1CMrDgvFCMAovByzAimAavGYYARel46mYjCMckcvTYtQwrFhrEJvEUSVm-BS+gwAHNcYE5AoBis1JptG9onyEtyftVhhL7I5nNL3AA2bzK1QkCCEYJaLDomA2YmkOBaZQS1RZERYPJyAD8WmiYVYAt4AF5pciyLARqo6g1XbxWHSAEYwag+3geGz+PyBWWsjDUdRYm2qFjqAq8ZA6AAKUBSMBwzCgedjqfU6fUOgAujYONFggKtIWQCWyxWqzHbAo0xmm7dAkl3RBRBA2FmbKZpT2dn3q7wJyap4zWD47r5GwwetQ7Ph-aj-iAGAA3GNwGesfCue5AA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAENzAFYxGWKrQA6rAAIkYWDL2BTevCABNEvCUxwiA1swCuWALQY0aHSt5wAnuwyEtOgIwUADJ+usAvlKlpCFY9aggsXmk4BUZ9OAB6ahgMUXNLAAoBYVEAOVIYFxAAYT1Y4wiAQUsdOn5maiwtAA4PFoBKAJkNTixwuyUbaxAfVQBNY1s0EQgMKAgALxg1Vl4YUxYSOWpGJcZSwxNeMChmAHc4CkHh66lfEF86dGw8RBAomLjE5NSLNHF6JhsDhcV58d4pT5JFJmX7-QJyBQDFZqTTaN7RCEJKE-arDZH2RzONHuLweEb8DDUUhwLTKZGqLIiLB5ORaaJhVgAcxsDPqjV4rCMJAARjBqLwALy8ADMHjlPNsWDCoi0wuYzFgGBWUqVRhgNn8fk6QXUPT6SNUQ3J4yMvEpS0UACVvhFTQA3GAnKbi071fTBTm8NhKYCM3L5Xy+S7Iq14w2BFjsIgROkM6hCJm00Pp7LMiOG1TugDKYo91EKOCwWDQiHi8ROjFmOGY0UQwFDfMj5PZEFEAFlmKasz3RF2jaxAhjWOpKeo4BbeCwh7xkDoACp2KZFxhhNAREcREiDpacDDC2DqHQAXVu9yvDB61Ds+CIpHIMH+IAYZbgEDY+Fce4gA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
@@ -18973,7 +18994,10 @@ Template values (`{{variable}}`) are **never executed** as code. They are:
 - Validated against expected types (string, number, boolean, enum)
 - Never passed to any code execution mechanism
 
+<!-- playground-link-file: secure-template.prs -->
+
 ```promptscript
+# secure-template.prs
 @meta {
   id: "secure-template"
   syntax: "1.0.0"
@@ -18989,13 +19013,25 @@ Template values (`{{variable}}`) are **never executed** as code. They are:
 }
 ```
 
+The file which uses it gives the value, here with a shell command in it:
+
+```promptscript
+# project.prs
+@meta {
+  id: "shop"
+  syntax: "1.0.0"
+}
+
+@inherit ./secure-template(projectName: "Shop; rm -rf /")
+```
+
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEg4MRgFdqMALQcyUbDHliJcAJ7sMhWfICMFAAy394wZmqk4s0Y4k1mAKyVYAOVIYWTgsaghWAHMDQQBfMQTWMW5pTiwILCNhWP0QBwkAdWZqAGtIqME2YWBvP0ZA4LikiTyHOJA4gF0GdOojfCJSchgqWhAGADcYWgg2fEtOoA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAENzAFYxGWKrQA6rAAIkYWDL2BTevCABNEvCSDg5maHSt5wAnuwyEtOgIwUADA6OsAvlKnSIrHDGoQsvBQA9HAiAK7UMAC0HGRQ2DAAFALCogBypDDWIADK+mgA3LzUJLxR1GC8QToAlCAudOjYeIi64ZExMHEJ4vRMbBxcrXyhjBHRseQ9NHAecgpKxhrZo+Od3RzOqmYWVtogdo72W-wY1KRwWsqsqqopIlgZclpwWH6sAObGbq7uMhqcLD+UyLG77IwgYwAdWY1AA1l4Prw2EpgPd0pkXD9VBDnC56gBdBiA6imfBEUjkGC9EAMABuvjgEDY+Bs9SAA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
 
-Even if `projectName` contains suspicious content like `"; rm -rf /`, it's treated as a literal string in the output markdown-never executed.
+The result has the line "Working on Shop; rm -rf /". The command is only text in the output markdown. PromptScript never runs it.
 
 ### Output Is Static Markdown
 
@@ -29479,9 +29515,16 @@ code: {
 
 ### Template Expressions
 
-Use `{{variable}}` syntax to reference template parameters:
+Write `{{name}}` where a value should go. The value comes from another file: the one which uses this
+file with `@inherit` or `@use`, and gives the value in parentheses after the path.
+
+Here `base.prs` has two parameters. `projectName` has no default, so every file which uses `base.prs`
+must give it. `port` has the default `3000`, so it can be left out:
+
+<!-- playground-link-file: base.prs -->
 
 ```promptscript
+# base.prs
 @meta {
   id: "template-example"
   syntax: "1.0.0"
@@ -29503,13 +29546,30 @@ Use `{{variable}}` syntax to reference template parameters:
 }
 ```
 
+`project.prs` uses it and gives the name of the project:
+
+```promptscript
+# project.prs
+@meta {
+  id: "shop"
+  syntax: "1.0.0"
+}
+
+@inherit ./base(projectName: "Shop")
+```
+
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEgOZKNhgBaIqXIx5YiXACe7DIVnyAjBQAMVneMGZqpOLNF2JNZgCsYjLADlSGFk4LGoIVgBzXQl7ZmosWVYAVxIAIxhqQQBeQQBmSwLogF8xEtYxbmlOLAgsfWFonRBbCQBNZiTBDGoYQQB3OIBrcIjBNmFgD29fAL4ioopG5uXSsQqWdiIsBrspnwSJvZnA+eipGAA3AGUMi4zTEBwsLDREAHo3qGZGDCgcZhCiGAkziWFOzVYRRARQAugxqtR9PgNEoYFRaCAGHdaBA2PgzNCgA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAENzAFYxGWKrQA6rAAIkYWDL2BTevCABNEvCSDg5maHSt5wAnuwyEtOgIwUADA6OsAvlKnSIrHDGoQsvBQA9ABGGHAwABQCwqIAcqQw1iAAyvqGIACUIC506Nh4iCBhEeL0TGwcXEV8JTBlHnIKSsYayRxkUNgwALREpOQwzqpmFlbaIHaO9sP8GNSkcFrKrKqqMSJYCXJacFh+rADmxuvM1FharACuJCG+vAC8vADM9m-Gbq7uMhqcWP6mFqrCZGEDGACazCuvHmMF4AHczgBrLyHXhsJTADbxRIuFwUYyg5yfDwsdhEAIrdbUISbZZYmmxLa4z6qdQwABuKV8HN8yRwWCwaEQQSCUGYjAwUH0e0QwCxZyweOJOQAugw-tRTPh+p16jRyrzaBA2PgbDkgA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
 
-Template expressions are resolved during inheritance resolution when parameters are bound.
+Compile `project.prs`, not `base.prs`. The result says "You are working on Shop." and has the port
+`3000`.
+
+When you compile `base.prs` alone, no file gives the values. Then `{{projectName}}` and also
+`{{port}}` stay in the result as they are written. From syntax `1.6.0` you get the warning
+[PS045](https://getpromptscript.dev/reference/diagnostics/index.md#ps045) for them.
 
 A dotted name such as `{{input.name}}` is never a template variable. Template
 resolution leaves it untouched, which keeps runtime slots in `@prompts` text
@@ -37109,7 +37169,9 @@ a new skill at the old path. At a terminal it asks about each one. It removes it
 confirm the question, and it asks again when the file changed in the meantime.
 `output.overwrite: true` keeps it too and warns. At the question about one file, "All" does not
 reach such a file, which is asked about on its own. `--force` is your yes for one run: it
-overwrites and removes these files. A directory in which you added, removed or changed a file
+overwrites and removes these files. While a compile keeps one file of such a directory with
+other content than the source, the whole directory stays `recovered`. A file which you add to
+it later is kept the same way. A directory in which you added, removed or changed a file
 is your own skill, so nothing removes its files, also not `--force`. There is one exception:
 when you removed only the `SKILL.md` and the other files are unchanged, a yes at the question
 or `--force` still removes the rest. A `--force` run which writes a skill of the same name

@@ -6,7 +6,7 @@
 
 # Interface: LoadSuitesOptions
 
-Defined in: [eval/src/suite/load.ts:26](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/suite/load.ts#L26)
+Defined in: [eval/src/suite/load.ts:26](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/eval/src/suite/load.ts#L26)
 
 Options of [loadSuites](https://getpromptscript.dev/api-reference/eval/src/functions/loadSuites/index.md).
 
@@ -16,7 +16,7 @@ Options of [loadSuites](https://getpromptscript.dev/api-reference/eval/src/funct
 
 > `optional` **names?**: readonly `string`[]
 
-Defined in: [eval/src/suite/load.ts:30](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/suite/load.ts#L30)
+Defined in: [eval/src/suite/load.ts:30](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/eval/src/suite/load.ts#L30)
 
 Suite names to load; absent means every suite
 
@@ -26,6 +26,6 @@ Suite names to load; absent means every suite
 
 > **projectRoot**: `string`
 
-Defined in: [eval/src/suite/load.ts:28](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/suite/load.ts#L28)
+Defined in: [eval/src/suite/load.ts:28](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/eval/src/suite/load.ts#L28)
 
 Project root directory

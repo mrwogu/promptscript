@@ -6,7 +6,7 @@
 
 # Interface: DatasetRecord
 
-Defined in: [eval/src/dataset/read.ts:19](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/dataset/read.ts#L19)
+Defined in: [eval/src/dataset/read.ts:19](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/eval/src/dataset/read.ts#L19)
 
 One dataset row with its id filled in and the line it starts on.
 
@@ -16,7 +16,7 @@ One dataset row with its id filled in and the line it starts on.
 
 > **line**: `number`
 
-Defined in: [eval/src/dataset/read.ts:23](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/dataset/read.ts#L23)
+Defined in: [eval/src/dataset/read.ts:23](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/eval/src/dataset/read.ts#L23)
 
 Line of the row in the dataset file
 
@@ -26,7 +26,7 @@ Line of the row in the dataset file
 
 > **row**: [`EvalDatasetRowV1`](https://getpromptscript.dev/api-reference/core/src/interfaces/EvalDatasetRowV1/index.md) & `object`
 
-Defined in: [eval/src/dataset/read.ts:21](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/dataset/read.ts#L21)
+Defined in: [eval/src/dataset/read.ts:21](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/eval/src/dataset/read.ts#L21)
 
 Row; `id` defaults to `row-<n>`, counted from 1 in file order
 

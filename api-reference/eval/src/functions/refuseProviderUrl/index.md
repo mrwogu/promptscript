@@ -8,7 +8,7 @@
 
 > **refuseProviderUrl**(`url`, `options`): `string` \| `undefined`
 
-Defined in: [eval/src/http-provider.ts:68](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/http-provider.ts#L68)
+Defined in: [eval/src/http-provider.ts:68](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/eval/src/http-provider.ts#L68)
 
 Check a provider URL. The host must be a built-in default or in
 `allowedHosts`, and pass the core URL rules without private addresses.

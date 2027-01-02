@@ -8,7 +8,7 @@
 
 > **scrubPii**(`text`): `object`
 
-Defined in: [eval/src/dataset/pii.ts:254](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/dataset/pii.ts#L254)
+Defined in: [eval/src/dataset/pii.ts:254](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/eval/src/dataset/pii.ts#L254)
 
 Replace the personal data [detectPii](https://getpromptscript.dev/api-reference/eval/src/functions/detectPii/index.md) finds in one value with `[email]`,
 `[card]` or `[iban]`. It uses the same detectors, so it finds what the

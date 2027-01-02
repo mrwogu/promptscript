@@ -8,7 +8,7 @@
 
 > **validateAlias**(`alias`): `boolean`
 
-Defined in: [resolver/src/alias-resolver.ts:68](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/alias-resolver.ts#L68)
+Defined in: [resolver/src/alias-resolver.ts:68](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/alias-resolver.ts#L68)
 
 Validate that an alias name conforms to the required format.
 

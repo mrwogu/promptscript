@@ -8,7 +8,7 @@
 
 > **parseForEditor**(`source`, `__namedParameters?`): [`EditorParseResult`](https://getpromptscript.dev/api-reference/parser/src/interfaces/EditorParseResult/index.md)
 
-Defined in: [parser/src/editor.ts:180](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/editor.ts#L180)
+Defined in: [parser/src/editor.ts:180](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/editor.ts#L180)
 
 Parse the text of an open file. It never throws, reads no files and always returns an AST.
 

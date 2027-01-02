@@ -6,7 +6,7 @@
 
 # Interface: MergeResult
 
-Defined in: [importer/src/merger.ts:34](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/merger.ts#L34)
+Defined in: [importer/src/merger.ts:34](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/merger.ts#L34)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [importer/src/merger.ts:34](https://github.com/mrwogu/promptscript/b
 
 > **deduplicatedCount**: `number`
 
-Defined in: [importer/src/merger.ts:36](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/merger.ts#L36)
+Defined in: [importer/src/merger.ts:36](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/merger.ts#L36)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [importer/src/merger.ts:36](https://github.com/mrwogu/promptscript/b
 
 > **merged**: `Map`\<`string`, [`MergedBlock`](https://getpromptscript.dev/api-reference/importer/src/interfaces/MergedBlock/index.md)\>
 
-Defined in: [importer/src/merger.ts:35](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/merger.ts#L35)
+Defined in: [importer/src/merger.ts:35](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/merger.ts#L35)
 
 ***
 
@@ -30,4 +30,4 @@ Defined in: [importer/src/merger.ts:35](https://github.com/mrwogu/promptscript/b
 
 > **overallConfidence**: `number`
 
-Defined in: [importer/src/merger.ts:37](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/merger.ts#L37)
+Defined in: [importer/src/merger.ts:37](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/merger.ts#L37)

@@ -6,7 +6,7 @@
 
 # Interface: MultiImportResult
 
-Defined in: [importer/src/multi-importer.ts:26](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/multi-importer.ts#L26)
+Defined in: [importer/src/multi-importer.ts:26](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/multi-importer.ts#L26)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [importer/src/multi-importer.ts:26](https://github.com/mrwogu/prompt
 
 > **deduplicatedCount**: `number`
 
-Defined in: [importer/src/multi-importer.ts:29](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/multi-importer.ts#L29)
+Defined in: [importer/src/multi-importer.ts:29](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/multi-importer.ts#L29)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [importer/src/multi-importer.ts:29](https://github.com/mrwogu/prompt
 
 > **files**: `Map`\<`string`, `string`\>
 
-Defined in: [importer/src/multi-importer.ts:27](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/multi-importer.ts#L27)
+Defined in: [importer/src/multi-importer.ts:27](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/multi-importer.ts#L27)
 
 ***
 
@@ -30,7 +30,7 @@ Defined in: [importer/src/multi-importer.ts:27](https://github.com/mrwogu/prompt
 
 > **overallConfidence**: `number`
 
-Defined in: [importer/src/multi-importer.ts:30](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/multi-importer.ts#L30)
+Defined in: [importer/src/multi-importer.ts:30](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/multi-importer.ts#L30)
 
 ***
 
@@ -38,7 +38,7 @@ Defined in: [importer/src/multi-importer.ts:30](https://github.com/mrwogu/prompt
 
 > **perFileReports**: [`FileReport`](https://getpromptscript.dev/api-reference/importer/src/interfaces/FileReport/index.md)[]
 
-Defined in: [importer/src/multi-importer.ts:28](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/multi-importer.ts#L28)
+Defined in: [importer/src/multi-importer.ts:28](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/multi-importer.ts#L28)
 
 ***
 
@@ -46,7 +46,7 @@ Defined in: [importer/src/multi-importer.ts:28](https://github.com/mrwogu/prompt
 
 > **scopedRules**: `object`[]
 
-Defined in: [importer/src/multi-importer.ts:33](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/multi-importer.ts#L33)
+Defined in: [importer/src/multi-importer.ts:33](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/multi-importer.ts#L33)
 
 The `@guards` entries with their source files.
 
@@ -68,4 +68,4 @@ The `@guards` entries with their source files.
 
 > **warnings**: `string`[]
 
-Defined in: [importer/src/multi-importer.ts:31](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/multi-importer.ts#L31)
+Defined in: [importer/src/multi-importer.ts:31](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/multi-importer.ts#L31)

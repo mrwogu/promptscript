@@ -8,7 +8,7 @@
 
 > **onlyForTargets**(`entry`): `string`[] \| `undefined`
 
-Defined in: [core/src/only-for.ts:101](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/only-for.ts#L101)
+Defined in: [core/src/only-for.ts:101](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/only-for.ts#L101)
 
 The targets in an `onlyFor` list. Undefined means every target.
 

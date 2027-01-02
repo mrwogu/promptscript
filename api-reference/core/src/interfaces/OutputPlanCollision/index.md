@@ -6,7 +6,7 @@
 
 # Interface: OutputPlanCollision
 
-Defined in: [core/src/output-plan.ts:110](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L110)
+Defined in: [core/src/output-plan.ts:110](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L110)
 
 Collision observed while constructing an output plan.
 
@@ -16,7 +16,7 @@ Collision observed while constructing an output plan.
 
 > **existingOwner**: `string`
 
-Defined in: [core/src/output-plan.ts:114](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L114)
+Defined in: [core/src/output-plan.ts:114](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L114)
 
 Owner of the already selected artifact.
 
@@ -26,7 +26,7 @@ Owner of the already selected artifact.
 
 > **existingRole**: [`OutputPlanArtifactRole`](https://getpromptscript.dev/api-reference/core/src/type-aliases/OutputPlanArtifactRole/index.md)
 
-Defined in: [core/src/output-plan.ts:118](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L118)
+Defined in: [core/src/output-plan.ts:118](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L118)
 
 Role of the already selected artifact.
 
@@ -36,7 +36,7 @@ Role of the already selected artifact.
 
 > **identical**: `boolean`
 
-Defined in: [core/src/output-plan.ts:124](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L124)
+Defined in: [core/src/output-plan.ts:124](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L124)
 
 Whether write semantics are identical.
 
@@ -46,7 +46,7 @@ Whether write semantics are identical.
 
 > **incomingOwner**: `string`
 
-Defined in: [core/src/output-plan.ts:116](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L116)
+Defined in: [core/src/output-plan.ts:116](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L116)
 
 Owner of the incoming artifact.
 
@@ -56,7 +56,7 @@ Owner of the incoming artifact.
 
 > **incomingRole**: [`OutputPlanArtifactRole`](https://getpromptscript.dev/api-reference/core/src/type-aliases/OutputPlanArtifactRole/index.md)
 
-Defined in: [core/src/output-plan.ts:120](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L120)
+Defined in: [core/src/output-plan.ts:120](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L120)
 
 Role of the incoming artifact.
 
@@ -66,7 +66,7 @@ Role of the incoming artifact.
 
 > `optional` **lossless?**: `boolean`
 
-Defined in: [core/src/output-plan.ts:126](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L126)
+Defined in: [core/src/output-plan.ts:126](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L126)
 
 The file which is not written only repeats the main file of its target.
 
@@ -76,7 +76,7 @@ The file which is not written only repeats the main file of its target.
 
 > **path**: `string`
 
-Defined in: [core/src/output-plan.ts:112](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L112)
+Defined in: [core/src/output-plan.ts:112](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L112)
 
 Normalized colliding path.
 
@@ -86,7 +86,7 @@ Normalized colliding path.
 
 > **resolution**: [`OutputPlanCollisionResolution`](https://getpromptscript.dev/api-reference/core/src/type-aliases/OutputPlanCollisionResolution/index.md)
 
-Defined in: [core/src/output-plan.ts:128](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L128)
+Defined in: [core/src/output-plan.ts:128](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L128)
 
 Deterministic resolution applied by the planner.
 
@@ -96,6 +96,6 @@ Deterministic resolution applied by the planner.
 
 > `optional` **usedOwner?**: `string`
 
-Defined in: [core/src/output-plan.ts:122](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L122)
+Defined in: [core/src/output-plan.ts:122](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L122)
 
 Owner of the file which is in the plan at the end, it can be a third one.

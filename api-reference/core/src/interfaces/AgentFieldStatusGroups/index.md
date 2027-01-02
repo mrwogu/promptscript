@@ -6,7 +6,7 @@
 
 # Interface: AgentFieldStatusGroups
 
-Defined in: [core/src/agent-capabilities.ts:51](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/agent-capabilities.ts#L51)
+Defined in: [core/src/agent-capabilities.ts:51](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/agent-capabilities.ts#L51)
 
 Status groups for one field: which native targets emit or transform it.
 
@@ -16,7 +16,7 @@ Status groups for one field: which native targets emit or transform it.
 
 > `readonly` `optional` **emitted?**: readonly [`KnownTarget`](https://getpromptscript.dev/api-reference/core/src/type-aliases/KnownTarget/index.md)[]
 
-Defined in: [core/src/agent-capabilities.ts:52](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/agent-capabilities.ts#L52)
+Defined in: [core/src/agent-capabilities.ts:52](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/agent-capabilities.ts#L52)
 
 ***
 
@@ -24,4 +24,4 @@ Defined in: [core/src/agent-capabilities.ts:52](https://github.com/mrwogu/prompt
 
 > `readonly` `optional` **transformed?**: readonly [`KnownTarget`](https://getpromptscript.dev/api-reference/core/src/type-aliases/KnownTarget/index.md)[]
 
-Defined in: [core/src/agent-capabilities.ts:53](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/agent-capabilities.ts#L53)
+Defined in: [core/src/agent-capabilities.ts:53](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/agent-capabilities.ts#L53)

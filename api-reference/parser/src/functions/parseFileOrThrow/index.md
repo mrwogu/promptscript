@@ -8,7 +8,7 @@
 
 > **parseFileOrThrow**(`filePath`, `options?`): [`Program`](https://getpromptscript.dev/api-reference/core/src/interfaces/Program/index.md)
 
-Defined in: [parser/src/parse-file.ts:105](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/parse-file.ts#L105)
+Defined in: [parser/src/parse-file.ts:105](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/parse-file.ts#L105)
 
 Parse a PromptScript file from disk, throwing on error.
 

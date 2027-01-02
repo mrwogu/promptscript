@@ -8,7 +8,7 @@
 
 > **createOutputPlan**(`candidates`): [`OutputPlan`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputPlan/index.md)
 
-Defined in: [core/src/output-plan.ts:705](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L705)
+Defined in: [core/src/output-plan.ts:705](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L705)
 
 Build a deterministic output plan from formatter artifacts.
 

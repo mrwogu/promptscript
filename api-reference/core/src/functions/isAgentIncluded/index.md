@@ -8,7 +8,7 @@
 
 > **isAgentIncluded**(`name`, `config?`): `boolean`
 
-Defined in: [core/src/target-filters.ts:18](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/target-filters.ts#L18)
+Defined in: [core/src/target-filters.ts:18](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/target-filters.ts#L18)
 
 Whether `includeAgents` and `excludeAgents` of a target allow the agent. The name can be the
 source name (`team.reviewer`) or the native file name (`team-reviewer`).

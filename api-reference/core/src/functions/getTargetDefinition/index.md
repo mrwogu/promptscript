@@ -8,7 +8,7 @@
 
 > **getTargetDefinition**(`name`): [`TargetDefinition`](https://getpromptscript.dev/api-reference/core/src/interfaces/TargetDefinition/index.md)
 
-Defined in: [core/src/target-catalog.ts:899](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/target-catalog.ts#L899)
+Defined in: [core/src/target-catalog.ts:899](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/target-catalog.ts#L899)
 
 Get the target definition for a known target.
 

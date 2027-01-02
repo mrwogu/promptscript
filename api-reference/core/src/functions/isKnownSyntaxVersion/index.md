@@ -8,7 +8,7 @@
 
 > **isKnownSyntaxVersion**(`version`): `boolean`
 
-Defined in: [core/src/syntax-versions.ts:239](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/syntax-versions.ts#L239)
+Defined in: [core/src/syntax-versions.ts:239](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/syntax-versions.ts#L239)
 
 Check if a version string is a known syntax version.
 

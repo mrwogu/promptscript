@@ -6,7 +6,7 @@
 
 # Interface: OutputPlanCandidate
 
-Defined in: [core/src/output-plan.ts:76](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L76)
+Defined in: [core/src/output-plan.ts:76](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L76)
 
 A formatter artifact submitted to the planner.
 
@@ -16,7 +16,7 @@ A formatter artifact submitted to the planner.
 
 > **output**: [`OutputArtifact`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputArtifact/index.md)
 
-Defined in: [core/src/output-plan.ts:78](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L78)
+Defined in: [core/src/output-plan.ts:78](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L78)
 
 Artifact to flatten into the plan.
 
@@ -26,7 +26,7 @@ Artifact to flatten into the plan.
 
 > **owner**: `string`
 
-Defined in: [core/src/output-plan.ts:80](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L80)
+Defined in: [core/src/output-plan.ts:80](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L80)
 
 Formatter or adapter that owns the artifact.
 
@@ -36,7 +36,7 @@ Formatter or adapter that owns the artifact.
 
 > `optional` **rank?**: [`SharedFileRank`](https://getpromptscript.dev/api-reference/core/src/type-aliases/SharedFileRank/index.md)
 
-Defined in: [core/src/output-plan.ts:84](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L84)
+Defined in: [core/src/output-plan.ts:84](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L84)
 
 Which main file wins on a shared path. Defaults to 2.
 
@@ -46,6 +46,6 @@ Which main file wins on a shared path. Defaults to 2.
 
 > `optional` **role?**: [`OutputPlanArtifactRole`](https://getpromptscript.dev/api-reference/core/src/type-aliases/OutputPlanArtifactRole/index.md)
 
-Defined in: [core/src/output-plan.ts:82](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L82)
+Defined in: [core/src/output-plan.ts:82](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L82)
 
 Collision precedence role. Defaults to primary.

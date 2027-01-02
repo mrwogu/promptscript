@@ -6,7 +6,7 @@
 
 # Interface: BlockShapeContract
 
-Defined in: [core/src/block-shapes.ts:13](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/block-shapes.ts#L13)
+Defined in: [core/src/block-shapes.ts:13](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/block-shapes.ts#L13)
 
 Shape contract for one built-in block.
 
@@ -16,7 +16,7 @@ Shape contract for one built-in block.
 
 > `readonly` **canonicalShape**: `"object"` \| `"text"` \| `"array"` \| `"mixed"`
 
-Defined in: [core/src/block-shapes.ts:15](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/block-shapes.ts#L15)
+Defined in: [core/src/block-shapes.ts:15](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/block-shapes.ts#L15)
 
 Preferred shape for new files and examples
 
@@ -26,7 +26,7 @@ Preferred shape for new files and examples
 
 > `readonly` **example**: `string`
 
-Defined in: [core/src/block-shapes.ts:21](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/block-shapes.ts#L21)
+Defined in: [core/src/block-shapes.ts:21](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/block-shapes.ts#L21)
 
 Minimal canonical replacement used by diagnostics
 
@@ -36,7 +36,7 @@ Minimal canonical replacement used by diagnostics
 
 > `readonly` **legacyShapes**: readonly (`"object"` \| `"text"` \| `"array"` \| `"mixed"`)[]
 
-Defined in: [core/src/block-shapes.ts:19](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/block-shapes.ts#L19)
+Defined in: [core/src/block-shapes.ts:19](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/block-shapes.ts#L19)
 
 Supported shapes that may be formatter-sensitive
 
@@ -46,6 +46,6 @@ Supported shapes that may be formatter-sensitive
 
 > `readonly` **supportedShapes**: readonly (`"object"` \| `"text"` \| `"array"` \| `"mixed"`)[]
 
-Defined in: [core/src/block-shapes.ts:17](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/block-shapes.ts#L17)
+Defined in: [core/src/block-shapes.ts:17](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/block-shapes.ts#L17)
 
 Shapes that retain defined behavior

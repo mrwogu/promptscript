@@ -8,6 +8,6 @@
 
 > **BlockContent** = [`TextContent`](https://getpromptscript.dev/api-reference/core/src/interfaces/TextContent/index.md) \| [`ObjectContent`](https://getpromptscript.dev/api-reference/core/src/interfaces/ObjectContent/index.md) \| [`ArrayContent`](https://getpromptscript.dev/api-reference/core/src/interfaces/ArrayContent/index.md) \| [`MixedContent`](https://getpromptscript.dev/api-reference/core/src/interfaces/MixedContent/index.md)
 
-Defined in: [core/src/types/ast.ts:417](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L417)
+Defined in: [core/src/types/ast.ts:417](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L417)
 
 Union of all possible block content types.

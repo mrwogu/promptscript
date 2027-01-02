@@ -8,7 +8,7 @@
 
 > **importCommand**(`file`, `options`): `Promise`\<`void`\>
 
-Defined in: [cli/src/commands/import.ts:143](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/commands/import.ts#L143)
+Defined in: [cli/src/commands/import.ts:143](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/cli/src/commands/import.ts#L143)
 
 ## Parameters
 

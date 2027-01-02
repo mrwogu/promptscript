@@ -6,7 +6,7 @@
 
 # Interface: PromptReleasePricingV1
 
-Defined in: [core/src/types/prompt-pricing.ts:40](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/prompt-pricing.ts#L40)
+Defined in: [core/src/types/prompt-pricing.ts:40](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/prompt-pricing.ts#L40)
 
 List prices of the models that the bundles of a release use, version 1.
 Outside every content hash: a price update never changes a bundle. The prices are
@@ -18,7 +18,7 @@ estimates, cache, batch and tier discounts are ignored.
 
 > **$schema**: `"https://getpromptscript.dev/schema/prompt-release-pricing/v1.json"`
 
-Defined in: [core/src/types/prompt-pricing.ts:45](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/prompt-pricing.ts#L45)
+Defined in: [core/src/types/prompt-pricing.ts:45](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/prompt-pricing.ts#L45)
 
 Schema URL, the version tag of the file.
 
@@ -34,6 +34,6 @@ Schema URL, the version tag of the file.
 
 > **models**: [`PromptReleasePricingModel`](https://getpromptscript.dev/api-reference/core/src/interfaces/PromptReleasePricingModel/index.md)[]
 
-Defined in: [core/src/types/prompt-pricing.ts:47](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/prompt-pricing.ts#L47)
+Defined in: [core/src/types/prompt-pricing.ts:47](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/prompt-pricing.ts#L47)
 
 Priced models sorted by ref. Models without a known price are left out.

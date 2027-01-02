@@ -8,7 +8,7 @@
 
 > `const` **HOOK\_CAPABILITIES**: `object`
 
-Defined in: [core/src/hook-capabilities.ts:67](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/hook-capabilities.ts#L67)
+Defined in: [core/src/hook-capabilities.ts:67](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/hook-capabilities.ts#L67)
 
 Audited lifecycle-hook capabilities for every built-in formatter target.
 

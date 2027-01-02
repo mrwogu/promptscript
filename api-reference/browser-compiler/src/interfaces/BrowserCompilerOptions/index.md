@@ -6,7 +6,7 @@
 
 # Interface: BrowserCompilerOptions
 
-Defined in: [browser-compiler/src/compiler.ts:83](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L83)
+Defined in: [browser-compiler/src/compiler.ts:83](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L83)
 
 Options for the browser compiler.
 
@@ -16,7 +16,7 @@ Options for the browser compiler.
 
 > `optional` **cache?**: `boolean`
 
-Defined in: [browser-compiler/src/compiler.ts:97](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L97)
+Defined in: [browser-compiler/src/compiler.ts:97](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L97)
 
 Whether to cache resolved ASTs. Defaults to true.
 
@@ -26,7 +26,7 @@ Whether to cache resolved ASTs. Defaults to true.
 
 > `optional` **customConventions?**: `Record`\<`string`, [`OutputConvention`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputConvention/index.md)\>
 
-Defined in: [browser-compiler/src/compiler.ts:91](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L91)
+Defined in: [browser-compiler/src/compiler.ts:91](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L91)
 
 Custom convention definitions
 
@@ -36,7 +36,7 @@ Custom convention definitions
 
 > `optional` **envVars?**: `Record`\<`string`, `string`\>
 
-Defined in: [browser-compiler/src/compiler.ts:105](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L105)
+Defined in: [browser-compiler/src/compiler.ts:105](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L105)
 
 Simulated environment variables for interpolation.
 When provided, ${VAR} and ${VAR:-default} syntax in source files
@@ -48,7 +48,7 @@ will be replaced with values from this map.
 
 > `optional` **formatters?**: (`string` \| [`Formatter`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/Formatter/index.md) \| \{ `config?`: [`TargetConfig`](https://getpromptscript.dev/api-reference/browser-compiler/src/interfaces/TargetConfig/index.md); `name`: `string`; \})[]
 
-Defined in: [browser-compiler/src/compiler.ts:89](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L89)
+Defined in: [browser-compiler/src/compiler.ts:89](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L89)
 
 Formatters to use (names, instances, or configs)
 
@@ -58,7 +58,7 @@ Formatters to use (names, instances, or configs)
 
 > **fs**: [`VirtualFileSystem`](https://getpromptscript.dev/api-reference/browser-compiler/src/classes/VirtualFileSystem/index.md)
 
-Defined in: [browser-compiler/src/compiler.ts:85](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L85)
+Defined in: [browser-compiler/src/compiler.ts:85](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L85)
 
 Virtual file system containing all files
 
@@ -68,7 +68,7 @@ Virtual file system containing all files
 
 > `optional` **logger?**: [`Logger`](https://getpromptscript.dev/api-reference/core/src/interfaces/Logger/index.md)
 
-Defined in: [browser-compiler/src/compiler.ts:95](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L95)
+Defined in: [browser-compiler/src/compiler.ts:95](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L95)
 
 Logger for verbose/debug output
 
@@ -78,7 +78,7 @@ Logger for verbose/debug output
 
 > `optional` **prettier?**: [`PrettierMarkdownOptions`](https://getpromptscript.dev/api-reference/core/src/interfaces/PrettierMarkdownOptions/index.md)
 
-Defined in: [browser-compiler/src/compiler.ts:93](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L93)
+Defined in: [browser-compiler/src/compiler.ts:93](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L93)
 
 Prettier formatting options for markdown output
 
@@ -88,7 +88,7 @@ Prettier formatting options for markdown output
 
 > `optional` **projectRoot?**: `string`
 
-Defined in: [browser-compiler/src/compiler.ts:99](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L99)
+Defined in: [browser-compiler/src/compiler.ts:99](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L99)
 
 Virtual project root containing .promptscript/scripts.
 
@@ -98,6 +98,6 @@ Virtual project root containing .promptscript/scripts.
 
 > `optional` **validator?**: [`ValidatorConfig`](https://getpromptscript.dev/api-reference/validator/src/interfaces/ValidatorConfig/index.md)
 
-Defined in: [browser-compiler/src/compiler.ts:87](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L87)
+Defined in: [browser-compiler/src/compiler.ts:87](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L87)
 
 Validator configuration

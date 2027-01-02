@@ -6,7 +6,7 @@
 
 # Interface: MultiImportOptions
 
-Defined in: [importer/src/multi-importer.ts:8](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/multi-importer.ts#L8)
+Defined in: [importer/src/multi-importer.ts:8](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/multi-importer.ts#L8)
 
 ## Extends
 
@@ -18,7 +18,7 @@ Defined in: [importer/src/multi-importer.ts:8](https://github.com/mrwogu/prompts
 
 > `optional` **blockFor?**: `Readonly`\<`Record`\<`string`, `string`\>\>
 
-Defined in: [importer/src/emitter.ts:256](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/emitter.ts#L256)
+Defined in: [importer/src/emitter.ts:256](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/emitter.ts#L256)
 
 Another block for the text of a block, when the project has that one in another shape
 
@@ -32,7 +32,7 @@ Another block for the text of a block, when the project has that one in another 
 
 > `optional` **onlyFor?**: `Readonly`\<`Record`\<`string`, readonly `string`[]\>\>
 
-Defined in: [importer/src/multi-importer.ts:10](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/multi-importer.ts#L10)
+Defined in: [importer/src/multi-importer.ts:10](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/multi-importer.ts#L10)
 
 The only targets which get a rule file of rulesync, by its path. The others go to all.
 
@@ -42,7 +42,7 @@ The only targets which get a rule file of rulesync, by its path. The others go t
 
 > **projectName**: `string`
 
-Defined in: [importer/src/emitter.ts:8](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/emitter.ts#L8)
+Defined in: [importer/src/emitter.ts:8](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/emitter.ts#L8)
 
 #### Inherited from
 
@@ -54,7 +54,7 @@ Defined in: [importer/src/emitter.ts:8](https://github.com/mrwogu/promptscript/b
 
 > `optional` **syntaxVersion?**: `string`
 
-Defined in: [importer/src/emitter.ts:254](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/emitter.ts#L254)
+Defined in: [importer/src/emitter.ts:254](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/emitter.ts#L254)
 
 #### Inherited from
 
@@ -66,7 +66,7 @@ Defined in: [importer/src/emitter.ts:254](https://github.com/mrwogu/promptscript
 
 > `optional` **takenGuards?**: readonly `string`[]
 
-Defined in: [importer/src/emitter.ts:258](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/emitter.ts#L258)
+Defined in: [importer/src/emitter.ts:258](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/emitter.ts#L258)
 
 Names of the `@guards` entries which the project already has
 

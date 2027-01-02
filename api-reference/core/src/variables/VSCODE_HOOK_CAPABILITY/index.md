@@ -8,4 +8,4 @@
 
 > `const` **VSCODE\_HOOK\_CAPABILITY**: [`HookCapability`](https://getpromptscript.dev/api-reference/core/src/interfaces/HookCapability/index.md)
 
-Defined in: [core/src/hook-capabilities.ts:324](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/hook-capabilities.ts#L324)
+Defined in: [core/src/hook-capabilities.ts:324](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/hook-capabilities.ts#L324)

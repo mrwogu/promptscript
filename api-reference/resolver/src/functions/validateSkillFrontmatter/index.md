@@ -8,7 +8,7 @@
 
 > **validateSkillFrontmatter**(`rawContent`, `options?`): [`SkillValidationResult`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/SkillValidationResult/index.md)
 
-Defined in: [resolver/src/skill-validation.ts:63](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/skill-validation.ts#L63)
+Defined in: [resolver/src/skill-validation.ts:63](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/skill-validation.ts#L63)
 
 Validate a SKILL.md frontmatter and body against the Agent Skills
 specification (see https://agentskills.io/specification) and PromptScript's

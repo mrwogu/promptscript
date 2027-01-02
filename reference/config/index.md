@@ -1486,7 +1486,9 @@ a new skill at the old path. At a terminal it asks about each one. It removes it
 confirm the question, and it asks again when the file changed in the meantime.
 `output.overwrite: true` keeps it too and warns. At the question about one file, "All" does not
 reach such a file, which is asked about on its own. `--force` is your yes for one run: it
-overwrites and removes these files. A directory in which you added, removed or changed a file
+overwrites and removes these files. While a compile keeps one file of such a directory with
+other content than the source, the whole directory stays `recovered`. A file which you add to
+it later is kept the same way. A directory in which you added, removed or changed a file
 is your own skill, so nothing removes its files, also not `--force`. There is one exception:
 when you removed only the `SKILL.md` and the other files are unchanged, a yes at the question
 or `--force` still removes the rest. A `--force` run which writes a skill of the same name

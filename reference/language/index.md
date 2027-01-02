@@ -2522,9 +2522,16 @@ code: {
 
 ### Template Expressions
 
-Use `{{variable}}` syntax to reference template parameters:
+Write `{{name}}` where a value should go. The value comes from another file: the one which uses this
+file with `@inherit` or `@use`, and gives the value in parentheses after the path.
+
+Here `base.prs` has two parameters. `projectName` has no default, so every file which uses `base.prs`
+must give it. `port` has the default `3000`, so it can be left out:
+
+<!-- playground-link-file: base.prs -->
 
 ```promptscript
+# base.prs
 @meta {
   id: "template-example"
   syntax: "1.0.0"
@@ -2546,13 +2553,30 @@ Use `{{variable}}` syntax to reference template parameters:
 }
 ```
 
+`project.prs` uses it and gives the name of the project:
+
+```promptscript
+# project.prs
+@meta {
+  id: "shop"
+  syntax: "1.0.0"
+}
+
+@inherit ./base(projectName: "Shop")
+```
+
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEgOZKNhgBaIqXIx5YiXACe7DIVnyAjBQAMVneMGZqpOLNF2JNZgCsYjLADlSGFk4LGoIVgBzXQl7ZmosWVYAVxIAIxhqQQBeQQBmSwLogF8xEtYxbmlOLAgsfWFonRBbCQBNZiTBDGoYQQB3OIBrcIjBNmFgD29fAL4ioopG5uXSsQqWdiIsBrspnwSJvZnA+eipGAA3AGUMi4zTEBwsLDREAHo3qGZGDCgcZhCiGAkziWFOzVYRRARQAugxqtR9PgNEoYFRaCAGHdaBA2PgzNCgA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAENzAFYxGWKrQA6rAAIkYWDL2BTevCABNEvCSDg5maHSt5wAnuwyEtOgIwUADA6OsAvlKnSIrHDGoQsvBQA9ABGGHAwABQCwqIAcqQw1iAAyvqGIACUIC506Nh4iCBhEeL0TGwcXEV8JTBlHnIKSsYayRxkUNgwALREpOQwzqpmFlbaIHaO9sP8GNSkcFrKrKqqMSJYCXJacFh+rADmxuvM1FharACuJCG+vAC8vADM9m-Gbq7uMhqcWP6mFqrCZGEDGACazCuvHmMF4AHczgBrLyHXhsJTADbxRIuFwUYyg5yfDwsdhEAIrdbUISbZZYmmxLa4z6qdQwABuKV8HN8yRwWCwaEQQSCUGYjAwUH0e0QwCxZyweOJOQAugw-tRTPh+p16jRyrzaBA2PgbDkgA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
 
-Template expressions are resolved during inheritance resolution when parameters are bound.
+Compile `project.prs`, not `base.prs`. The result says "You are working on Shop." and has the port
+`3000`.
+
+When you compile `base.prs` alone, no file gives the values. Then `{{projectName}}` and also
+`{{port}}` stay in the result as they are written. From syntax `1.6.0` you get the warning
+[PS045](https://getpromptscript.dev/reference/diagnostics/index.md#ps045) for them.
 
 A dotted name such as `{{input.name}}` is never a template variable. Template
 resolution leaves it untouched, which keeps runtime slots in `@prompts` text

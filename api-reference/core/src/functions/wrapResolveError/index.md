@@ -8,7 +8,7 @@
 
 > **wrapResolveError**(`error`, `message`, `location?`): [`ResolveError`](https://getpromptscript.dev/api-reference/core/src/classes/ResolveError/index.md)
 
-Defined in: [core/src/errors/resolve.ts:33](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/errors/resolve.ts#L33)
+Defined in: [core/src/errors/resolve.ts:33](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/errors/resolve.ts#L33)
 
 A resolve error with a message of its own for an error from below. It keeps the code of that
 error, its location when it has one, and the error itself as the cause. A parse error is

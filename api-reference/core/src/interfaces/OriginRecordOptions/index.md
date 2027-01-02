@@ -6,7 +6,7 @@
 
 # Interface: OriginRecordOptions
 
-Defined in: [core/src/file-origin.ts:104](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/file-origin.ts#L104)
+Defined in: [core/src/file-origin.ts:104](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/file-origin.ts#L104)
 
 Settings of an [OriginRecord](https://getpromptscript.dev/api-reference/core/src/classes/OriginRecord/index.md). Every directory and file is an absolute or virtual path.
 
@@ -16,7 +16,7 @@ Settings of an [OriginRecord](https://getpromptscript.dev/api-reference/core/src
 
 > `optional` **fetchedDirectories?**: readonly `string`[]
 
-Defined in: [core/src/file-origin.ts:117](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/file-origin.ts#L117)
+Defined in: [core/src/file-origin.ts:117](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/file-origin.ts#L117)
 
 Directories of fetched repositories. A file there is unknown until its repository is
 
@@ -26,7 +26,7 @@ Directories of fetched repositories. A file there is unknown until its repositor
 
 > `optional` **projectRoot?**: `string`
 
-Defined in: [core/src/file-origin.ts:106](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/file-origin.ts#L106)
+Defined in: [core/src/file-origin.ts:106](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/file-origin.ts#L106)
 
 Root of the project, for the paths of local files
 
@@ -36,7 +36,7 @@ Root of the project, for the paths of local files
 
 > `optional` **registries?**: [`RegistriesConfig`](https://getpromptscript.dev/api-reference/core/src/type-aliases/RegistriesConfig/index.md)
 
-Defined in: [core/src/file-origin.ts:108](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/file-origin.ts#L108)
+Defined in: [core/src/file-origin.ts:108](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/file-origin.ts#L108)
 
 Aliases of the effective config, for a policy which carries no scope
 
@@ -46,7 +46,7 @@ Aliases of the effective config, for a policy which carries no scope
 
 > `optional` **registryDirectory?**: `string`
 
-Defined in: [core/src/file-origin.ts:113](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/file-origin.ts#L113)
+Defined in: [core/src/file-origin.ts:113](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/file-origin.ts#L113)
 
 Root of the configured registry. An empty string is the virtual registry, whose files
 start with `@`.
@@ -57,7 +57,7 @@ start with `@`.
 
 > `optional` **registryRepository?**: `object`
 
-Defined in: [core/src/file-origin.ts:115](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/file-origin.ts#L115)
+Defined in: [core/src/file-origin.ts:115](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/file-origin.ts#L115)
 
 The Git repository the configured registry is a checkout of
 

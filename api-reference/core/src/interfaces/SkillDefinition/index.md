@@ -6,7 +6,7 @@
 
 # Interface: SkillDefinition
 
-Defined in: [core/src/types/ast.ts:782](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L782)
+Defined in: [core/src/types/ast.ts:782](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L782)
 
 Typed representation of a skill in the
 
@@ -23,7 +23,7 @@ This interface provides typed access for skill-specific properties.
 
 > `optional` **agent?**: `string`
 
-Defined in: [core/src/types/ast.ts:800](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L800)
+Defined in: [core/src/types/ast.ts:800](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L800)
 
 Agent to use
 
@@ -33,7 +33,7 @@ Agent to use
 
 > `optional` **allowedTools?**: `string`[]
 
-Defined in: [core/src/types/ast.ts:794](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L794)
+Defined in: [core/src/types/ast.ts:794](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L794)
 
 Allowed tools
 
@@ -43,7 +43,7 @@ Allowed tools
 
 > `optional` **composedFrom?**: [`ComposedPhase`](https://getpromptscript.dev/api-reference/core/src/interfaces/ComposedPhase/index.md)[]
 
-Defined in: [core/src/types/ast.ts:812](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L812)
+Defined in: [core/src/types/ast.ts:812](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L812)
 
 Metadata about composed phases (set by resolver, not by user)
 
@@ -53,7 +53,7 @@ Metadata about composed phases (set by resolver, not by user)
 
 > `optional` **content?**: `string` \| [`TextContent`](https://getpromptscript.dev/api-reference/core/src/interfaces/TextContent/index.md)
 
-Defined in: [core/src/types/ast.ts:786](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L786)
+Defined in: [core/src/types/ast.ts:786](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L786)
 
 Skill content/instructions
 
@@ -63,7 +63,7 @@ Skill content/instructions
 
 > `optional` **context?**: `string`
 
-Defined in: [core/src/types/ast.ts:798](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L798)
+Defined in: [core/src/types/ast.ts:798](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L798)
 
 Context mode
 
@@ -73,7 +73,7 @@ Context mode
 
 > **description**: `string`
 
-Defined in: [core/src/types/ast.ts:784](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L784)
+Defined in: [core/src/types/ast.ts:784](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L784)
 
 Skill description (required)
 
@@ -83,7 +83,7 @@ Skill description (required)
 
 > `optional` **disableModelInvocation?**: `boolean`
 
-Defined in: [core/src/types/ast.ts:796](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L796)
+Defined in: [core/src/types/ast.ts:796](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L796)
 
 Disable model invocation
 
@@ -93,7 +93,7 @@ Disable model invocation
 
 > `optional` **examples?**: `Record`\<`string`, [`ExampleDefinition`](https://getpromptscript.dev/api-reference/core/src/interfaces/ExampleDefinition/index.md)\>
 
-Defined in: [core/src/types/ast.ts:808](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L808)
+Defined in: [core/src/types/ast.ts:808](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L808)
 
 Structured examples for few-shot prompting
 
@@ -103,7 +103,7 @@ Structured examples for few-shot prompting
 
 > `optional` **inputs?**: `Record`\<`string`, [`SkillContractField`](https://getpromptscript.dev/api-reference/core/src/interfaces/SkillContractField/index.md)\>
 
-Defined in: [core/src/types/ast.ts:804](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L804)
+Defined in: [core/src/types/ast.ts:804](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L804)
 
 Runtime inputs the skill expects
 
@@ -113,7 +113,7 @@ Runtime inputs the skill expects
 
 > `optional` **outputs?**: `Record`\<`string`, [`SkillContractField`](https://getpromptscript.dev/api-reference/core/src/interfaces/SkillContractField/index.md)\>
 
-Defined in: [core/src/types/ast.ts:806](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L806)
+Defined in: [core/src/types/ast.ts:806](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L806)
 
 Outputs the skill produces
 
@@ -123,7 +123,7 @@ Outputs the skill produces
 
 > `optional` **params?**: [`ParamDefinition`](https://getpromptscript.dev/api-reference/core/src/interfaces/ParamDefinition/index.md)[]
 
-Defined in: [core/src/types/ast.ts:788](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L788)
+Defined in: [core/src/types/ast.ts:788](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L788)
 
 Template parameters for parameterization
 
@@ -133,7 +133,7 @@ Template parameters for parameterization
 
 > `optional` **references?**: `string`[]
 
-Defined in: [core/src/types/ast.ts:810](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L810)
+Defined in: [core/src/types/ast.ts:810](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L810)
 
 Reference files attached to skill context (paths resolved by resolver)
 
@@ -143,7 +143,7 @@ Reference files attached to skill context (paths resolved by resolver)
 
 > `optional` **requires?**: `string`[]
 
-Defined in: [core/src/types/ast.ts:802](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L802)
+Defined in: [core/src/types/ast.ts:802](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L802)
 
 Skills that must exist for this skill to work
 
@@ -153,7 +153,7 @@ Skills that must exist for this skill to work
 
 > `optional` **trigger?**: `string`
 
-Defined in: [core/src/types/ast.ts:790](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L790)
+Defined in: [core/src/types/ast.ts:790](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L790)
 
 Trigger phrases
 
@@ -163,6 +163,6 @@ Trigger phrases
 
 > `optional` **userInvocable?**: `boolean`
 
-Defined in: [core/src/types/ast.ts:792](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L792)
+Defined in: [core/src/types/ast.ts:792](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L792)
 
 Whether user can invoke directly

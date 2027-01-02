@@ -6,7 +6,7 @@
 
 # Interface: GitCacheManagerOptions
 
-Defined in: [resolver/src/git-cache-manager.ts:53](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-cache-manager.ts#L53)
+Defined in: [resolver/src/git-cache-manager.ts:53](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/git-cache-manager.ts#L53)
 
 Options for GitCacheManager.
 
@@ -16,7 +16,7 @@ Options for GitCacheManager.
 
 > `optional` **cacheDir?**: `string`
 
-Defined in: [resolver/src/git-cache-manager.ts:58](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-cache-manager.ts#L58)
+Defined in: [resolver/src/git-cache-manager.ts:58](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/git-cache-manager.ts#L58)
 
 Base directory for cache storage.
 Defaults to ~/.promptscript/.cache/git
@@ -27,7 +27,7 @@ Defaults to ~/.promptscript/.cache/git
 
 > `optional` **ttl?**: `number`
 
-Defined in: [resolver/src/git-cache-manager.ts:65](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-cache-manager.ts#L65)
+Defined in: [resolver/src/git-cache-manager.ts:65](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/git-cache-manager.ts#L65)
 
 Time-to-live in milliseconds for cached entries.
 After this time, the cache is considered stale.

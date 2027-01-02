@@ -6,7 +6,7 @@
 
 # Interface: FormatValidationOptions
 
-Defined in: [validator/src/format.ts:6](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/format.ts#L6)
+Defined in: [validator/src/format.ts:6](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/format.ts#L6)
 
 Options for formatting validation messages.
 
@@ -16,7 +16,7 @@ Options for formatting validation messages.
 
 > `optional` **color?**: `boolean`
 
-Defined in: [validator/src/format.ts:8](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/format.ts#L8)
+Defined in: [validator/src/format.ts:8](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/format.ts#L8)
 
 Include color codes (ANSI)
 
@@ -26,7 +26,7 @@ Include color codes (ANSI)
 
 > `optional` **includeRuleId?**: `boolean`
 
-Defined in: [validator/src/format.ts:10](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/format.ts#L10)
+Defined in: [validator/src/format.ts:10](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/format.ts#L10)
 
 Include rule ID in output
 
@@ -36,6 +36,6 @@ Include rule ID in output
 
 > `optional` **includeSuggestions?**: `boolean`
 
-Defined in: [validator/src/format.ts:12](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/format.ts#L12)
+Defined in: [validator/src/format.ts:12](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/format.ts#L12)
 
 Include suggestions

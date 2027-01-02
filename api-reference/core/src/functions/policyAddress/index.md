@@ -8,7 +8,7 @@
 
 > **policyAddress**(`entry`): `string`
 
-Defined in: [core/src/file-origin.ts:74](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/file-origin.ts#L74)
+Defined in: [core/src/file-origin.ts:74](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/file-origin.ts#L74)
 
 The address an entry of a policy, or a URL of its config, names. Text without a scheme,
 such as `github.com/company/standards`, is a network address there.

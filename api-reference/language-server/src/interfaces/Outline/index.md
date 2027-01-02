@@ -6,7 +6,7 @@
 
 # Interface: Outline
 
-Defined in: [language-server/src/outline.ts:15](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/outline.ts#L15)
+Defined in: [language-server/src/outline.ts:15](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/outline.ts#L15)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [language-server/src/outline.ts:15](https://github.com/mrwogu/prompt
 
 > **complete**: `boolean`
 
-Defined in: [language-server/src/outline.ts:18](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/outline.ts#L18)
+Defined in: [language-server/src/outline.ts:18](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/outline.ts#L18)
 
 False when the text has errors, so parts of the outline can be missing.
 
@@ -24,4 +24,4 @@ False when the text has errors, so parts of the outline can be missing.
 
 > **symbols**: `DocumentSymbol`[]
 
-Defined in: [language-server/src/outline.ts:16](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/outline.ts#L16)
+Defined in: [language-server/src/outline.ts:16](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/outline.ts#L16)

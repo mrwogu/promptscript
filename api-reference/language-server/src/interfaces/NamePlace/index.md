@@ -6,7 +6,7 @@
 
 # Interface: NamePlace
 
-Defined in: [language-server/src/navigation.ts:20](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/navigation.ts#L20)
+Defined in: [language-server/src/navigation.ts:20](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/navigation.ts#L20)
 
 A name in the text: where it is written, and what it stands for.
 
@@ -20,7 +20,7 @@ A name in the text: where it is written, and what it stands for.
 
 > `readonly` **end**: `number`
 
-Defined in: [parser/src/ranges.ts:11](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/ranges.ts#L11)
+Defined in: [parser/src/ranges.ts:11](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/ranges.ts#L11)
 
 #### Inherited from
 
@@ -32,7 +32,7 @@ Defined in: [parser/src/ranges.ts:11](https://github.com/mrwogu/promptscript/blo
 
 > `readonly` **isDefinition**: `boolean`
 
-Defined in: [language-server/src/navigation.ts:26](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/navigation.ts#L26)
+Defined in: [language-server/src/navigation.ts:26](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/navigation.ts#L26)
 
 False in the target of `@extend` and `@override`.
 
@@ -42,7 +42,7 @@ False in the target of `@extend` and `@override`.
 
 > `readonly` **key**: `number`
 
-Defined in: [language-server/src/navigation.ts:22](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/navigation.ts#L22)
+Defined in: [language-server/src/navigation.ts:22](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/navigation.ts#L22)
 
 The same for each place of one block, field or alias.
 
@@ -52,7 +52,7 @@ The same for each place of one block, field or alias.
 
 > `readonly` `optional` **parent?**: `number`
 
-Defined in: [language-server/src/navigation.ts:24](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/navigation.ts#L24)
+Defined in: [language-server/src/navigation.ts:24](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/navigation.ts#L24)
 
 The key of the block or field around a definition.
 
@@ -62,7 +62,7 @@ The key of the block or field around a definition.
 
 > `readonly` **start**: `number`
 
-Defined in: [parser/src/ranges.ts:10](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/ranges.ts#L10)
+Defined in: [parser/src/ranges.ts:10](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/ranges.ts#L10)
 
 #### Inherited from
 

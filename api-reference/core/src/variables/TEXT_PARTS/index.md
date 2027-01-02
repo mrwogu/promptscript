@@ -8,7 +8,7 @@
 
 > `const` **TEXT\_PARTS**: unique `symbol`
 
-Defined in: [core/src/types/source.ts:5](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/source.ts#L5)
+Defined in: [core/src/types/source.ts:5](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/source.ts#L5)
 
 Key of the parts of a joined text. It is a symbol, so that no output which
 prints a position can print the parts, while copies of a position keep them.

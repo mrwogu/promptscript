@@ -6,7 +6,7 @@
 
 # Interface: TargetConfig
 
-Defined in: [browser-compiler/src/compiler.ts:56](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L56)
+Defined in: [browser-compiler/src/compiler.ts:56](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L56)
 
 Configuration for a single target.
 
@@ -16,7 +16,7 @@ Configuration for a single target.
 
 > `optional` **convention?**: `string`
 
-Defined in: [browser-compiler/src/compiler.ts:62](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L62)
+Defined in: [browser-compiler/src/compiler.ts:62](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L62)
 
 Output convention ('xml', 'markdown', or custom name)
 
@@ -26,7 +26,7 @@ Output convention ('xml', 'markdown', or custom name)
 
 > `optional` **enabled?**: `boolean`
 
-Defined in: [browser-compiler/src/compiler.ts:58](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L58)
+Defined in: [browser-compiler/src/compiler.ts:58](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L58)
 
 Whether this target is enabled
 
@@ -36,7 +36,7 @@ Whether this target is enabled
 
 > `optional` **excludeAgents?**: `string`[]
 
-Defined in: [browser-compiler/src/compiler.ts:77](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L77)
+Defined in: [browser-compiler/src/compiler.ts:77](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L77)
 
 Agent names never emitted for this target
 
@@ -46,7 +46,7 @@ Agent names never emitted for this target
 
 > `optional` **includeAgents?**: `boolean` \| `string`[]
 
-Defined in: [browser-compiler/src/compiler.ts:75](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L75)
+Defined in: [browser-compiler/src/compiler.ts:75](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L75)
 
 Controls which agents are emitted for this target
 
@@ -56,7 +56,7 @@ Controls which agents are emitted for this target
 
 > `optional` **includeSkills?**: `boolean` \| `string`[]
 
-Defined in: [browser-compiler/src/compiler.ts:73](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L73)
+Defined in: [browser-compiler/src/compiler.ts:73](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L73)
 
 Controls which skills are emitted for this target
 
@@ -66,7 +66,7 @@ Controls which skills are emitted for this target
 
 > `optional` **output?**: `string`
 
-Defined in: [browser-compiler/src/compiler.ts:60](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L60)
+Defined in: [browser-compiler/src/compiler.ts:60](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L60)
 
 Custom output path
 
@@ -76,7 +76,7 @@ Custom output path
 
 > `optional` **rulesMode?**: [`FactoryRulesMode`](https://getpromptscript.dev/api-reference/core/src/type-aliases/FactoryRulesMode/index.md)
 
-Defined in: [browser-compiler/src/compiler.ts:69](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L69)
+Defined in: [browser-compiler/src/compiler.ts:69](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L69)
 
 Factory always-on rules output mode.
 Split mode requires Factory's `multifile` or `full` version.
@@ -87,7 +87,7 @@ Split mode requires Factory's `multifile` or `full` version.
 
 > `optional` **skillBaseDir?**: `string`
 
-Defined in: [browser-compiler/src/compiler.ts:71](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L71)
+Defined in: [browser-compiler/src/compiler.ts:71](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L71)
 
 Custom base directory for generated skill files
 
@@ -97,6 +97,6 @@ Custom base directory for generated skill files
 
 > `optional` **version?**: `string`
 
-Defined in: [browser-compiler/src/compiler.ts:64](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/browser-compiler/src/compiler.ts#L64)
+Defined in: [browser-compiler/src/compiler.ts:64](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/browser-compiler/src/compiler.ts#L64)
 
 Target version or format variant

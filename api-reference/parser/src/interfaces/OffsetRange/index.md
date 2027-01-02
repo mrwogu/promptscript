@@ -6,7 +6,7 @@
 
 # Interface: OffsetRange
 
-Defined in: [parser/src/ranges.ts:9](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/ranges.ts#L9)
+Defined in: [parser/src/ranges.ts:9](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/ranges.ts#L9)
 
 A part of the source. Both ends are 0-based offsets in UTF-16 code units, as the index of a
 JavaScript string, and `end` is not included. They count a byte order mark and each character
@@ -24,7 +24,7 @@ of a CRLF.
 
 > `readonly` **end**: `number`
 
-Defined in: [parser/src/ranges.ts:11](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/ranges.ts#L11)
+Defined in: [parser/src/ranges.ts:11](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/ranges.ts#L11)
 
 ***
 
@@ -32,4 +32,4 @@ Defined in: [parser/src/ranges.ts:11](https://github.com/mrwogu/promptscript/blo
 
 > `readonly` **start**: `number`
 
-Defined in: [parser/src/ranges.ts:10](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/ranges.ts#L10)
+Defined in: [parser/src/ranges.ts:10](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/ranges.ts#L10)

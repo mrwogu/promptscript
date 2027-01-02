@@ -6,7 +6,7 @@
 
 # Interface: ImportResult
 
-Defined in: [importer/src/importer.ts:17](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/importer.ts#L17)
+Defined in: [importer/src/importer.ts:17](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/importer.ts#L17)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [importer/src/importer.ts:17](https://github.com/mrwogu/promptscript
 
 > **prsContent**: `string`
 
-Defined in: [importer/src/importer.ts:18](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/importer.ts#L18)
+Defined in: [importer/src/importer.ts:18](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/importer.ts#L18)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [importer/src/importer.ts:18](https://github.com/mrwogu/promptscript
 
 > **sections**: [`ScoredSection`](https://getpromptscript.dev/api-reference/importer/src/interfaces/ScoredSection/index.md)[]
 
-Defined in: [importer/src/importer.ts:20](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/importer.ts#L20)
+Defined in: [importer/src/importer.ts:20](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/importer.ts#L20)
 
 ***
 
@@ -30,7 +30,7 @@ Defined in: [importer/src/importer.ts:20](https://github.com/mrwogu/promptscript
 
 > **totalConfidence**: `number`
 
-Defined in: [importer/src/importer.ts:21](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/importer.ts#L21)
+Defined in: [importer/src/importer.ts:21](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/importer.ts#L21)
 
 ***
 
@@ -38,7 +38,7 @@ Defined in: [importer/src/importer.ts:21](https://github.com/mrwogu/promptscript
 
 > **warnings**: `string`[]
 
-Defined in: [importer/src/importer.ts:22](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/importer.ts#L22)
+Defined in: [importer/src/importer.ts:22](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/importer.ts#L22)
 
 ***
 
@@ -46,4 +46,4 @@ Defined in: [importer/src/importer.ts:22](https://github.com/mrwogu/promptscript
 
 > **yamlConfig**: `string`
 
-Defined in: [importer/src/importer.ts:19](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/importer.ts#L19)
+Defined in: [importer/src/importer.ts:19](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/importer.ts#L19)

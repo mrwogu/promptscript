@@ -6,7 +6,7 @@
 
 # Interface: ValidatorTarget
 
-Defined in: [validator/src/types.ts:103](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L103)
+Defined in: [validator/src/types.ts:103](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L103)
 
 A target which the project compiles, with the filters of its config.
 
@@ -16,7 +16,7 @@ A target which the project compiles, with the filters of its config.
 
 > `optional` **excludeAgents?**: `string`[]
 
-Defined in: [validator/src/types.ts:111](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L111)
+Defined in: [validator/src/types.ts:111](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L111)
 
 `excludeAgents` of the target
 
@@ -26,7 +26,7 @@ Defined in: [validator/src/types.ts:111](https://github.com/mrwogu/promptscript/
 
 > `optional` **includeAgents?**: `boolean` \| `string`[]
 
-Defined in: [validator/src/types.ts:109](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L109)
+Defined in: [validator/src/types.ts:109](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L109)
 
 `includeAgents` of the target
 
@@ -36,7 +36,7 @@ Defined in: [validator/src/types.ts:109](https://github.com/mrwogu/promptscript/
 
 > `optional` **includeSkills?**: `boolean` \| `string`[]
 
-Defined in: [validator/src/types.ts:107](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L107)
+Defined in: [validator/src/types.ts:107](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L107)
 
 `includeSkills` of the target
 
@@ -46,6 +46,6 @@ Defined in: [validator/src/types.ts:107](https://github.com/mrwogu/promptscript/
 
 > **name**: `string`
 
-Defined in: [validator/src/types.ts:105](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/types.ts#L105)
+Defined in: [validator/src/types.ts:105](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/types.ts#L105)
 
 Target name from promptscript.yaml

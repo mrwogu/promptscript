@@ -6,7 +6,7 @@
 
 # Interface: TextCopy
 
-Defined in: [core/src/types/source.ts:48](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/source.ts#L48)
+Defined in: [core/src/types/source.ts:48](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/source.ts#L48)
 
 `length` characters at `at` of a text which repeat the value held at `loc`.
 
@@ -16,7 +16,7 @@ Defined in: [core/src/types/source.ts:48](https://github.com/mrwogu/promptscript
 
 > `readonly` **at**: `number`
 
-Defined in: [core/src/types/source.ts:49](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/source.ts#L49)
+Defined in: [core/src/types/source.ts:49](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/source.ts#L49)
 
 ***
 
@@ -24,7 +24,7 @@ Defined in: [core/src/types/source.ts:49](https://github.com/mrwogu/promptscript
 
 > `readonly` **length**: `number`
 
-Defined in: [core/src/types/source.ts:50](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/source.ts#L50)
+Defined in: [core/src/types/source.ts:50](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/source.ts#L50)
 
 ***
 
@@ -32,4 +32,4 @@ Defined in: [core/src/types/source.ts:50](https://github.com/mrwogu/promptscript
 
 > `readonly` **loc**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/source.ts:51](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/source.ts#L51)
+Defined in: [core/src/types/source.ts:51](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/source.ts#L51)

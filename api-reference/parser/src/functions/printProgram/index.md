@@ -8,7 +8,7 @@
 
 > **printProgram**(`program`, `comments?`): `string`
 
-Defined in: [parser/src/printer.ts:845](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/printer.ts#L845)
+Defined in: [parser/src/printer.ts:845](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/printer.ts#L845)
 
 Print a parsed program as canonical `.prs` source (2-space indent), in the
 order the author wrote it.

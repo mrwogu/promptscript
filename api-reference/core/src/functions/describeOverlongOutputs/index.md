@@ -8,7 +8,7 @@
 
 > **describeOverlongOutputs**(`__namedParameters`): `object`[]
 
-Defined in: [core/src/output-plan.ts:515](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L515)
+Defined in: [core/src/output-plan.ts:515](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L515)
 
 What `PS4002` says about each file which is longer than the tool of a target reads,
 or was cut by a formatter to fit that limit.

@@ -6,7 +6,7 @@
 
 # Interface: Registry
 
-Defined in: [resolver/src/registry.ts:11](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L11)
+Defined in: [resolver/src/registry.ts:11](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L11)
 
 Registry interface for fetching PromptScript files.
 
@@ -16,7 +16,7 @@ Registry interface for fetching PromptScript files.
 
 > **exists**(`path`): `Promise`\<`boolean`\>
 
-Defined in: [resolver/src/registry.ts:28](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L28)
+Defined in: [resolver/src/registry.ts:28](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L28)
 
 Check if a file exists in the registry.
 
@@ -44,7 +44,7 @@ When the registry cannot be read, so that nobody takes this for a missing file
 
 > **fetch**(`path`): `Promise`\<`string`\>
 
-Defined in: [resolver/src/registry.ts:19](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L19)
+Defined in: [resolver/src/registry.ts:19](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L19)
 
 Fetch the content of a file from the registry.
 
@@ -72,7 +72,7 @@ FileNotFoundError if the file doesn't exist
 
 > **list**(`path`): `Promise`\<`string`[]\>
 
-Defined in: [resolver/src/registry.ts:37](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L37)
+Defined in: [resolver/src/registry.ts:37](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L37)
 
 List files in a directory.
 

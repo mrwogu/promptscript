@@ -6,7 +6,7 @@
 
 # Interface: Logger
 
-Defined in: [core/src/logger.ts:21](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/logger.ts#L21)
+Defined in: [core/src/logger.ts:21](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/logger.ts#L21)
 
 Logger interface for verbose/debug output during compilation.
 
@@ -32,7 +32,7 @@ const compiler = new Compiler({ logger });
 
 > **debug**(`message`): `void`
 
-Defined in: [core/src/logger.ts:32](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/logger.ts#L32)
+Defined in: [core/src/logger.ts:32](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/logger.ts#L32)
 
 Log debug message.
 Shown only with --debug flag.
@@ -53,7 +53,7 @@ Shown only with --debug flag.
 
 > **verbose**(`message`): `void`
 
-Defined in: [core/src/logger.ts:26](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/logger.ts#L26)
+Defined in: [core/src/logger.ts:26](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/logger.ts#L26)
 
 Log verbose message.
 Shown with --verbose and --debug flags.
@@ -74,7 +74,7 @@ Shown with --verbose and --debug flags.
 
 > **warn**(`message`): `void`
 
-Defined in: [core/src/logger.ts:37](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/logger.ts#L37)
+Defined in: [core/src/logger.ts:37](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/logger.ts#L37)
 
 Log warning message. Always shown regardless of verbosity flags.
 
@@ -94,7 +94,7 @@ Log warning message. Always shown regardless of verbosity flags.
 
 > `optional` **warnAt**(`message`, `location`): `void`
 
-Defined in: [core/src/logger.ts:43](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/logger.ts#L43)
+Defined in: [core/src/logger.ts:43](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/logger.ts#L43)
 
 Log a warning about a place in a file, instead of `warn`. The message is the same one. A
 logger without this method gets the warning by `warn`.

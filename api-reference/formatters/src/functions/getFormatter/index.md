@@ -8,7 +8,7 @@
 
 > **getFormatter**(`name`): [`Formatter`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/Formatter/index.md)
 
-Defined in: [formatters/src/standalone.ts:99](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/standalone.ts#L99)
+Defined in: [formatters/src/standalone.ts:99](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/standalone.ts#L99)
 
 Get a formatter instance by name.
 

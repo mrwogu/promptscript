@@ -6,7 +6,7 @@
 
 # Interface: ImportPlace
 
-Defined in: [language-server/src/navigation.ts:30](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/navigation.ts#L30)
+Defined in: [language-server/src/navigation.ts:30](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/navigation.ts#L30)
 
 The path of an `@use` or `@inherit`.
 
@@ -20,7 +20,7 @@ The path of an `@use` or `@inherit`.
 
 > `readonly` **end**: `number`
 
-Defined in: [parser/src/ranges.ts:11](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/ranges.ts#L11)
+Defined in: [parser/src/ranges.ts:11](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/ranges.ts#L11)
 
 #### Inherited from
 
@@ -32,7 +32,7 @@ Defined in: [parser/src/ranges.ts:11](https://github.com/mrwogu/promptscript/blo
 
 > `readonly` **path**: `object`
 
-Defined in: [language-server/src/navigation.ts:31](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/navigation.ts#L31)
+Defined in: [language-server/src/navigation.ts:31](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/navigation.ts#L31)
 
 #### isRelative
 
@@ -118,7 +118,7 @@ Version constraint
 
 > `readonly` **start**: `number`
 
-Defined in: [parser/src/ranges.ts:10](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/ranges.ts#L10)
+Defined in: [parser/src/ranges.ts:10](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/ranges.ts#L10)
 
 #### Inherited from
 

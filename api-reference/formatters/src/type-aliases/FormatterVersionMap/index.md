@@ -8,7 +8,7 @@
 
 > **FormatterVersionMap** = `Readonly`\<`Record`\<`string`, [`FormatterVersionInfo`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/FormatterVersionInfo/index.md)\>\>
 
-Defined in: [formatters/src/types.ts:216](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/types.ts#L216)
+Defined in: [formatters/src/types.ts:216](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/types.ts#L216)
 
 Version configuration map returned by getSupportedVersions().
 Maps version name to its configuration.

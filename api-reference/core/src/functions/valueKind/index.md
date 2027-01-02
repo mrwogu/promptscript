@@ -8,7 +8,7 @@
 
 > **valueKind**(`value`): `string`
 
-Defined in: [core/src/utils/shown-value.ts:63](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/utils/shown-value.ts#L63)
+Defined in: [core/src/utils/shown-value.ts:63](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/utils/shown-value.ts#L63)
 
 The kind of a value from a YAML file or a config, for a message which does not repeat it.
 

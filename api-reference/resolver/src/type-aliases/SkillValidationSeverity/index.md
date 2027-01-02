@@ -8,7 +8,7 @@
 
 > **SkillValidationSeverity** = `"error"` \| `"warning"`
 
-Defined in: [resolver/src/skill-validation.ts:12](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/skill-validation.ts#L12)
+Defined in: [resolver/src/skill-validation.ts:12](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/skill-validation.ts#L12)
 
 Severity of a skill validation issue.
 - `error`: violates the Agent Skills specification — must be fixed

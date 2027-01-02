@@ -8,7 +8,7 @@
 
 > **isApproverHandle**(`value`): `boolean`
 
-Defined in: [core/src/types/approval.ts:100](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/approval.ts#L100)
+Defined in: [core/src/types/approval.ts:100](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/approval.ts#L100)
 
 An approver handle: a [GIT\_HOST\_USER\_PATTERN](https://getpromptscript.dev/api-reference/core/src/variables/GIT_HOST_USER_PATTERN/index.md) user of at most [MAX\_APPROVER\_LENGTH](https://getpromptscript.dev/api-reference/core/src/variables/MAX_APPROVER_LENGTH/index.md) characters.
 

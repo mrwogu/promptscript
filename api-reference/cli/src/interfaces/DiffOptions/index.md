@@ -6,7 +6,7 @@
 
 # Interface: DiffOptions
 
-Defined in: [cli/src/types.ts:153](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L153)
+Defined in: [cli/src/types.ts:153](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/cli/src/types.ts#L153)
 
 Options for the diff command.
 
@@ -16,7 +16,7 @@ Options for the diff command.
 
 > `optional` **all?**: `boolean`
 
-Defined in: [cli/src/types.ts:161](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L161)
+Defined in: [cli/src/types.ts:161](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/cli/src/types.ts#L161)
 
 Show diff for all targets at once
 
@@ -26,7 +26,7 @@ Show diff for all targets at once
 
 > `optional` **build?**: `string`
 
-Defined in: [cli/src/types.ts:155](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L155)
+Defined in: [cli/src/types.ts:155](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/cli/src/types.ts#L155)
 
 Named build profile from config.builds
 
@@ -36,7 +36,7 @@ Named build profile from config.builds
 
 > `optional` **check?**: `boolean`
 
-Defined in: [cli/src/types.ts:165](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L165)
+Defined in: [cli/src/types.ts:165](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/cli/src/types.ts#L165)
 
 Exit with code 1 when a generated file is out of date
 
@@ -46,7 +46,7 @@ Exit with code 1 when a generated file is out of date
 
 > `optional` **color?**: `boolean`
 
-Defined in: [cli/src/types.ts:171](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L171)
+Defined in: [cli/src/types.ts:171](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/cli/src/types.ts#L171)
 
 Force colored output
 
@@ -56,7 +56,7 @@ Force colored output
 
 > `optional` **format?**: `"text"` \| `"json"`
 
-Defined in: [cli/src/types.ts:159](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L159)
+Defined in: [cli/src/types.ts:159](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/cli/src/types.ts#L159)
 
 Output format
 
@@ -66,7 +66,7 @@ Output format
 
 > `optional` **full?**: `boolean`
 
-Defined in: [cli/src/types.ts:163](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L163)
+Defined in: [cli/src/types.ts:163](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/cli/src/types.ts#L163)
 
 Show full diff without truncation
 
@@ -76,7 +76,7 @@ Show full diff without truncation
 
 > `optional` **includeContent?**: `boolean`
 
-Defined in: [cli/src/types.ts:167](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L167)
+Defined in: [cli/src/types.ts:167](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/cli/src/types.ts#L167)
 
 Include canonical output content in JSON reports
 
@@ -86,7 +86,7 @@ Include canonical output content in JSON reports
 
 > `optional` **pager?**: `boolean`
 
-Defined in: [cli/src/types.ts:169](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L169)
+Defined in: [cli/src/types.ts:169](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/cli/src/types.ts#L169)
 
 False with --no-pager (like git --no-pager)
 
@@ -96,6 +96,6 @@ False with --no-pager (like git --no-pager)
 
 > `optional` **target?**: `string`
 
-Defined in: [cli/src/types.ts:157](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/types.ts#L157)
+Defined in: [cli/src/types.ts:157](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/cli/src/types.ts#L157)
 
 Specific target to diff

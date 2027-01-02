@@ -6,7 +6,7 @@
 
 # Interface: TargetSettingsPermissions
 
-Defined in: [core/src/types/config.ts:217](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/config.ts#L217)
+Defined in: [core/src/types/config.ts:217](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/config.ts#L217)
 
 Permission rules for Claude Code project settings.
 
@@ -16,7 +16,7 @@ Permission rules for Claude Code project settings.
 
 > `optional` **allow?**: `string`[]
 
-Defined in: [core/src/types/config.ts:219](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/config.ts#L219)
+Defined in: [core/src/types/config.ts:219](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/config.ts#L219)
 
 Rules that are allowed without a prompt, e.g. `Bash(npm run test:*)`.
 
@@ -26,7 +26,7 @@ Rules that are allowed without a prompt, e.g. `Bash(npm run test:*)`.
 
 > `optional` **ask?**: `string`[]
 
-Defined in: [core/src/types/config.ts:223](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/config.ts#L223)
+Defined in: [core/src/types/config.ts:223](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/config.ts#L223)
 
 Rules that always ask for confirmation.
 
@@ -36,6 +36,6 @@ Rules that always ask for confirmation.
 
 > `optional` **deny?**: `string`[]
 
-Defined in: [core/src/types/config.ts:221](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/config.ts#L221)
+Defined in: [core/src/types/config.ts:221](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/config.ts#L221)
 
 Rules that are always denied, e.g. `Read(./.env)`.

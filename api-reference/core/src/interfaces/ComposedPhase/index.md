@@ -6,7 +6,7 @@
 
 # Interface: ComposedPhase
 
-Defined in: [core/src/types/ast.ts:819](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L819)
+Defined in: [core/src/types/ast.ts:819](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L819)
 
 Metadata about a composed phase in a skill.
 Set by the resolver during skill composition — not user-authored.
@@ -17,7 +17,7 @@ Set by the resolver during skill composition — not user-authored.
 
 > `optional` **alias?**: `string`
 
-Defined in: [core/src/types/ast.ts:829](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L829)
+Defined in: [core/src/types/ast.ts:829](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L829)
 
 Alias if
 
@@ -31,7 +31,7 @@ Alias if
 
 > **composedBlocks**: `string`[]
 
-Defined in: [core/src/types/ast.ts:843](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L843)
+Defined in: [core/src/types/ast.ts:843](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L843)
 
 Which context blocks were composed from this phase
 
@@ -41,7 +41,7 @@ Which context blocks were composed from this phase
 
 > `optional` **definitionLoc?**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/ast.ts:827](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L827)
+Defined in: [core/src/types/ast.ts:827](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L827)
 
 Source location of the composed child skill definition.
 
@@ -51,7 +51,7 @@ Source location of the composed child skill definition.
 
 > `optional` **hasTargetLists?**: `boolean`
 
-Defined in: [core/src/types/ast.ts:833](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L833)
+Defined in: [core/src/types/ast.ts:833](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L833)
 
 Whether the phase or the file which uses it has a syntax version with `onlyFor`
 
@@ -61,7 +61,7 @@ Whether the phase or the file which uses it has a syntax version with `onlyFor`
 
 > `optional` **inputs?**: `Record`\<`string`, [`SkillContractField`](https://getpromptscript.dev/api-reference/core/src/interfaces/SkillContractField/index.md)\>
 
-Defined in: [core/src/types/ast.ts:839](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L839)
+Defined in: [core/src/types/ast.ts:839](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L839)
 
 Extracted inputs contract (if defined)
 
@@ -71,7 +71,7 @@ Extracted inputs contract (if defined)
 
 > `optional` **loc?**: [`SourceLocation`](https://getpromptscript.dev/api-reference/core/src/interfaces/SourceLocation/index.md)
 
-Defined in: [core/src/types/ast.ts:825](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L825)
+Defined in: [core/src/types/ast.ts:825](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L825)
 
 Source location of the parent `@use` declaration.
 
@@ -81,7 +81,7 @@ Source location of the parent `@use` declaration.
 
 > **name**: `string`
 
-Defined in: [core/src/types/ast.ts:821](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L821)
+Defined in: [core/src/types/ast.ts:821](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L821)
 
 Phase name (alias or skill name)
 
@@ -91,7 +91,7 @@ Phase name (alias or skill name)
 
 > `optional` **onlyFor?**: `string`[]
 
-Defined in: [core/src/types/ast.ts:831](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L831)
+Defined in: [core/src/types/ast.ts:831](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L831)
 
 The `onlyFor` list of the phase, which the skill must have too
 
@@ -101,7 +101,7 @@ The `onlyFor` list of the phase, which the skill must have too
 
 > `optional` **outputs?**: `Record`\<`string`, [`SkillContractField`](https://getpromptscript.dev/api-reference/core/src/interfaces/SkillContractField/index.md)\>
 
-Defined in: [core/src/types/ast.ts:841](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L841)
+Defined in: [core/src/types/ast.ts:841](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L841)
 
 Extracted outputs contract (if defined)
 
@@ -111,7 +111,7 @@ Extracted outputs contract (if defined)
 
 > `optional` **phases?**: `ComposedPhase`[]
 
-Defined in: [core/src/types/ast.ts:835](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L835)
+Defined in: [core/src/types/ast.ts:835](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L835)
 
 The phases of the phase itself which have an `onlyFor` list, or a phase with one
 
@@ -121,7 +121,7 @@ The phases of the phase itself which have an `onlyFor` list, or a phase with one
 
 > `optional` **provenance?**: [`ProvenanceTrace`](https://getpromptscript.dev/api-reference/core/src/interfaces/ProvenanceTrace/index.md)
 
-Defined in: [core/src/types/ast.ts:837](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L837)
+Defined in: [core/src/types/ast.ts:837](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L837)
 
 Provenance trace resolved from the child skill.
 
@@ -131,6 +131,6 @@ Provenance trace resolved from the child skill.
 
 > **source**: `string`
 
-Defined in: [core/src/types/ast.ts:823](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/ast.ts#L823)
+Defined in: [core/src/types/ast.ts:823](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/ast.ts#L823)
 
 Source file path

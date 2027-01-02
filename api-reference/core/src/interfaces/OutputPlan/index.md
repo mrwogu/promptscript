@@ -6,7 +6,7 @@
 
 # Interface: OutputPlan
 
-Defined in: [core/src/output-plan.ts:166](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L166)
+Defined in: [core/src/output-plan.ts:166](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L166)
 
 Shared, filesystem-independent output plan.
 
@@ -20,7 +20,7 @@ consumer sees the plan.
 
 > **collisions**: [`OutputPlanCollision`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputPlanCollision/index.md)[]
 
-Defined in: [core/src/output-plan.ts:174](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L174)
+Defined in: [core/src/output-plan.ts:174](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L174)
 
 All collisions, in candidate traversal order.
 
@@ -30,7 +30,7 @@ All collisions, in candidate traversal order.
 
 > **files**: [`OutputPlanFile`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputPlanFile/index.md)[]
 
-Defined in: [core/src/output-plan.ts:168](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L168)
+Defined in: [core/src/output-plan.ts:168](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L168)
 
 Selected normalized files.
 
@@ -40,7 +40,7 @@ Selected normalized files.
 
 > **injected**: [`OutputPlanFile`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputPlanFile/index.md)[]
 
-Defined in: [core/src/output-plan.ts:182](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L182)
+Defined in: [core/src/output-plan.ts:182](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L182)
 
 Selected auto-injected files.
 
@@ -50,7 +50,7 @@ Selected auto-injected files.
 
 > **managedOutputDirectories**: `string`[]
 
-Defined in: [core/src/output-plan.ts:184](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L184)
+Defined in: [core/src/output-plan.ts:184](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L184)
 
 Convenience aliases for managed path consumers.
 
@@ -60,7 +60,7 @@ Convenience aliases for managed path consumers.
 
 > **managedOutputFiles**: `string`[]
 
-Defined in: [core/src/output-plan.ts:185](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L185)
+Defined in: [core/src/output-plan.ts:185](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L185)
 
 ***
 
@@ -68,7 +68,7 @@ Defined in: [core/src/output-plan.ts:185](https://github.com/mrwogu/promptscript
 
 > **managedPaths**: [`OutputPlanManagedPaths`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputPlanManagedPaths/index.md)
 
-Defined in: [core/src/output-plan.ts:178](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L178)
+Defined in: [core/src/output-plan.ts:178](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L178)
 
 Managed paths declared by selected files.
 
@@ -78,7 +78,7 @@ Managed paths declared by selected files.
 
 > `optional` **omittedManagedDirectories?**: [`OmittedManagedDirectory`](https://getpromptscript.dev/api-reference/core/src/interfaces/OmittedManagedDirectory/index.md)[]
 
-Defined in: [core/src/output-plan.ts:191](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L191)
+Defined in: [core/src/output-plan.ts:191](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L191)
 
 Managed directories of outputs that formatters omitted, with their owner.
 An omitted output writes nothing, but cleanup still needs its directory to remove files
@@ -90,7 +90,7 @@ the owner wrote earlier.
 
 > **outputs**: `Map`\<`string`, [`OutputPlanFile`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputPlanFile/index.md)\>
 
-Defined in: [core/src/output-plan.ts:170](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L170)
+Defined in: [core/src/output-plan.ts:170](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L170)
 
 Selected files indexed by normalized path.
 
@@ -100,7 +100,7 @@ Selected files indexed by normalized path.
 
 > **owners**: `Map`\<`string`, `string`\>
 
-Defined in: [core/src/output-plan.ts:172](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L172)
+Defined in: [core/src/output-plan.ts:172](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L172)
 
 Selected owner indexed by normalized path.
 
@@ -110,7 +110,7 @@ Selected owner indexed by normalized path.
 
 > `optional` **readLimits?**: [`OutputReadLimit`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputReadLimit/index.md)[]
 
-Defined in: [core/src/output-plan.ts:176](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L176)
+Defined in: [core/src/output-plan.ts:176](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L176)
 
 Files which a tool does not read further than a limit.
 
@@ -120,6 +120,6 @@ Files which a tool does not read further than a limit.
 
 > **resources**: [`OutputPlanFile`](https://getpromptscript.dev/api-reference/core/src/interfaces/OutputPlanFile/index.md)[]
 
-Defined in: [core/src/output-plan.ts:180](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/output-plan.ts#L180)
+Defined in: [core/src/output-plan.ts:180](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/output-plan.ts#L180)
 
 Selected nested resources.

@@ -6,7 +6,7 @@
 
 # Class: RegistryCache
 
-Defined in: [resolver/src/registry-cache.ts:146](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry-cache.ts#L146)
+Defined in: [resolver/src/registry-cache.ts:146](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry-cache.ts#L146)
 
 Hierarchical cache for registry imports.
 Layout: <baseDir>/checkouts/<host>/<owner>/<repo>/<folder of the version>/
@@ -18,7 +18,7 @@ Separate from the existing GitCacheManager flat hash cache.
 
 > **new RegistryCache**(`baseDir`): `RegistryCache`
 
-Defined in: [resolver/src/registry-cache.ts:147](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry-cache.ts#L147)
+Defined in: [resolver/src/registry-cache.ts:147](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry-cache.ts#L147)
 
 #### Parameters
 
@@ -36,7 +36,7 @@ Defined in: [resolver/src/registry-cache.ts:147](https://github.com/mrwogu/promp
 
 > **getCachePath**(`repoUrl`, `version`): `string`
 
-Defined in: [resolver/src/registry-cache.ts:149](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry-cache.ts#L149)
+Defined in: [resolver/src/registry-cache.ts:149](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry-cache.ts#L149)
 
 #### Parameters
 
@@ -58,7 +58,7 @@ Defined in: [resolver/src/registry-cache.ts:149](https://github.com/mrwogu/promp
 
 > **getMeta**(`repoUrl`, `version`): `Promise`\<`CacheMeta` \| `null`\>
 
-Defined in: [resolver/src/registry-cache.ts:193](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry-cache.ts#L193)
+Defined in: [resolver/src/registry-cache.ts:193](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry-cache.ts#L193)
 
 #### Parameters
 
@@ -80,7 +80,7 @@ Defined in: [resolver/src/registry-cache.ts:193](https://github.com/mrwogu/promp
 
 > **getTagsMeta**(`repoUrl`): `Promise`\<\{ `fetchedAt`: `number`; `tags`: `string`[]; \} \| `null`\>
 
-Defined in: [resolver/src/registry-cache.ts:204](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry-cache.ts#L204)
+Defined in: [resolver/src/registry-cache.ts:204](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry-cache.ts#L204)
 
 Get cached tag list for a repo (for semver range resolution)
 
@@ -100,7 +100,7 @@ Get cached tag list for a repo (for semver range resolution)
 
 > **has**(`repoUrl`, `version`): `Promise`\<`boolean`\>
 
-Defined in: [resolver/src/registry-cache.ts:163](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry-cache.ts#L163)
+Defined in: [resolver/src/registry-cache.ts:163](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry-cache.ts#L163)
 
 #### Parameters
 
@@ -122,7 +122,7 @@ Defined in: [resolver/src/registry-cache.ts:163](https://github.com/mrwogu/promp
 
 > **isStale**(`repoUrl`, `version`, `ttlMs`): `Promise`\<`boolean`\>
 
-Defined in: [resolver/src/registry-cache.ts:178](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry-cache.ts#L178)
+Defined in: [resolver/src/registry-cache.ts:178](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry-cache.ts#L178)
 
 #### Parameters
 
@@ -148,7 +148,7 @@ Defined in: [resolver/src/registry-cache.ts:178](https://github.com/mrwogu/promp
 
 > **set**(`repoUrl`, `version`, `commit`): `Promise`\<`string`\>
 
-Defined in: [resolver/src/registry-cache.ts:171](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry-cache.ts#L171)
+Defined in: [resolver/src/registry-cache.ts:171](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry-cache.ts#L171)
 
 #### Parameters
 
@@ -174,7 +174,7 @@ Defined in: [resolver/src/registry-cache.ts:171](https://github.com/mrwogu/promp
 
 > **setTagsMeta**(`repoUrl`, `tags`): `Promise`\<`void`\>
 
-Defined in: [resolver/src/registry-cache.ts:216](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry-cache.ts#L216)
+Defined in: [resolver/src/registry-cache.ts:216](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry-cache.ts#L216)
 
 Cache tag list for a repo
 

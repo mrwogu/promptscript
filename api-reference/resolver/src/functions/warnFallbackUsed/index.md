@@ -8,7 +8,7 @@
 
 > **warnFallbackUsed**(`url`, `fallbackUrl`): `void`
 
-Defined in: [resolver/src/git-registry.ts:580](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-registry.ts#L580)
+Defined in: [resolver/src/git-registry.ts:580](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/git-registry.ts#L580)
 
 Tell that the fallback URL gave the content.
 

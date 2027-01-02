@@ -8,7 +8,7 @@
 
 > **redactUrl**(`text`): `string`
 
-Defined in: [resolver/src/git-url-utils.ts:617](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-url-utils.ts#L617)
+Defined in: [resolver/src/git-url-utils.ts:617](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/git-url-utils.ts#L617)
 
 A message that holds URLs, without their user names and passwords. A password
 may hold a raw `@`, so everything up to the last one before the path is

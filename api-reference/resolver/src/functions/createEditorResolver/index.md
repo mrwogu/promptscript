@@ -8,7 +8,7 @@
 
 > **createEditorResolver**(`options`): [`Resolver`](https://getpromptscript.dev/api-reference/resolver/src/classes/Resolver/index.md)
 
-Defined in: [resolver/src/editor-resolver.ts:28](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/editor-resolver.ts#L28)
+Defined in: [resolver/src/editor-resolver.ts:28](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/editor-resolver.ts#L28)
 
 Create a resolver for an editor. It starts no Git, uses no network and changes no file. A
 registry is read only from the vendor folder or from the cache.

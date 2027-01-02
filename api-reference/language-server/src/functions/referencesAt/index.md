@@ -8,7 +8,7 @@
 
 > **referencesAt**(`__namedParameters`, `offset`, `includeDeclaration`): [`NamePlace`](https://getpromptscript.dev/api-reference/language-server/src/interfaces/NamePlace/index.md)[]
 
-Defined in: [language-server/src/navigation.ts:380](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/navigation.ts#L380)
+Defined in: [language-server/src/navigation.ts:380](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/navigation.ts#L380)
 
 Each place of this file with the name under the cursor.
 

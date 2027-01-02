@@ -6,7 +6,7 @@
 
 # Interface: EvalProviderContext
 
-Defined in: [eval/src/provider.ts:33](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/provider.ts#L33)
+Defined in: [eval/src/provider.ts:33](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/eval/src/provider.ts#L33)
 
 Per-call context of a provider.
 
@@ -16,7 +16,7 @@ Per-call context of a provider.
 
 > **caseId**: `string`
 
-Defined in: [eval/src/provider.ts:37](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/provider.ts#L37)
+Defined in: [eval/src/provider.ts:37](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/eval/src/provider.ts#L37)
 
 Dataset row id of the case the call is for
 
@@ -26,7 +26,7 @@ Dataset row id of the case the call is for
 
 > `optional` **sample?**: `number`
 
-Defined in: [eval/src/provider.ts:39](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/provider.ts#L39)
+Defined in: [eval/src/provider.ts:39](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/eval/src/provider.ts#L39)
 
 Run index of a judge call, from 1; 0 for the call of a case
 
@@ -36,6 +36,6 @@ Run index of a judge call, from 1; 0 for the call of a case
 
 > **signal**: `AbortSignal`
 
-Defined in: [eval/src/provider.ts:35](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/provider.ts#L35)
+Defined in: [eval/src/provider.ts:35](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/eval/src/provider.ts#L35)
 
 Aborts the call

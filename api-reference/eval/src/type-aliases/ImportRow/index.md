@@ -8,7 +8,7 @@
 
 > **ImportRow** = [`DatasetRecord`](https://getpromptscript.dev/api-reference/eval/src/interfaces/DatasetRecord/index.md)\[`"row"`\] & `object`
 
-Defined in: [eval/src/import/import.ts:68](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/eval/src/import/import.ts#L68)
+Defined in: [eval/src/import/import.ts:68](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/eval/src/import/import.ts#L68)
 
 A row ready to write, with the line it takes in the output.
 

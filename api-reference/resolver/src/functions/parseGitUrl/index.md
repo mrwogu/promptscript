@@ -8,7 +8,7 @@
 
 > **parseGitUrl**(`url`): [`ParsedGitUrl`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/ParsedGitUrl/index.md) \| `null`
 
-Defined in: [resolver/src/git-url-utils.ts:141](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-url-utils.ts#L141)
+Defined in: [resolver/src/git-url-utils.ts:141](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/git-url-utils.ts#L141)
 
 Parse a Git URL into its components.
 

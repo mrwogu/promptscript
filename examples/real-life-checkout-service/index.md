@@ -59,6 +59,8 @@ pass.
 
 Create `.promptscript/org-base.prs`:
 
+<!-- playground-link-file: org-base.prs -->
+
 ```promptscript
 @meta {
   id: "commerce-org-base"
@@ -105,7 +107,10 @@ explicit, reviewable changes after inheritance.
 
 ## Step 2: Add Reusable Payment Policy
 
-Create `.promptscript/payment-policy.prs`:
+Create `.promptscript/payment-policy.prs`. The values of `{{provider}}` and `{{maxRetries}}` come from the
+file which uses this one, in step 3:
+
+<!-- playground-link-file: payment-policy.prs -->
 
 ```promptscript
 @meta {
@@ -133,12 +138,6 @@ Create `.promptscript/payment-policy.prs`:
 }
 ```
 
-<!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEhMATz7sAtGmZQIjRfLES4i9hkKz5ARgoBWCgAY94wQIDmcWcnlKVWOPLpyFRgh5AF19QUxqUjdhcIkaZgA3aRhqWU4AVxIACnkAZSxqCDQYPwCAQSlFTnkASkEAXgCCopKHCQkSEwAlfiL4WVYsgCNUxsEAZnCAXzFZ1jFuOAFWKQxqKThYxw5liFZnd3kAFXgsQQw0BMSYKX8pGEYtVlv-LAg+ZgysfwxVwWofUUEWwOF8IDCjjgjwyRSwiiOIGOzAA1pwIAAvGAg5Scc5rARleQANVSEDAwOAwGuKWo02mggA7jBhjhmKjBHAIM5WNhYfBQuFAVoMMNoBB4UdHBJ5ABVaGSB5kZgcVg6QRoxTguhxAIAIS+-ypNIedIZgMKEHgTmYwmAXUIvUt8HpFywHDIPiZEpwgmGGEYKOYYDA7UEkPmi0ByyKjHebC2okcqgCADkYDdqIIoMxnIIAArlVP+ADCxOJv0YjHgWywqM4cH8zCzUUZTJZbI50MYFvB4RT8nTmcERGrtztDqd-TgruN1CStNdXjxAL6Vr7rGmIGmIQYeOoinwRFI5BgVFoIAYma5bHw5m3QA" target="_blank" rel="noopener noreferrer">
-  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
-</a>
-<!-- playground-link-end -->
-
 The payment policy is composed with `@use`, so another payment service can use
 the same rules without inheriting checkout identity or project metadata.
 `provider` accepts only `Stripe` or `Adyen`. `maxRetries` defaults to `3`, so
@@ -147,8 +146,6 @@ services override it only when their provider contract requires another limit.
 ## Step 3: Compose Checkout Policy
 
 Create `.promptscript/project.prs`:
-
-<!-- playground-link-skip -->
 
 ```promptscript
 @meta {
@@ -240,6 +237,12 @@ Create `.promptscript/project.prs`:
   }
 }
 ```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJFMcMRgGtmAVywBaODGoA3CIxjyxEuAE92GQrPkBGCgFYKABhPjBAgOZxZyeYyKKupY8nRyIJjmfOxwYRE0zFJqjFgQbPIAumIAvmJi3BCsitQQWIIUAPTM1F6aAEYYOgVqOhWVUTFaaMxQhuYAFIkGUrq2IACCUuac8STWAEr8pfCyAEwAlPms3CzsROWiHjr6hjDjgUqqGu4SYNSkMADuNcrjAGJNaWDmt4JS2AwjR04wACsw4FgvNQYABlACKABk-swnqxfIJ-JEMNFOOUMBocDUIAAvbDpVjxeSdPGCGFYFZxEDheRPGD1InMZSCRJGOBwIpeLK5bbcSEYVgA6hSODCUyCbiKDCjagRADCQWu5QAoqwvEUYLpBYJwX1GL8QPLFTBlbpBPqtCwSCQyrL5BqriFBGrmM6yibev13PLmPUTnogdAyuY-PKJPIJlgBIFBJdghoAJJSQQS7M09iJjhkLBZzzMQSQ6gpLBqGHZqDMHxhOMRbUu8pQbCcc05yWCMAYaC1mCCPgMwyysA1QQ2lP58rDaS6P7ZVh5Sk7Zh6XSlUYVgSSjDSuAUDiQ41HCRYgCyRQgJDUJEEAE5HABSVNb3QYLwjqeq+d+wbJ4mVXdcCgOThsxhStDDSNhZUvQRNAiAA5GBt1VQIJV-OllnMQRpyXMhmA4Vge3qGAcAwAxpyeMoiQ0SR9mhck2E8eAsCZEUNzFZRoCgRD5XnbQlFraNZCQiRRjgRhSjQeDWHGJYDGeVNNS9bC9Xgftp0A3N-kBTRqMlPo9TpCA4GUP4JAwKBgJgKQABVmF6DEsSWZUqRAABxGE0G8gAhJocGFDwJD2MisHGExLXCiRBBUiA1K039szTLVe2zNkOVc7kWFGCgWwkD0VBzQliTJRTBHqdRD0ZcJiJ6MjzXCHQ5P4QQTKkMyvDoYrBByzluUwiBIEYNjWHCBsfHCAyByHGE8JYTDzCK+KJCWHpqHKSBJUFWV6gInRRqwAj6NwT9yPpEcYT4KQIEm9aEoiWL5XXcCdh-PEhI8ESYVUtlqEklsZLkiAFIpZSMOSp51M9JjUp0yj-xHPhamMOKXqwVzBNjEBPKkby-JgALmQiHyG3qIKQrCl6SCSGAoHGOA2FYfgbIrfj7Pc6kcS6UTGHEs66YSyK8Riy0sZewQM3RNAlHKXARwesAwDmtXFccjjITgOa+2YBWHkUuzJDIDBUmemWlgAK0V9ScJ03BsEGm1lE4SRRhIlrzHCIa8sEUbxsm-qNvKh6BHqKMzvCadqF6KBGjKuAMDAfg1pbN7pY+0Vht+iQg-MTQRMc10QfijCJYSCEtBx3pNFaTGW3mLBLmB1sI4AHwAdVKDhOadeZJXxtBWDQEhvLPUJyfkTRNG8uBqEYSoMpCBel8qf2uVAls0j4EJrwxOw1hcU+3HigQMa48uZftBi1HqG-b9HbA2-GUusE7jqu05iR1xe-+ggc68TgESHaQsuJyg8DCWATQYCaBhMqA0-In7SXgODSGbAwT+SPCOIQq8mIwJtG0f8XVHwShzGgYYdlOaJGLLIBkahjDxXFuwSWv9BAOESjDFKJlfyyhxvDdMWBwj0gallV2uUuQ8njnyAUeoBprAoIlNQ4hVH+gMkUDgrFqpT0nHpfmtIwDATiGHAAzMogAakaH4hlQG1SPDKOasAdp637DaGsS1jE-jcQZeO9kk7ckhKTUxt8AAsyjYSPnmKUEkt14DSDUKbUoVkBrOEELCHGaAaowFRv8UmDZcTsAkTCAAjkwyEZCh6UOoVATOUs-gfRADkOg6BsB4EQCAGodRgQwCoLQZkTA2BRR4GOIQSFpAXF9OjIwmhukNDgX8CwVgbARAcM4Nw0tvC8yGc6XQRhJ7mAVrJeS08wKiiXOwaMUD4wNOlgATXUDmJaFDOD6nZkacyTQBTimKaQoQiRkipApJ+PZS8RzkGwP+EgVtQQwjTqqFOadY5hl0BGeosBRGV1oBADFI4kYnnlFnHiBRxaEEOPKTseokm-nGE5I5cIMHT3lFWK5fBxioUZhQG2soT5-EwCob614JTfXbtSMeE84qfTFAeKUMobk6zSHqfGt5WD3kfIIAAHC4D8K1vy-lFg6VBulqAt3GD6Vg24rlsFNj6P0XFGksp4U8fGSxykQCWmwPBVD44GHMgDWGotDbfkUjsqY2ZKzVmHPWRsTIWQgAACLMCFl0OkCdAn7hCWFaVMFxzAoQgqlC8h0KYVBe2VMdY8SPUEoRAC8cgXVSFpCX0doAQCD+EWkAJa7RHUwPyPC7q6xCOULKdiiQOCpG1vUB45FFDcTXM01p2JcD4BEj0M0a0aD0CGfsLgnTeD8HGfKSZCRDHsGLoGc0SzLACFWfYJwrg-jbJHmeh1M9IiMAgKLTADwSAYikjIrcS526cEfAMeQmT5KY3jVMGYlIQAbEEAAXgiJBiGTd4rzEIEsccqxBCsEfJRVUKGzHvRJTsX5cr86KsFPjJynEam+scuEUYjAzLMc8PeGAIR9bQXwjydpO9jhiT7jGTE8gXLuzVXEgTRTyhtowN5axpRbHAGAIuFUOQciSOGhWCAXhWDYGHEJiQMDHpRz6GdWM8V5AAFU2hNVIt2Ai7tzBxvqYFOq2Y1Mad0FpvCuGBHljU1hnDjJ-PYCLApWUF0cA1QtqoNWK5yPcFzaUfN6JC1oWxYIGaJoJioXCGqSxli5qMDkWWKTbi44YDhlvIJSh6TzokJ27tqoiBGG1iFxYyxkpwH8z531wH-OATEX19wORmmZAYHiag5h8BEFIOQPpW7BmYQFGwfAdhmlAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
 
 Declaration order is intentional:
 

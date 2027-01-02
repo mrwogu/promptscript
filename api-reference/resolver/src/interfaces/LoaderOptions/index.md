@@ -6,7 +6,7 @@
 
 # Interface: LoaderOptions
 
-Defined in: [resolver/src/loader.ts:78](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/loader.ts#L78)
+Defined in: [resolver/src/loader.ts:78](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/loader.ts#L78)
 
 Options for the file loader.
 
@@ -20,7 +20,7 @@ Options for the file loader.
 
 > `optional` **localPath?**: `string`
 
-Defined in: [resolver/src/loader.ts:82](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/loader.ts#L82)
+Defined in: [resolver/src/loader.ts:82](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/loader.ts#L82)
 
 Base path for local/relative file resolution (defaults to projectRoot, then cwd)
 
@@ -30,7 +30,7 @@ Base path for local/relative file resolution (defaults to projectRoot, then cwd)
 
 > `optional` **lockfile?**: [`Lockfile`](https://getpromptscript.dev/api-reference/core/src/interfaces/Lockfile/index.md)
 
-Defined in: [resolver/src/loader.ts:90](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/loader.ts#L90)
+Defined in: [resolver/src/loader.ts:90](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/loader.ts#L90)
 
 Lockfile for pinning remote dependencies
 
@@ -40,7 +40,7 @@ Lockfile for pinning remote dependencies
 
 > `optional` **projectRoot?**: `string`
 
-Defined in: [resolver/src/loader.ts:84](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/loader.ts#L84)
+Defined in: [resolver/src/loader.ts:84](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/loader.ts#L84)
 
 Project root used as the traversal safety boundary
 
@@ -50,7 +50,7 @@ Project root used as the traversal safety boundary
 
 > `optional` **registries?**: [`RegistriesConfig`](https://getpromptscript.dev/api-reference/core/src/type-aliases/RegistriesConfig/index.md)
 
-Defined in: [resolver/src/loader.ts:88](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/loader.ts#L88)
+Defined in: [resolver/src/loader.ts:88](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/loader.ts#L88)
 
 Registry alias configuration for remote imports
 
@@ -60,7 +60,7 @@ Registry alias configuration for remote imports
 
 > `optional` **registry?**: [`Registry`](https://getpromptscript.dev/api-reference/resolver/src/interfaces/Registry/index.md)
 
-Defined in: [resolver/src/loader.ts:86](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/loader.ts#L86)
+Defined in: [resolver/src/loader.ts:86](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/loader.ts#L86)
 
 Optional Registry implementation for file fetching
 
@@ -70,6 +70,6 @@ Optional Registry implementation for file fetching
 
 > **registryPath**: `string`
 
-Defined in: [resolver/src/loader.ts:80](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/loader.ts#L80)
+Defined in: [resolver/src/loader.ts:80](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/loader.ts#L80)
 
 Base path for registry lookups (@namespace/...)

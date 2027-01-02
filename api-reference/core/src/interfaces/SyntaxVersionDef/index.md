@@ -6,7 +6,7 @@
 
 # Interface: SyntaxVersionDef
 
-Defined in: [core/src/syntax-versions.ts:33](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/syntax-versions.ts#L33)
+Defined in: [core/src/syntax-versions.ts:33](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/syntax-versions.ts#L33)
 
 Definition of a syntax version's capabilities.
 Block lists are cumulative — each version includes all blocks from prior versions.
@@ -17,7 +17,7 @@ Block lists are cumulative — each version includes all blocks from prior versi
 
 > `readonly` **blocks**: readonly `string`[]
 
-Defined in: [core/src/syntax-versions.ts:35](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/syntax-versions.ts#L35)
+Defined in: [core/src/syntax-versions.ts:35](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/syntax-versions.ts#L35)
 
 All block types valid for this version (cumulative, not delta)
 
@@ -27,6 +27,6 @@ All block types valid for this version (cumulative, not delta)
 
 > `readonly` **features**: readonly [`SyntaxFeature`](https://getpromptscript.dev/api-reference/core/src/type-aliases/SyntaxFeature/index.md)[]
 
-Defined in: [core/src/syntax-versions.ts:37](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/syntax-versions.ts#L37)
+Defined in: [core/src/syntax-versions.ts:37](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/syntax-versions.ts#L37)
 
 All non-block syntax features valid for this version (cumulative, not delta)

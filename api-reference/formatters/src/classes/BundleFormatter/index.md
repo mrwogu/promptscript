@@ -6,7 +6,7 @@
 
 # Class: BundleFormatter
 
-Defined in: [formatters/src/formatters/bundle.ts:26](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/formatters/bundle.ts#L26)
+Defined in: [formatters/src/formatters/bundle.ts:26](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/formatters/bundle.ts#L26)
 
 Compiles `@prompts` entries to portable, content-hashed JSON bundles.
 
@@ -23,7 +23,7 @@ Writes nothing for a program without prompts.
 
 > **new BundleFormatter**(): `BundleFormatter`
 
-Defined in: [formatters/src/formatters/bundle.ts:27](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/formatters/bundle.ts#L27)
+Defined in: [formatters/src/formatters/bundle.ts:27](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/formatters/bundle.ts#L27)
 
 #### Returns
 
@@ -39,7 +39,7 @@ Defined in: [formatters/src/formatters/bundle.ts:27](https://github.com/mrwogu/p
 
 > `readonly` **defaultConvention**: `"markdown"` = `'markdown'`
 
-Defined in: [formatters/src/prompt/prompt-formatter.ts:69](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/prompt/prompt-formatter.ts#L69)
+Defined in: [formatters/src/prompt/prompt-formatter.ts:69](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/prompt/prompt-formatter.ts#L69)
 
 Default convention for this formatter
 
@@ -53,7 +53,7 @@ Default convention for this formatter
 
 > `readonly` **description**: `string`
 
-Defined in: [formatters/src/prompt/prompt-formatter.ts:74](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/prompt/prompt-formatter.ts#L74)
+Defined in: [formatters/src/prompt/prompt-formatter.ts:74](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/prompt/prompt-formatter.ts#L74)
 
 #### Inherited from
 
@@ -65,7 +65,7 @@ Defined in: [formatters/src/prompt/prompt-formatter.ts:74](https://github.com/mr
 
 > `readonly` **name**: `string`
 
-Defined in: [formatters/src/prompt/prompt-formatter.ts:72](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/prompt/prompt-formatter.ts#L72)
+Defined in: [formatters/src/prompt/prompt-formatter.ts:72](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/prompt/prompt-formatter.ts#L72)
 
 #### Inherited from
 
@@ -77,7 +77,7 @@ Defined in: [formatters/src/prompt/prompt-formatter.ts:72](https://github.com/mr
 
 > `readonly` **outputPath**: `string`
 
-Defined in: [formatters/src/prompt/prompt-formatter.ts:73](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/prompt/prompt-formatter.ts#L73)
+Defined in: [formatters/src/prompt/prompt-formatter.ts:73](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/prompt/prompt-formatter.ts#L73)
 
 #### Inherited from
 
@@ -89,7 +89,7 @@ Defined in: [formatters/src/prompt/prompt-formatter.ts:73](https://github.com/mr
 
 > **format**(`input`, `options?`): [`FormatterOutput`](https://getpromptscript.dev/api-reference/formatters/src/interfaces/FormatterOutput/index.md)
 
-Defined in: [formatters/src/prompt/prompt-formatter.ts:79](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/prompt/prompt-formatter.ts#L79)
+Defined in: [formatters/src/prompt/prompt-formatter.ts:79](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/prompt/prompt-formatter.ts#L79)
 
 Transform AST to target format
 
@@ -117,7 +117,7 @@ Transform AST to target format
 
 > **getSkillBasePath**(): `string` \| `null`
 
-Defined in: [formatters/src/prompt/prompt-formatter.ts:122](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/prompt/prompt-formatter.ts#L122)
+Defined in: [formatters/src/prompt/prompt-formatter.ts:122](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/prompt/prompt-formatter.ts#L122)
 
 Base path for skills (e.g., '.claude/skills'), or null if no skill support
 
@@ -135,7 +135,7 @@ Base path for skills (e.g., '.claude/skills'), or null if no skill support
 
 > **getSkillFileName**(): `string` \| `null`
 
-Defined in: [formatters/src/prompt/prompt-formatter.ts:126](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/prompt/prompt-formatter.ts#L126)
+Defined in: [formatters/src/prompt/prompt-formatter.ts:126](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/prompt/prompt-formatter.ts#L126)
 
 Skill file name (e.g., 'SKILL.md' or 'skill.md'), or null if no skill support
 
@@ -153,7 +153,7 @@ Skill file name (e.g., 'SKILL.md' or 'skill.md'), or null if no skill support
 
 > **referencesMode**(): `"none"`
 
-Defined in: [formatters/src/prompt/prompt-formatter.ts:130](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/prompt/prompt-formatter.ts#L130)
+Defined in: [formatters/src/prompt/prompt-formatter.ts:130](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/prompt/prompt-formatter.ts#L130)
 
 How this formatter handles skill references: 'directory', 'inline', or 'none'
 
@@ -171,7 +171,7 @@ How this formatter handles skill references: 'directory', 'inline', or 'none'
 
 > `protected` **render**(`built`): `PromptRender`
 
-Defined in: [formatters/src/formatters/bundle.ts:35](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/formatters/bundle.ts#L35)
+Defined in: [formatters/src/formatters/bundle.ts:35](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/formatters/bundle.ts#L35)
 
 #### Parameters
 
@@ -193,7 +193,7 @@ Defined in: [formatters/src/formatters/bundle.ts:35](https://github.com/mrwogu/p
 
 > `static` **getSupportedVersions**(): [`FormatterVersionMap`](https://getpromptscript.dev/api-reference/formatters/src/type-aliases/FormatterVersionMap/index.md)
 
-Defined in: [formatters/src/formatters/bundle.ts:31](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/formatters/src/formatters/bundle.ts#L31)
+Defined in: [formatters/src/formatters/bundle.ts:31](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/formatters/src/formatters/bundle.ts#L31)
 
 #### Returns
 

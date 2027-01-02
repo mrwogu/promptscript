@@ -6,7 +6,7 @@
 
 # Interface: HttpRegistryOptions
 
-Defined in: [resolver/src/registry.ts:154](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L154)
+Defined in: [resolver/src/registry.ts:154](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L154)
 
 Options for HttpRegistry.
 
@@ -16,7 +16,7 @@ Options for HttpRegistry.
 
 > `optional` **auth?**: `object`
 
-Defined in: [resolver/src/registry.ts:158](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L158)
+Defined in: [resolver/src/registry.ts:158](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L158)
 
 Authentication options. Sent only over `https://`, to the host of `baseUrl`.
 
@@ -44,7 +44,7 @@ Auth type: 'bearer' or 'basic'
 
 > **baseUrl**: `string`
 
-Defined in: [resolver/src/registry.ts:156](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L156)
+Defined in: [resolver/src/registry.ts:156](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L156)
 
 Base URL of the registry
 
@@ -54,7 +54,7 @@ Base URL of the registry
 
 > `optional` **cache?**: `object`
 
-Defined in: [resolver/src/registry.ts:167](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L167)
+Defined in: [resolver/src/registry.ts:167](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L167)
 
 Cache settings
 
@@ -76,7 +76,7 @@ TTL in milliseconds
 
 > `optional` **onWarning?**: (`message`) => `void`
 
-Defined in: [resolver/src/registry.ts:183](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L183)
+Defined in: [resolver/src/registry.ts:183](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L183)
 
 Told why the token is not sent. Default: a Node warning.
 
@@ -96,7 +96,7 @@ Told why the token is not sent. Default: a Node warning.
 
 > `optional` **retry?**: `object`
 
-Defined in: [resolver/src/registry.ts:174](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L174)
+Defined in: [resolver/src/registry.ts:174](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L174)
 
 Retry settings
 
@@ -118,6 +118,6 @@ Maximum number of retries
 
 > `optional` **timeout?**: `number`
 
-Defined in: [resolver/src/registry.ts:181](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L181)
+Defined in: [resolver/src/registry.ts:181](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L181)
 
 Request timeout in ms

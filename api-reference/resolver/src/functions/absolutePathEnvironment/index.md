@@ -8,7 +8,7 @@
 
 > **absolutePathEnvironment**(`environment?`): `ProcessEnv`
 
-Defined in: [resolver/src/git-environment.ts:80](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-environment.ts#L80)
+Defined in: [resolver/src/git-environment.ts:80](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/git-environment.ts#L80)
 
 An environment whose PATH has no relative or empty entries, for a program that runs in a
 checkout. Without any absolute entry PATH is left out, and the system default applies: an

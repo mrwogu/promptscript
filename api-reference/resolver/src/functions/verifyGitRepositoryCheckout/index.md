@@ -8,7 +8,7 @@
 
 > **verifyGitRepositoryCheckout**(`directory`, `gitDirectoryName`, `expectedCommit`, `allowedUntrackedFiles?`, `options?`): `Promise`\<`void`\>
 
-Defined in: [resolver/src/vendor-manifest.ts:789](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/vendor-manifest.ts#L789)
+Defined in: [resolver/src/vendor-manifest.ts:789](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/vendor-manifest.ts#L789)
 
 ## Parameters
 

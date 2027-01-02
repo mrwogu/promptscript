@@ -8,7 +8,7 @@
 
 > `const` **parser**: [`PromptScriptParser`](https://getpromptscript.dev/api-reference/parser/src/classes/PromptScriptParser/index.md)
 
-Defined in: [parser/src/grammar/parser.ts:629](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/parser/src/grammar/parser.ts#L629)
+Defined in: [parser/src/grammar/parser.ts:629](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/parser/src/grammar/parser.ts#L629)
 
 Legacy parser instance kept for direct consumers of the parser API.
 

@@ -6,7 +6,7 @@
 
 # Interface: StructuredMergeOperation
 
-Defined in: [core/src/structured-output.ts:11](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/structured-output.ts#L11)
+Defined in: [core/src/structured-output.ts:11](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/structured-output.ts#L11)
 
 A single merge operation to apply to a structured settings file.
 
@@ -16,7 +16,7 @@ A single merge operation to apply to a structured settings file.
 
 > **path**: `string`
 
-Defined in: [core/src/structured-output.ts:13](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/structured-output.ts#L13)
+Defined in: [core/src/structured-output.ts:13](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/structured-output.ts#L13)
 
 Dotted path to the target key.
 
@@ -26,6 +26,6 @@ Dotted path to the target key.
 
 > **value**: `unknown`
 
-Defined in: [core/src/structured-output.ts:15](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/structured-output.ts#L15)
+Defined in: [core/src/structured-output.ts:15](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/structured-output.ts#L15)
 
 Value to set, or undefined to remove an owned value.

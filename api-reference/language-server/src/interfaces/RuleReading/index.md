@@ -6,7 +6,7 @@
 
 # Interface: RuleReading
 
-Defined in: [language-server/src/rules.ts:13](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/rules.ts#L13)
+Defined in: [language-server/src/rules.ts:13](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/rules.ts#L13)
 
 ## Properties
 
@@ -14,7 +14,7 @@ Defined in: [language-server/src/rules.ts:13](https://github.com/mrwogu/promptsc
 
 > **name**: `string`
 
-Defined in: [language-server/src/rules.ts:14](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/rules.ts#L14)
+Defined in: [language-server/src/rules.ts:14](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/rules.ts#L14)
 
 ***
 
@@ -22,7 +22,7 @@ Defined in: [language-server/src/rules.ts:14](https://github.com/mrwogu/promptsc
 
 > **runs**: `"file"` \| `"project"`
 
-Defined in: [language-server/src/rules.ts:16](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/rules.ts#L16)
+Defined in: [language-server/src/rules.ts:16](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/rules.ts#L16)
 
 `file` runs on one file, `project` needs the resolved project or its config.
 
@@ -32,7 +32,7 @@ Defined in: [language-server/src/rules.ts:16](https://github.com/mrwogu/promptsc
 
 > `optional` **skip?**: (`message`, `facts`) => `boolean`
 
-Defined in: [language-server/src/rules.ts:18](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/rules.ts#L18)
+Defined in: [language-server/src/rules.ts:18](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/rules.ts#L18)
 
 Findings of a `file` rule which another file could make wrong.
 
@@ -56,6 +56,6 @@ Findings of a `file` rule which another file could make wrong.
 
 > `optional` **why?**: `string`
 
-Defined in: [language-server/src/rules.ts:20](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/rules.ts#L20)
+Defined in: [language-server/src/rules.ts:20](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/rules.ts#L20)
 
 Why the rule is limited or off.

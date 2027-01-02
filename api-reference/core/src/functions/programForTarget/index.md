@@ -8,7 +8,7 @@
 
 > **programForTarget**(`program`, `target`, `clean?`): [`ProgramInput`](https://getpromptscript.dev/api-reference/core/src/type-aliases/ProgramInput/index.md)
 
-Defined in: [core/src/only-for.ts:276](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/only-for.ts#L276)
+Defined in: [core/src/only-for.ts:276](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/only-for.ts#L276)
 
 The program as one target gets it: without the entries which are not for it, and without the
 `onlyFor` lists. The input is not changed. A program without a list is returned as it is.

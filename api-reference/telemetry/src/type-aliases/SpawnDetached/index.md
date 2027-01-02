@@ -8,7 +8,7 @@
 
 > **SpawnDetached** = (`command`, `args`, `options`) => [`DetachedChild`](https://getpromptscript.dev/api-reference/telemetry/src/interfaces/DetachedChild/index.md)
 
-Defined in: [telemetry/src/reporter.ts:30](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/telemetry/src/reporter.ts#L30)
+Defined in: [telemetry/src/reporter.ts:30](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/telemetry/src/reporter.ts#L30)
 
 ## Parameters
 

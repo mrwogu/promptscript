@@ -8,7 +8,7 @@
 
 > **buildCompilationDiff**(`options`): `Promise`\<[`CompilationDiffReport`](https://getpromptscript.dev/api-reference/cli/src/interfaces/CompilationDiffReport/index.md)\>
 
-Defined in: [cli/src/utils/diff-report.ts:502](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/cli/src/utils/diff-report.ts#L502)
+Defined in: [cli/src/utils/diff-report.ts:503](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/cli/src/utils/diff-report.ts#L503)
 
 ## Parameters
 

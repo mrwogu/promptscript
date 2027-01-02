@@ -8,7 +8,7 @@
 
 > **localImportTarget**(`path`, `fromFile`, `folders`): `string` \| `undefined`
 
-Defined in: [language-server/src/local-import.ts:35](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/language-server/src/local-import.ts#L35)
+Defined in: [language-server/src/local-import.ts:35](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/language-server/src/local-import.ts#L35)
 
 The file of a relative import, with the checks of the resolver. Nothing when it does not
 exist, or when the path or a link leads out of the project. The reason is not said, because

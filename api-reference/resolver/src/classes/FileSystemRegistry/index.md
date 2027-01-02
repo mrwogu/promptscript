@@ -6,7 +6,7 @@
 
 # Class: FileSystemRegistry
 
-Defined in: [resolver/src/registry.ts:109](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L109)
+Defined in: [resolver/src/registry.ts:109](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L109)
 
 Registry implementation backed by the local filesystem.
 
@@ -20,7 +20,7 @@ Registry implementation backed by the local filesystem.
 
 > **new FileSystemRegistry**(`options`): `FileSystemRegistry`
 
-Defined in: [resolver/src/registry.ts:113](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L113)
+Defined in: [resolver/src/registry.ts:113](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L113)
 
 #### Parameters
 
@@ -38,7 +38,7 @@ Defined in: [resolver/src/registry.ts:113](https://github.com/mrwogu/promptscrip
 
 > **exists**(`path`): `Promise`\<`boolean`\>
 
-Defined in: [resolver/src/registry.ts:139](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L139)
+Defined in: [resolver/src/registry.ts:139](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L139)
 
 Check if a file exists in the registry.
 
@@ -70,7 +70,7 @@ When the registry cannot be read, so that nobody takes this for a missing file
 
 > **fetch**(`path`): `Promise`\<`string`\>
 
-Defined in: [resolver/src/registry.ts:133](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L133)
+Defined in: [resolver/src/registry.ts:133](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L133)
 
 Fetch the content of a file from the registry.
 
@@ -102,7 +102,7 @@ FileNotFoundError if the file doesn't exist
 
 > **list**(`path`): `Promise`\<`string`[]\>
 
-Defined in: [resolver/src/registry.ts:143](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/registry.ts#L143)
+Defined in: [resolver/src/registry.ts:143](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/registry.ts#L143)
 
 List files in a directory.
 

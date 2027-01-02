@@ -8,7 +8,7 @@
 
 > **emitModularFiles**(`blocks`, `options`): `Map`\<`string`, `string`\>
 
-Defined in: [importer/src/emitter.ts:261](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/importer/src/emitter.ts#L261)
+Defined in: [importer/src/emitter.ts:261](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/importer/src/emitter.ts#L261)
 
 ## Parameters
 

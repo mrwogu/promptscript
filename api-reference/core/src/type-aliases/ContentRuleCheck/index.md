@@ -8,6 +8,6 @@
 
 > **ContentRuleCheck** = `"blocked-patterns"` \| `"suspicious-urls"` \| `"authority-injection"` \| `"obfuscated-content"` \| `"unicode-security"` \| `"PS005"` \| `"PS010"` \| `"PS011"` \| `"PS012"` \| `"PS014"`
 
-Defined in: [core/src/types/policy.ts:244](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/types/policy.ts#L244)
+Defined in: [core/src/types/policy.ts:244](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/types/policy.ts#L244)
 
 Content check of a content-rules policy, by rule name or id.

@@ -8,7 +8,7 @@
 
 > **promptPolicyRisk**(`subject`, `policies`): [`RiskLevel`](https://getpromptscript.dev/api-reference/core/src/type-aliases/RiskLevel/index.md)
 
-Defined in: [validator/src/policy/prompt-evaluator.ts:204](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/validator/src/policy/prompt-evaluator.ts#L204)
+Defined in: [validator/src/policy/prompt-evaluator.ts:204](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/validator/src/policy/prompt-evaluator.ts#L204)
 
 The policy risk of a prompt: the higher of its effective risk (unset counts as low)
 and the floor of every risk-floor policy, whatever its severity.

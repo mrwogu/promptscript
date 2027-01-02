@@ -8,7 +8,7 @@
 
 > **createGitCacheManager**(`options?`): [`GitCacheManager`](https://getpromptscript.dev/api-reference/resolver/src/classes/GitCacheManager/index.md)
 
-Defined in: [resolver/src/git-cache-manager.ts:401](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/resolver/src/git-cache-manager.ts#L401)
+Defined in: [resolver/src/git-cache-manager.ts:401](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/resolver/src/git-cache-manager.ts#L401)
 
 Create a new GitCacheManager instance.
 

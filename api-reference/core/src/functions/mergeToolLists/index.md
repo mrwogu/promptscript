@@ -8,7 +8,7 @@
 
 > **mergeToolLists**(`config`): `Record`\<`string`, [`Value`](https://getpromptscript.dev/api-reference/core/src/type-aliases/Value/index.md)\>
 
-Defined in: [core/src/mcp-server.ts:61](https://github.com/mrwogu/promptscript/blob/977eb120421b65faaa6b65439f2757269a1c8cfc/packages/core/src/mcp-server.ts#L61)
+Defined in: [core/src/mcp-server.ts:61](https://github.com/mrwogu/promptscript/blob/22bbef648b56da560b58614c5e6880d44e5db71c/packages/core/src/mcp-server.ts#L61)
 
 One `enabledTools` and one `disabledTools` list for the names which a server
 config can use, and `disabled` for `enabled: false`. Several allow lists keep
