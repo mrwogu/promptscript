@@ -2,7 +2,15 @@ import { dirname, basename, resolve, isAbsolute, relative } from 'node:path';
 import { homedir } from 'node:os';
 import { access, mkdir, readFile, stat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { constants, readdirSync, readFileSync, existsSync, lstatSync } from 'node:fs';
+import {
+  constants,
+  readdirSync,
+  readFileSync,
+  existsSync,
+  lstatSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
 import chokidar from 'chokidar';
 import { minimatch } from 'minimatch';
 import type { CompileOptions } from '../types.js';
@@ -1010,8 +1018,16 @@ interface WriteOwnership {
 const NO_RECORD_NOTE = ` (no record of it in ${GENERATED_MANIFEST_FILE})`;
 const EDITED_NOTE = ` (changed after its record in ${GENERATED_MANIFEST_FILE})`;
 
-/** The path comes from the manifest, so it must not rewrite the terminal. */
-function goneNote(source: string | undefined): string {
+/** A folder, or a link which leads back to the copy, is no original. */
+function isOriginal(path: string, copy: string): boolean {
+  if (!existsSync(path) || !statSync(path).isFile()) return false;
+  return realpathSync(path) !== realpathSync(copy);
+}
+
+/** An original can be back since the compile which saw it gone. */
+function goneNote(source: string | undefined, outputRoot: string, copy: string): string {
+  if (source !== undefined && isOriginal(resolve(outputRoot, source), copy)) return '';
+  // The path comes from the manifest, so it must not rewrite the terminal
   const original = ['its original', source && stripControlCharacters(source)]
     .filter(Boolean)
     .join(' ');
@@ -1261,7 +1277,7 @@ async function writeOutputs(
     }
     const entry = ownership.recorded?.files[output.path];
     if (ownership.recovered?.has(output.path)) {
-      gone.set(outputPath, goneNote(entry?.movedFrom ?? entry?.source));
+      gone.set(outputPath, goneNote(entry?.movedFrom ?? entry?.source, outputRoot, outputPath));
     }
     const known = (gone.get(outputPath) ?? '') + problem;
     // A recovered record is only for the cleanup, so the file counts as one without a record
@@ -1616,8 +1632,12 @@ async function writeOutputs(
     // or a user-created file (needs protection). Check for --force flag or overwriteAll.
     // `options.force` is here `output.overwrite`: --force leaves no file protected
     if (isRecovered && options.force) {
+      const entry = ownership.recorded?.files[output.path];
+      const why = goneNote(entry?.movedFrom ?? entry?.source, outputRoot, outputPath)
+        ? ', as its original is gone'
+        : '';
       ConsoleOutput.warning(
-        `Kept ${output.path}: it can be your own file, as its original is gone. ` +
+        `Kept ${output.path}: it can be your own file${why}. ` +
           '`output.overwrite` does not replace it, prs compile --force does.'
       );
       result.skipped.push(outputPath);

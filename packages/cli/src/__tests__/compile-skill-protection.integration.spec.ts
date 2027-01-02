@@ -185,6 +185,58 @@ describe('--force and configured overwrite with a recovered copy', () => {
     expect(await read(`${copy}/SKILL.md`)).toBe(skill('Text.'));
   });
 
+  it.each(['json', 'text'] as const)(
+    'is shown by diff --check as a file of the user, %s',
+    async (format) => {
+      const copy = await createProject();
+      await move(copy);
+      await otherSource();
+      await config(['claude', 'codex'], '', '  overwrite: true\n');
+      expect(await compile()).toBeUndefined();
+      printed();
+
+      await diffCommand({ check: true, pager: false, format });
+
+      expect(process.exitCode).toBe(1);
+      // The report is the first thing on stdout, the hints go to stderr
+      const report = String(vi.mocked(console.log).mock.calls[0]?.[0]);
+      if (format === 'text') {
+        expect(printed()).toContain('--force');
+        return;
+      }
+      const { changes } = JSON.parse(report) as {
+        changes: { path: string; kind: string }[];
+      };
+      const recovered = changes.filter(({ path }) => path.startsWith(`${copy}/`));
+      expect(recovered.map(({ kind }) => kind)).toEqual(['user-owned']);
+    }
+  );
+
+  it.each(['', '  overwrite: true\n'])(
+    'is a file of the user in diff also with a marker, %j',
+    async (output) => {
+      const copy = await createProject();
+      await move(copy);
+      await otherSource();
+      const marker = '---\n# promptscript-generated: static | source: x\n';
+      await write(`${copy}/SKILL.md`, skill('Text.').replace('---\n', marker));
+      await config(['claude', 'codex'], '', output);
+      // compile --check counts it too, also with output.overwrite
+      expect(await compile({ check: true })).toBe(1);
+      printed();
+
+      await diffCommand({ check: true, pager: false, format: 'json' });
+
+      const { changes } = JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0])) as {
+        changes: { path: string; kind: string; ownership: string }[];
+      };
+      expect(changes.find(({ path }) => path === `${copy}/SKILL.md`)).toMatchObject({
+        kind: 'user-owned',
+        ownership: 'user',
+      });
+    }
+  );
+
   it('asks about it also after "all" for another file', async () => {
     await createProject();
     await rm(CLAUDE, { recursive: true });
@@ -347,9 +399,11 @@ describe('a moved skill with an extra file beside an edited universal copy', () 
     await moveWithLicense();
     await between();
     await write(`${UNIVERSAL}/SKILL.md`, skill('Edited.'));
+    printed();
 
-    await compile();
+    expect(await compile()).toBe(1);
 
+    expect(printed()).toContain(`${CLAUDE}/SKILL.md (its original ${SOURCE}/SKILL.md is gone`);
     expect(await read(`${CLAUDE}/SKILL.md`)).toBe(skill('Text.'));
     expect(await read(`${CLAUDE}/LICENSE`)).toBe('Mine.\n');
   });
@@ -481,6 +535,55 @@ describe('a source which moved to another place', () => {
     expect(output).toContain(
       `${copy}/SKILL.md (its original ${SOURCE}/SKILL.md is gone, so it can be your own file)`
     );
+    expect(await read(`${copy}/SKILL.md`)).toBe(skill('Text.'));
+  });
+});
+
+describe('an original which is there again with other content', () => {
+  it('is not said to be gone', async () => {
+    const copy = await createProject({ claudeOnly: true });
+    await rm(SOURCE, { recursive: true });
+    expect(await compile()).toBeUndefined();
+    await otherSource();
+    printed();
+
+    expect(await compile()).toBe(1);
+
+    const output = printed();
+    expect(output).toContain('Cannot overwrite these files');
+    expect(output).not.toContain('is gone');
+    expect(await read(`${copy}/SKILL.md`)).toBe(skill('Text.'));
+
+    await config(['claude'], 'universalDir: false\n', '  overwrite: true\n');
+    expect(await compile()).toBeUndefined();
+    const kept = printed();
+    expect(kept).toContain(`Kept ${copy}/SKILL.md`);
+    expect(kept).not.toContain('is gone');
+  });
+});
+
+describe('something in the place of the original which is no original', () => {
+  it.skipIf(process.platform === 'win32').each<[string, () => Promise<unknown>]>([
+    ['a folder', () => write(`${SOURCE}/notes/n.txt`, 'N\n')],
+    ['a link back to the copy', () => symlink(`${CLAUDE}/SKILL.md`, 'linked.md')],
+  ])('is still said to be gone, with %s', async (name, replace) => {
+    const copy = await createProject({ claudeOnly: true });
+    await rm(SOURCE, { recursive: true });
+    expect(await compile()).toBeUndefined();
+    await replace();
+    // The record can name any path inside the project
+    const recorded = await read(GENERATED_MANIFEST_FILE);
+    const original = name === 'a folder' ? `${SOURCE}/notes` : 'linked.md';
+    await write(
+      GENERATED_MANIFEST_FILE,
+      recorded.replaceAll(`"${SOURCE}/SKILL.md"`, `"${original}"`)
+    );
+    await otherSource();
+    printed();
+
+    expect(await compile()).toBe(1);
+
+    expect(printed()).toContain(`its original ${original} is gone`);
     expect(await read(`${copy}/SKILL.md`)).toBe(skill('Text.'));
   });
 });
