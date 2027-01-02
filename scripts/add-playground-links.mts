@@ -814,10 +814,8 @@ async function insertPlaygroundLinks(
   let result = '';
   let cursor = 0;
   let added = 0;
-  const opened = candidates.flatMap(({ preparedFiles }) => preparedFiles ?? []);
-  const problems = unusedTemplates(readExampleFiles(content), opened).map(
-    (name) => `${name}: no example of the page with a badge imports this file`
-  );
+  const opened: ReadonlyMap<string, string>[] = [];
+  const problems: string[] = [];
   for (const [index, candidate] of candidates.entries()) {
     if (candidate.preparedFiles === null) continue;
     const { compiles, unboundNames } = runs[index]!;
@@ -844,6 +842,11 @@ async function insertPlaygroundLinks(
       );
     cursor = blockEnd;
     added++;
+    opened.push(candidate.preparedFiles);
+  }
+  // A snippet which does not compile has no badge, so it does not open its files
+  for (const name of unusedTemplates(readExampleFiles(content), opened)) {
+    problems.push(`${name}: no example of the page with a badge imports this file`);
   }
   return { content: result + content.slice(cursor), added, problems };
 }
