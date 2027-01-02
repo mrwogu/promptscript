@@ -402,6 +402,48 @@ describe('Resolver', () => {
       }
     );
 
+    it.skipIf(process.platform === 'win32')(
+      'should invalidate a real-path dependency when projectRoot uses a symlink spelling',
+      async () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'promptscript-resolver-dep-')));
+        const realRoot = join(root, 'real');
+        const linkRoot = join(root, 'link');
+        const realNsDir = join(realRoot, '@ns');
+        const realDepPath = join(realNsDir, 'dep.prs');
+        const linkEntryPath = join(linkRoot, 'entry.prs');
+        mkdirSync(realNsDir, { recursive: true });
+        symlinkSync(realRoot, linkRoot);
+        writeFileSync(linkEntryPath, '@use @ns/dep\n');
+        writeFileSync(realDepPath, '@identity {\n  """\n  Initial dep.\n  """\n}\n');
+
+        try {
+          const cachingResolver = new Resolver({
+            registryPath: realRoot,
+            localPath: linkRoot,
+            projectRoot: linkRoot,
+            cache: true,
+          });
+
+          const first = await cachingResolver.resolve(linkEntryPath);
+
+          writeFileSync(
+            realDepPath,
+            '@identity {\n  """\n  Updated dep via real path.\n  """\n}\n'
+          );
+          cachingResolver.invalidate([realDepPath]);
+
+          const second = await cachingResolver.resolve(linkEntryPath);
+          expect(second).not.toBe(first);
+          const secondIdentity = second.ast?.blocks.find((block) => block.name === 'identity');
+          expect(
+            secondIdentity?.content.type === 'TextContent' && secondIdentity.content.value
+          ).toContain('Updated dep via real path');
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      }
+    );
+
     it('should invalidate native skill resource dependencies', async () => {
       const root = mkdtempSync(join(tmpdir(), 'promptscript-resolver-skill-watch-'));
       const entryPath = join(root, 'entry.prs');

@@ -3824,9 +3824,11 @@ export class Resolver {
     this.changes++;
 
     const projectRoot = this.loader.getProjectRoot();
-    const normalizedChanges = changedPaths.map((path) =>
-      resolve(resolveEntryToProjectRoot(projectRoot, path))
-    );
+    const normalizedChanges = changedPaths.flatMap((path) => {
+      const original = resolve(projectRoot, path);
+      const rewritten = resolve(resolveEntryToProjectRoot(projectRoot, path));
+      return original === rewritten ? [original] : [original, rewritten];
+    });
     for (const [cacheKey, result] of this.cache) {
       const dependencies = result.dependencies ?? result.sources;
       if (dependencies.length === 0) {
