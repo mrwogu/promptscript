@@ -88,6 +88,28 @@ export function isWithin(folder: string, path: string): boolean {
 }
 
 /**
+ * Rewrite `path` to start at `projectRoot` when it reaches the project through a symbolic
+ * link (for example `/tmp` vs `/private/tmp`). Links below `projectRoot` stay as written so
+ * that they are still checked.
+ */
+export function resolveEntryToProjectRoot(projectRoot: string, path: string): string {
+  const absolute = resolve(projectRoot, path);
+  if (isWithin(projectRoot, absolute) || isEditorWork()) return absolute;
+
+  const ancestors = [absolute];
+  while (dirname(ancestors[0]!) !== ancestors[0]) ancestors.unshift(dirname(ancestors[0]!));
+  const root = realOf(projectRoot);
+  // Walk from the highest ancestor down so the most of the path stays as written
+  for (const ancestor of ancestors) {
+    const real = realOf(ancestor);
+    if (isWithin(root, real)) {
+      return join(projectRoot, relative(root, real), relative(ancestor, absolute));
+    }
+  }
+  return absolute;
+}
+
+/**
  * Whether a path may be read. Paths of the registry folder follow
  * `isRegistryRead`, also when they are in the project too. Only a project
  * which lies inside the registry folder keeps its own files out of these rules.
