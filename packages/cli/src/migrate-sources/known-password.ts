@@ -76,6 +76,16 @@ function loginPlace(words: readonly string[]): number {
   );
 }
 
+/** Whether the words run a program which `hasKnownPassword` looks at. */
+export function runsPasswordProgram(words: readonly string[]): boolean {
+  return (
+    loginPlace(words) >= 0 ||
+    [PROGRAMS, ATTACHED_PROGRAMS, UPPER_PROGRAMS].some(
+      (programs) => programPlace(words, programs) >= 0
+    )
+  );
+}
+
 /** Whether a word after a place has a literal value of the option, in it or in the next word. */
 function hasValue(words: readonly string[], place: number, option: RegExp): boolean {
   if (place < 0) return false;

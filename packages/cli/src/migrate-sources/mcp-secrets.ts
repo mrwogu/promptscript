@@ -1,5 +1,10 @@
 import { isContainerUser } from './container-user.js';
-import { hasKnownPassword, programPlace, SEPARATORS } from './known-password.js';
+import {
+  hasKnownPassword,
+  programPlace,
+  SEPARATORS,
+  runsPasswordProgram,
+} from './known-password.js';
 import { commandName, hasShortPassword } from './short-password.js';
 
 /** Names of secrets. A word such as `licenseKey` counts by its end, and `author` is no `auth`. */
@@ -261,12 +266,34 @@ const COMMAND_RUNNERS = new Set(
   'cmd eval fd find parallel powershell pwsh ssh watch wsl'.split(' ')
 );
 
+/** An argument which is only the end of a command, as `;` of `find -exec` */
+const END_ARGUMENT = /^(?:&&?|\|\|?|\\?;)$|[^\\];$/;
+
+/** `source:target` of a mount, or its target by name. A drive letter alone is no source. */
+const MOUNT_PAIR = /^(?:--(?:volume|mount)=)?(?:[a-z]:)?[^-:][^:]+:\//i;
+const MOUNT_TARGET = /,(?:target|dst|destination)=\//;
+
+/** Whether a program which runs commands is one here, and not only a value or a file. */
+function runsCommands(words: readonly string[]): boolean {
+  // Before an option, as in `-s ; -Q`, a separator is the value of another one
+  const ends = words.map(
+    (word, index) => END_ARGUMENT.test(word) && words[index + 1]?.startsWith('-') === false
+  );
+  return words.some((word, runner) => {
+    if (!COMMAND_RUNNERS.has(commandName(word))) return false;
+    // The target of a mount can have the name of one, such as `/find`
+    if (MOUNT_PAIR.test(word) || MOUNT_TARGET.test(word)) return false;
+    const before = words.slice(ends.slice(0, runner).lastIndexOf(true) + 1, runner);
+    return !runsPasswordProgram(before.join(' ').split(/\s+/));
+  });
+}
+
 /**
  * Whether the arguments have the literal password of a known program. No shell reads them, so a
  * separator in one is text, and the options behind it count for the same program.
  */
 function hasPasswordArgument(parts: readonly string[]): boolean {
-  if (parts.some((part) => COMMAND_RUNNERS.has(commandName(part)))) return false;
+  if (runsCommands(parts)) return false;
   const words = parts.map((part) =>
     SEPARATORS.test(part) ? masked(part).replaceAll(/[;&|()`\s]/g, '_') : masked(part)
   );
