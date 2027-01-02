@@ -35,7 +35,7 @@ const DOCS_ROOT = resolve('docs');
 // carry TSDoc examples that are not standalone PromptScript.
 const EXCLUDED_DIRS = new Set(['__snapshots__', 'api-reference']);
 // A snippet with a code fence inside has a longer fence around it
-const FENCE = /^(`{3,})promptscript[^\n]*\n([\s\S]*?)^\1/gm;
+const FENCE = /^(`{3,})promptscript[^\n]*\n([\s\S]*?)^\1`*[ \t]*$/gm;
 
 function collectMarkdownFiles(dir: string): string[] {
   const files: string[] = [];
