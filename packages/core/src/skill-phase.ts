@@ -198,7 +198,7 @@ function printedFields({
 
 const LINE_BREAK = /[\r\n]/;
 
-/** A list or a map as one line, or undefined for a text with a line break in it. */
+/** A list or a map as one line, or undefined when a text or a name in it has a line break. */
 function joinedText(value: Value): string | undefined {
   if (value === null) return '';
   if (typeof value !== 'object') {
@@ -209,7 +209,7 @@ function joinedText(value: Value): string | undefined {
     ? value.map(joinedText)
     : Object.entries(value as Record<string, Value>).map(([name, field]) => {
         const text = joinedText(field);
-        return text === undefined ? undefined : `${name}: ${text}`;
+        return text === undefined || LINE_BREAK.test(name) ? undefined : `${name}: ${text}`;
       });
   return texts.includes(undefined) ? undefined : texts.join(', ');
 }
@@ -223,9 +223,15 @@ function printedValue(value: Value): string {
   return text ?? valueText(value);
 }
 
+/** The name of a field. One with a line break is JSON, so the field stays one line. */
+function printedName(name: string): string {
+  return LINE_BREAK.test(name) ? JSON.stringify(name) : name;
+}
+
 /** An entry of a list. The lines below the first one are indented, so they stay in the entry. */
 function printedEntry(value: Value): string {
   const plain = plainValue(value);
+  if (plain === null || isEmpty(plain)) return '';
   return typeof plain === 'string' ? plain.replaceAll('\n', '\n  ') : printedValue(value);
 }
 
@@ -248,14 +254,18 @@ function isEmpty(value: Value): boolean {
  */
 export function blockContentText(content: BlockContent): string | undefined {
   if (content.type === 'TextContent') return content.value;
+  // An entry without a text has no line
   const entries = (values: readonly Value[]): string[] =>
-    values.map((value) => `- ${printedEntry(value)}`);
+    values
+      .map(printedEntry)
+      .filter((text) => text.trim() !== '')
+      .map((text) => `- ${text}`);
   if (content.type === 'ArrayContent') return entries(content.elements).join('\n') || undefined;
   const list = Object.entries(printedFields(content))
     .flatMap(([name, value]) => {
       if (isEntries(name, value)) return entries(value);
       if (isEmpty(value)) return [];
-      return [`- ${name}: ${ownText(value) ?? printedValue(value)}`];
+      return [`- ${printedName(name)}: ${ownText(value) ?? printedValue(value)}`];
     })
     .join('\n');
   const text = content.type === 'MixedContent' ? content.text?.value : undefined;
@@ -299,7 +309,7 @@ function valueParts(
   });
 }
 
-/** The parts of the entries of a list, each with its dash. */
+/** The parts of the entries of a list, each with its dash. One without a text has none. */
 function entryParts(
   values: readonly Value[],
   loc: SourceLocation,
@@ -308,6 +318,7 @@ function entryParts(
   return values.flatMap((value, index) => {
     const at = locs[index] ?? loc;
     const text = printedEntry(value);
+    if (text.trim() === '') return [];
     const parts = LINE_BREAK.test(text) ? [reshapedPart(text, at)] : valueParts(value, at);
     return [reshapedPart('-', at), ...parts];
   });
@@ -347,7 +358,7 @@ export function blockTextParts({ content, canonicalBody, loc }: Block): readonly
     const own = node?.type === 'ArrayValueNode' ? node.elements.map((item) => item.loc) : [at];
     if (isEntries(name, value)) return entryParts(value, at, [...dashes, ...own]);
     if (isEmpty(value)) return [];
-    return [reshapedPart(`- ${name}:`, at), ...valueParts(value, at, own)];
+    return [reshapedPart(`- ${printedName(name)}:`, at), ...valueParts(value, at, own)];
   });
   return text ? [...textParts(text, loc), ...fields] : fields;
 }

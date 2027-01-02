@@ -99,6 +99,34 @@ describe('blockContentText', () => {
       '- a: ["T\\nU","V"]\n- b: {"c":"T\\nU"}',
     ],
     [
+      'a map with a name of two lines',
+      block({ type: 'ObjectContent', properties: { a: { 'x\ny': 'z' }, items: [{ 'x\ry': 1 }] } }),
+      '- a: {"x\\ny":"z"}\n- {"x\\ry":1}',
+    ],
+    [
+      'a field with a name of two lines',
+      block({ type: 'ObjectContent', properties: { 'x\ny': 'A', 'x\rz': ['B', 'C'] } }),
+      '- "x\\ny": A\n- "x\\rz": B, C',
+    ],
+    [
+      'no line for an entry without a text',
+      block({
+        type: 'ObjectContent',
+        properties: { items: [[], {}, 'X', '', ' ', null, text('\n'), [null], 0, false] },
+      }),
+      '- X\n- 0\n- false',
+    ],
+    [
+      'no line for an empty entry of a list block',
+      block({ type: 'ArrayContent', elements: [null, 'X', [], ''] }),
+      '- X',
+    ],
+    [
+      'nothing for only empty entries',
+      block({ type: 'ArrayContent', elements: [null, [], {}, ''] }),
+      undefined,
+    ],
+    [
       'single values',
       block({
         type: 'ObjectContent',

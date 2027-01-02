@@ -139,6 +139,27 @@ describe('blockTextParts', () => {
         ['y', 1],
       ],
     ],
+    [
+      'the entry after empty ones',
+      block(
+        { type: 'ObjectContent', properties: { items: [[], {}, 'X', null, '', 'Y'] } },
+        [3, 4, 5, 6, 7, 8].map(dash)
+      ),
+      [
+        ['-', 5],
+        ['X', 5],
+        ['-', 8],
+        ['Y', 8],
+      ],
+    ],
+    [
+      'the entry after empty ones in a list',
+      block({ type: 'ArrayContent', elements: [null, [], 'X'] }, [dash(3), dash(4), dash(5)]),
+      [
+        ['-', 5],
+        ['X', 5],
+      ],
+    ],
     ['a text without fields', block({ type: 'MixedContent', properties: {} }), []],
   ])('should place %s', (_name, source, expected) => {
     expect(places(blockTextParts(source))).toEqual(expected);
@@ -168,6 +189,10 @@ describe('blockTextParts', () => {
     ['empty values in a list', [[], {}, 'x', { a: [], b: {} }]],
     ['a list with each type', ['x', text('y', 2), 1, true, { a: ['z'] }]],
     ['null next to a text of two lines', [null, 'x\ny', null]],
+    ['a map with a name of two lines', { 'x\ny': 'z' }],
+    ['a map with a name of two lines in a list', [null, { 'x\ny': 'z', b: null }]],
+    ['only empty values', [[], {}, '', null]],
+    ['a text of spaces', ' '],
     ['a map with a text of two lines', { a: null, b: 'x\ny' }],
     ['a type name', [{ type: 'TypeExpression', kind: 'number', loc: at(2) } as unknown as Value]],
   ];
@@ -186,6 +211,8 @@ describe('blockTextParts', () => {
     const later = { z: 'never return null, false, 0, x or y' };
     for (const properties of [
       { a: value, ...later },
+      { 'x\ny': value, ...later },
+      { items: [[], {}, value, '', null, 'x'], ...later },
       { items: [value, 'x', value], ...later },
       { a: [value], b: { c: value }, ...later },
       { a: [[value, 'x'], value], items: [[value], { d: value }], ...later },
