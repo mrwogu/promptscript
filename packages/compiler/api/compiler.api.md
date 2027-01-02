@@ -100,6 +100,8 @@ export interface CompileResult {
 
 // @public
 export interface CompilerOptions {
+    // @internal
+    buildName?: string;
     customConventions?: Record<string, OutputConvention>;
     formatters: (Formatter | string | {
         name: string;
@@ -131,6 +133,8 @@ export { createOutputPlan }
 
 // @public
 export interface FormatOptions {
+    // @internal
+    buildName?: string;
     convention?: OutputConvention | string;
     models?: ModelsConfig;
     outputPath?: string;

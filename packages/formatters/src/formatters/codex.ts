@@ -647,7 +647,7 @@ export class CodexFormatter extends MarkdownInstructionFormatter {
     const targetConfig = options?.targetConfig;
     const hooksBlock = ast.blocks.find((b) => b.name === 'hooks');
     const hooks = hooksBlock ? extractHooks(hooksBlock) : [];
-    const hookConfig = generateCodexHookConfig(hooks);
+    const hookConfig = generateCodexHookConfig(hooks, options?.buildName);
     const hookWarnings = hooksBlock
       ? getHookCompatibilityWarnings(hooks, 'codex').map((warning) => ({
           ...warning,

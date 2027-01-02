@@ -66,14 +66,18 @@ export class WindsurfFormatter extends MarkdownInstructionFormatter {
   }
 
   protected override formatMultifile(ast: Program, options?: FormatOptions): FormatterOutput {
-    return this.appendHooks(ast, prependFrontmatter(super.formatMultifile(ast, options)));
+    return this.appendHooks(ast, prependFrontmatter(super.formatMultifile(ast, options)), options);
   }
 
   protected override formatFull(ast: Program, options?: FormatOptions): FormatterOutput {
-    return this.appendHooks(ast, prependFrontmatter(super.formatFull(ast, options)));
+    return this.appendHooks(ast, prependFrontmatter(super.formatFull(ast, options)), options);
   }
 
-  private appendHooks(ast: Program, output: FormatterOutput): FormatterOutput {
+  private appendHooks(
+    ast: Program,
+    output: FormatterOutput,
+    options?: FormatOptions
+  ): FormatterOutput {
     const hooksBlock = ast.blocks.find((block) => block.name === 'hooks');
     if (!hooksBlock) {
       return {
@@ -83,7 +87,7 @@ export class WindsurfFormatter extends MarkdownInstructionFormatter {
     }
 
     const hooks = extractHooks(hooksBlock);
-    const windsurfHooks = generateWindsurfHooks(hooks);
+    const windsurfHooks = generateWindsurfHooks(hooks, options?.buildName);
     const warnings = getHookCompatibilityWarnings(hooks, 'windsurf').map((warning) => ({
       ...warning,
       location: hooksBlock.loc,

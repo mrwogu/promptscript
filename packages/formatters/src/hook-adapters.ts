@@ -92,10 +92,98 @@ export interface HookScriptDefinition {
 }
 
 // Ownership marker contract: the marker must remain the final token of every
-// emitted hook command. The ownership regexes in
-// packages/cli/src/utils/managed-output-cleanup.ts anchor it at end-of-command
-// (/# promptscript-generated:[A-Za-z0-9._-]+\s*$/); keep both sides in sync.
+// emitted hook command. Unscoped compiles write `# promptscript-generated:<id>`.
+// Named builds write `# promptscript-generated:build:<encoded-build>:<id>`,
+// with the build name URI-encoded so spaces and punctuation stay distinct.
+// Cleanup imports parseHookOwnershipMarker so both sides stay in sync.
 const HOOK_OWNERSHIP_MARKER = '# promptscript-generated';
+const HOOK_ID_PATTERN = '[A-Za-z0-9._-]+';
+const ENCODED_BUILD_PATTERN = '[^:\\s]+';
+
+/**
+ * Command-final ownership marker, scoped or unscoped.
+ *
+ * @internal
+ */
+export const HOOK_OWNERSHIP_COMMAND_PATTERN = new RegExp(
+  `${HOOK_OWNERSHIP_MARKER}:(?:build:(${ENCODED_BUILD_PATTERN}):)?(${HOOK_ID_PATTERN})\\s*$`
+);
+
+/**
+ * Parsed owner of a generated hook command.
+ *
+ * @internal
+ */
+export interface HookOwnership {
+  /** Sanitized hook ID from the marker. */
+  hookId: string;
+  /** Build profile that owns the hook, omitted for a top-level compile. */
+  buildName?: string;
+}
+
+function safeHookId(id: string): string {
+  return id.replace(/[^A-Za-z0-9._-]/g, '-');
+}
+
+function encodeBuildName(buildName: string): string {
+  return encodeURIComponent(buildName);
+}
+
+function decodeBuildName(encoded: string): string | undefined {
+  try {
+    const decoded = decodeURIComponent(encoded);
+    return encodeBuildName(decoded) === encoded ? decoded : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Serialize the ownership marker appended to a generated hook command.
+ *
+ * @internal
+ */
+export function formatHookOwnershipMarker(hookId: string, buildName?: string): string {
+  const safeId = safeHookId(hookId);
+  const owner = normalizeBuildName(buildName);
+  if (owner === undefined) {
+    return `${HOOK_OWNERSHIP_MARKER}:${safeId}`;
+  }
+  return `${HOOK_OWNERSHIP_MARKER}:build:${encodeBuildName(owner)}:${safeId}`;
+}
+
+/**
+ * Parse the ownership marker at the end of a generated hook command.
+ *
+ * @internal
+ */
+export function parseHookOwnershipMarker(command: string): HookOwnership | undefined {
+  const match = HOOK_OWNERSHIP_COMMAND_PATTERN.exec(command);
+  if (!match) return undefined;
+  const encodedBuild = match[1];
+  const hookId = match[2]!;
+  if (encodedBuild === undefined) return { hookId };
+  const buildName = decodeBuildName(encodedBuild);
+  if (buildName === undefined) return undefined;
+  return { hookId, buildName };
+}
+
+/**
+ * Whether a command's marker belongs to this compile: a named build owns only
+ * its scoped markers, and a top-level compile owns only unscoped markers.
+ *
+ * @internal
+ */
+export function hookMarkerBelongsToBuild(command: string, buildName?: string): boolean {
+  const ownership = parseHookOwnershipMarker(command);
+  return ownership !== undefined && ownership.buildName === normalizeBuildName(buildName);
+}
+
+/** Empty build names are unscoped, the same as a top-level compile. */
+function normalizeBuildName(buildName?: string): string | undefined {
+  return buildName === undefined || buildName.length === 0 ? undefined : buildName;
+}
+
 const SHELL_SAFE_ARGUMENT = /^[A-Za-z0-9_@%+=:,./-]+$/;
 type EnvironmentRootTarget = 'claude' | 'factory' | 'gemini' | 'grok';
 type GitRootTarget = 'cursor' | 'codex';
@@ -120,10 +208,10 @@ function getCommandArguments(hook: HookDefinition): string[] {
 function serializeOwnedCommand(
   hook: HookDefinition,
   quoteArgument: (argument: string) => string = quotePosixArgument,
-  prefix = ''
+  prefix = '',
+  buildName?: string
 ): string {
-  const safeId = hook.id.replace(/[^A-Za-z0-9._-]/g, '-');
-  return `${prefix}${getCommandArguments(hook).map(quoteArgument).join(' ')} ${HOOK_OWNERSHIP_MARKER}:${safeId}`;
+  return `${prefix}${getCommandArguments(hook).map(quoteArgument).join(' ')} ${formatHookOwnershipMarker(hook.id, buildName)}`;
 }
 
 function projectRootVariable(target: EnvironmentRootTarget): string {
@@ -217,14 +305,15 @@ function posixCwdPrefix(hook: HookDefinition, root: string): string {
 
 function serializeProjectScriptCommand(
   hook: HookDefinition,
-  target: EnvironmentRootTarget
+  target: EnvironmentRootTarget,
+  buildName?: string
 ): string {
   const prefix =
     hook.script || hook.cwd
       ? `${serializeRequiredEnvRootGuard(target, rootGuardExitCode(hook, target))}${posixCwdPrefix(hook, projectRootExpression(target))}`
       : '';
   if (!hook.script) {
-    return serializeOwnedCommand(hook, quotePosixArgument, prefix);
+    return serializeOwnedCommand(hook, quotePosixArgument, prefix, buildName);
   }
 
   const root = projectRootExpression(target);
@@ -233,20 +322,24 @@ function serializeProjectScriptCommand(
     `${root}/${quotePosixArgument(hook.script.path)}`,
     ...hook.script.args.map(quotePosixArgument),
   ].join(' ');
-  const marker = ` ${HOOK_OWNERSHIP_MARKER}:${hook.id.replace(/[^A-Za-z0-9._-]/g, '-')}`;
+  const marker = ` ${formatHookOwnershipMarker(hook.id, buildName)}`;
   return `${prefix}${invocation}${marker}`;
 }
 
-function serializeGitRootScriptCommand(hook: HookDefinition, target: GitRootTarget): string {
+function serializeGitRootScriptCommand(
+  hook: HookDefinition,
+  target: GitRootTarget,
+  buildName?: string
+): string {
   if (!hook.script && !hook.cwd) {
-    return serializeOwnedCommand(hook);
+    return serializeOwnedCommand(hook, quotePosixArgument, '', buildName);
   }
 
   const root = '"$PROMPTSCRIPT_PROJECT_ROOT"';
   const guard = serializeGitRootGuard(target, rootGuardExitCode(hook, target));
   const cwd = posixCwdPrefix(hook, root);
   if (!hook.script) {
-    return serializeOwnedCommand(hook, quotePosixArgument, `${guard}${cwd}`);
+    return serializeOwnedCommand(hook, quotePosixArgument, `${guard}${cwd}`, buildName);
   }
 
   const invocation = [
@@ -254,7 +347,7 @@ function serializeGitRootScriptCommand(hook: HookDefinition, target: GitRootTarg
     `${root}/${quotePosixArgument(hook.script.path)}`,
     ...hook.script.args.map(quotePosixArgument),
   ].join(' ');
-  const marker = ` ${HOOK_OWNERSHIP_MARKER}:${hook.id.replace(/[^A-Za-z0-9._-]/g, '-')}`;
+  const marker = ` ${formatHookOwnershipMarker(hook.id, buildName)}`;
   return `${guard}${cwd}${invocation}${marker}`;
 }
 
@@ -265,9 +358,13 @@ function getWindowsInterpreter(interpreter: PortableHookInterpreter): string[] |
   return [interpreter];
 }
 
-function serializePowerShellScriptCommand(hook: HookDefinition, target: 'codex'): string | null {
+function serializePowerShellScriptCommand(
+  hook: HookDefinition,
+  target: 'codex',
+  buildName?: string
+): string | null {
   if (!hook.script && !hook.cwd) {
-    return serializeOwnedCommand(hook, quotePowerShellArgument, '& ');
+    return serializeOwnedCommand(hook, quotePowerShellArgument, '& ', buildName);
   }
 
   const guard = serializePowerShellGitRootGuard(target, rootGuardExitCode(hook, target));
@@ -280,7 +377,7 @@ function serializePowerShellScriptCommand(hook: HookDefinition, target: 'codex')
             : `(Join-Path $promptscriptProjectRoot ${quotePowerShellArgument(hook.cwd)})`
         } -ErrorAction Stop; `;
   if (!hook.script) {
-    return serializeOwnedCommand(hook, quotePowerShellArgument, `${guard}${cwd}& `);
+    return serializeOwnedCommand(hook, quotePowerShellArgument, `${guard}${cwd}& `, buildName);
   }
 
   const interpreter = getWindowsInterpreter(hook.script.interpreter);
@@ -293,7 +390,7 @@ function serializePowerShellScriptCommand(hook: HookDefinition, target: 'codex')
     scriptPath,
     ...hook.script.args.map(quotePowerShellArgument),
   ].join(' ');
-  const marker = ` ${HOOK_OWNERSHIP_MARKER}:${hook.id.replace(/[^A-Za-z0-9._-]/g, '-')}`;
+  const marker = ` ${formatHookOwnershipMarker(hook.id, buildName)}`;
   return `${guard}${cwd}${invocation}${marker}`;
 }
 
@@ -306,12 +403,13 @@ function getScriptPathFromNativeCwd(hook: HookDefinition): string {
 
 function serializeNativeCwdScriptCommand(
   hook: HookDefinition,
-  shell: 'posix' | 'powershell'
+  shell: 'posix' | 'powershell',
+  buildName?: string
 ): string | null {
   if (!hook.script) {
     return shell === 'posix'
-      ? serializeOwnedCommand(hook)
-      : serializeOwnedCommand(hook, quotePowerShellArgument, '& ');
+      ? serializeOwnedCommand(hook, quotePosixArgument, '', buildName)
+      : serializeOwnedCommand(hook, quotePowerShellArgument, '& ', buildName);
   }
 
   const scriptPath = getScriptPathFromNativeCwd(hook);
@@ -328,7 +426,7 @@ function serializeNativeCwdScriptCommand(
     quote(scriptPath),
     ...hook.script.args.map(quote),
   ].join(' ');
-  return `${invocation} ${HOOK_OWNERSHIP_MARKER}:${hook.id.replace(/[^A-Za-z0-9._-]/g, '-')}`;
+  return `${invocation} ${formatHookOwnershipMarker(hook.id, buildName)}`;
 }
 
 function extractHookCommand(value: Value | undefined): string[] | undefined {
@@ -684,7 +782,10 @@ export function convertTimeout(timeoutMs: number, target: HookTarget): number {
  *
  * @internal
  */
-export function generateClaudeHooks(hooks: HookDefinition[]): Record<string, unknown> {
+export function generateClaudeHooks(
+  hooks: HookDefinition[],
+  buildName?: string
+): Record<string, unknown> {
   const result: Record<string, unknown[]> = {};
 
   for (const hook of applyHookTargetOverrides(hooks, 'claude')) {
@@ -699,7 +800,7 @@ export function generateClaudeHooks(hooks: HookDefinition[]): Record<string, unk
       hooks: [
         {
           type: 'command',
-          command: serializeProjectScriptCommand(hook, 'claude'),
+          command: serializeProjectScriptCommand(hook, 'claude', buildName),
           timeout: hook.timeoutMs ? convertTimeout(hook.timeoutMs, 'claude') : 10,
         },
       ],
@@ -722,7 +823,10 @@ export function generateClaudeHooks(hooks: HookDefinition[]): Record<string, unk
  *
  * @internal
  */
-export function generateCursorHooks(hooks: HookDefinition[]): Record<string, unknown> {
+export function generateCursorHooks(
+  hooks: HookDefinition[],
+  buildName?: string
+): Record<string, unknown> {
   const result: Record<string, unknown[]> = {};
 
   for (const hook of applyHookTargetOverrides(hooks, 'cursor')) {
@@ -739,7 +843,7 @@ export function generateCursorHooks(hooks: HookDefinition[]): Record<string, unk
 
     result[nativeEvent].push({
       matcher: matcher ?? '.*',
-      command: serializeGitRootScriptCommand(hook, 'cursor'),
+      command: serializeGitRootScriptCommand(hook, 'cursor', buildName),
       timeout: hook.timeoutMs ? convertTimeout(hook.timeoutMs, 'cursor') : 10,
     });
   }
@@ -753,7 +857,10 @@ export function generateCursorHooks(hooks: HookDefinition[]): Record<string, unk
  *
  * @internal
  */
-export function generateFactoryHooks(hooks: HookDefinition[]): Record<string, unknown[]> {
+export function generateFactoryHooks(
+  hooks: HookDefinition[],
+  buildName?: string
+): Record<string, unknown[]> {
   const result: Record<string, unknown[]> = {};
 
   for (const hook of applyHookTargetOverrides(hooks, 'factory')) {
@@ -768,7 +875,7 @@ export function generateFactoryHooks(hooks: HookDefinition[]): Record<string, un
       hooks: [
         {
           type: 'command',
-          command: serializeProjectScriptCommand(hook, 'factory'),
+          command: serializeProjectScriptCommand(hook, 'factory', buildName),
           ...(hook.timeoutMs ? { timeout: convertTimeout(hook.timeoutMs, 'factory') } : {}),
         },
       ],
@@ -989,7 +1096,10 @@ export function getHookCompatibilityWarnings(
  *
  * @internal
  */
-export function generateGitHubHooks(hooks: HookDefinition[]): Record<string, unknown[]> {
+export function generateGitHubHooks(
+  hooks: HookDefinition[],
+  buildName?: string
+): Record<string, unknown[]> {
   const result: Record<string, unknown[]> = {};
 
   for (const hook of applyHookTargetOverrides(hooks, 'github')) {
@@ -999,8 +1109,8 @@ export function generateGitHubHooks(hooks: HookDefinition[]): Record<string, unk
 
     if (!result[nativeEvent]) result[nativeEvent] = [];
 
-    const bash = serializeNativeCwdScriptCommand(hook, 'posix');
-    const powershell = serializeNativeCwdScriptCommand(hook, 'powershell');
+    const bash = serializeNativeCwdScriptCommand(hook, 'posix', buildName);
+    const powershell = serializeNativeCwdScriptCommand(hook, 'powershell', buildName);
 
     result[nativeEvent].push({
       type: 'command',
@@ -1027,7 +1137,10 @@ export function generateGitHubHooks(hooks: HookDefinition[]): Record<string, unk
  *
  * @internal
  */
-export function generateVSCodeHooks(hooks: HookDefinition[]): Record<string, unknown[]> {
+export function generateVSCodeHooks(
+  hooks: HookDefinition[],
+  buildName?: string
+): Record<string, unknown[]> {
   const result: Record<string, unknown[]> = {};
 
   for (const hook of applyHookTargetOverrides(hooks, 'vscode')) {
@@ -1036,8 +1149,8 @@ export function generateVSCodeHooks(hooks: HookDefinition[]): Record<string, unk
     if (!nativeEvent) continue;
 
     if (!result[nativeEvent]) result[nativeEvent] = [];
-    const command = serializeNativeCwdScriptCommand(hook, 'posix');
-    const windows = serializeNativeCwdScriptCommand(hook, 'powershell');
+    const command = serializeNativeCwdScriptCommand(hook, 'posix', buildName);
+    const windows = serializeNativeCwdScriptCommand(hook, 'powershell', buildName);
     const matcher = getEffectiveMatcher(hook, 'vscode');
 
     result[nativeEvent].push({
@@ -1060,7 +1173,10 @@ export function generateVSCodeHooks(hooks: HookDefinition[]): Record<string, unk
  *
  * @internal
  */
-export function generateGeminiHooks(hooks: HookDefinition[]): Record<string, unknown[]> {
+export function generateGeminiHooks(
+  hooks: HookDefinition[],
+  buildName?: string
+): Record<string, unknown[]> {
   const result: Record<string, unknown[]> = {};
 
   for (const hook of applyHookTargetOverrides(hooks, 'gemini')) {
@@ -1075,7 +1191,7 @@ export function generateGeminiHooks(hooks: HookDefinition[]): Record<string, unk
       hooks: [
         {
           type: 'command',
-          command: serializeProjectScriptCommand(hook, 'gemini'),
+          command: serializeProjectScriptCommand(hook, 'gemini', buildName),
           ...(hook.timeoutMs ? { timeout: convertTimeout(hook.timeoutMs, 'gemini') } : {}),
         },
       ],
@@ -1090,7 +1206,10 @@ export function generateGeminiHooks(hooks: HookDefinition[]): Record<string, unk
  *
  * @internal
  */
-export function generateWindsurfHooks(hooks: HookDefinition[]): Record<string, unknown[]> {
+export function generateWindsurfHooks(
+  hooks: HookDefinition[],
+  buildName?: string
+): Record<string, unknown[]> {
   const result: Record<string, unknown[]> = {};
 
   for (const hook of applyHookTargetOverrides(hooks, 'windsurf')) {
@@ -1098,8 +1217,8 @@ export function generateWindsurfHooks(hooks: HookDefinition[]): Record<string, u
     for (const nativeEvent of mapEvents(hook.event)) {
       if (!result[nativeEvent]) result[nativeEvent] = [];
 
-      const command = serializeNativeCwdScriptCommand(hook, 'posix');
-      const powershell = serializeNativeCwdScriptCommand(hook, 'powershell');
+      const command = serializeNativeCwdScriptCommand(hook, 'posix', buildName);
+      const powershell = serializeNativeCwdScriptCommand(hook, 'powershell', buildName);
       result[nativeEvent].push({
         command,
         ...(powershell ? { powershell } : {}),
@@ -1118,7 +1237,10 @@ export function generateWindsurfHooks(hooks: HookDefinition[]): Record<string, u
  *
  * @internal
  */
-export function generateGrokHooks(hooks: HookDefinition[]): Record<string, unknown[]> {
+export function generateGrokHooks(
+  hooks: HookDefinition[],
+  buildName?: string
+): Record<string, unknown[]> {
   const result: Record<string, unknown[]> = {};
 
   for (const hook of applyHookTargetOverrides(hooks, 'grok')) {
@@ -1134,7 +1256,7 @@ export function generateGrokHooks(hooks: HookDefinition[]): Record<string, unkno
       hooks: [
         {
           type: 'command',
-          command: serializeProjectScriptCommand(hook, 'grok'),
+          command: serializeProjectScriptCommand(hook, 'grok', buildName),
           ...(hook.timeoutMs ? { timeout: convertTimeout(hook.timeoutMs, 'grok') } : {}),
         },
       ],
@@ -1149,7 +1271,7 @@ export function generateGrokHooks(hooks: HookDefinition[]): Record<string, unkno
  *
  * @internal
  */
-export function generateCodexHooks(hooks: HookDefinition[]): string {
+export function generateCodexHooks(hooks: HookDefinition[], buildName?: string): string {
   const lines: string[] = [];
 
   for (const hook of applyHookTargetOverrides(hooks, 'codex')) {
@@ -1162,9 +1284,9 @@ export function generateCodexHooks(hooks: HookDefinition[]): string {
     if (matcher) lines.push(`matcher = "${escapeTomlString(matcher)}"`);
     lines.push(`[[hooks.${nativeEvent}.hooks]]`);
     lines.push('type = "command"');
-    const command = serializeGitRootScriptCommand(hook, 'codex');
+    const command = serializeGitRootScriptCommand(hook, 'codex', buildName);
     lines.push(`command = "${escapeTomlString(command)}"`);
-    const commandWindows = serializePowerShellScriptCommand(hook, 'codex');
+    const commandWindows = serializePowerShellScriptCommand(hook, 'codex', buildName);
     if (commandWindows) {
       lines.push(`command_windows = "${escapeTomlString(commandWindows)}"`);
     }
@@ -1181,7 +1303,10 @@ export function generateCodexHooks(hooks: HookDefinition[]): string {
 /**
  * Generate Codex hooks.json entries from portable hook definitions.
  */
-export function generateCodexHookConfig(hooks: HookDefinition[]): Record<string, unknown[]> {
+export function generateCodexHookConfig(
+  hooks: HookDefinition[],
+  buildName?: string
+): Record<string, unknown[]> {
   const result: Record<string, unknown[]> = {};
 
   for (const hook of applyHookTargetOverrides(hooks, 'codex')) {
@@ -1190,8 +1315,8 @@ export function generateCodexHookConfig(hooks: HookDefinition[]): Record<string,
     if (!nativeEvent) continue;
 
     const matcher = getEffectiveMatcher(hook, 'codex');
-    const command = serializeGitRootScriptCommand(hook, 'codex');
-    const commandWindows = serializePowerShellScriptCommand(hook, 'codex');
+    const command = serializeGitRootScriptCommand(hook, 'codex', buildName);
+    const commandWindows = serializePowerShellScriptCommand(hook, 'codex', buildName);
     const handler = {
       type: 'command',
       command,

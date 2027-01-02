@@ -496,7 +496,7 @@ export class CursorFormatter extends BaseFormatter {
           ...warning,
           location: hooksBlock.loc,
         }));
-        const cursorHooks = generateCursorHooks(hooks);
+        const cursorHooks = generateCursorHooks(hooks, options?.buildName);
         const hookEvents = cursorHooks['hooks'];
         if (
           typeof hookEvents === 'object' &&

@@ -1041,6 +1041,8 @@ command = "echo old # promptscript-generated:owned"
     expect(mockPrepareLegacyFactoryMigration).toHaveBeenCalledTimes(1);
     expect(mockPrepareLegacyFactoryMigration).toHaveBeenCalledWith(expect.any(Map), process.cwd(), {
       hooksFile: 'hooks.json',
+      buildName: undefined,
+      soleWriter: false,
     });
   });
 

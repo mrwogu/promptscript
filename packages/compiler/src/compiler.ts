@@ -1454,6 +1454,7 @@ export class Compiler {
       models: this.models,
       ...(this.options.verbatimMarkdown ? { verbatimMarkdown: true } : {}),
       ...(provenance ? { provenance } : {}),
+      ...(this.options.buildName !== undefined ? { buildName: this.options.buildName } : {}),
     };
 
     const conventionName = config?.convention;

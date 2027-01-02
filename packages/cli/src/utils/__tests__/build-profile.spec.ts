@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PromptScriptConfig } from '@promptscript/core';
-import { getSharedSettings } from '../build-profile.js';
+import { getSharedHookFiles, getSharedSettings } from '../build-profile.js';
 
 const CLAUDE = '.claude/settings.json';
 const FACTORY = '.factory/settings.json';
@@ -54,5 +54,36 @@ describe('getSharedSettings', () => {
     const config = { builds: { a: {}, b: { targets: ['claude'], output: 'b' } } };
 
     expect(shared(config, 'a', 'out')).toEqual([CLAUDE]);
+  });
+});
+
+describe('getSharedHookFiles', () => {
+  it('should treat a lone named build as the only writer of its hook file', () => {
+    const config = { builds: { a: { targets: ['cursor'] } } } as unknown as PromptScriptConfig;
+    expect([...getSharedHookFiles(config, 'a')]).toEqual([]);
+  });
+
+  it('should see another build that writes the same Cursor hook file', () => {
+    const config = {
+      builds: { a: { targets: ['cursor'] }, b: { targets: ['cursor'] } },
+    } as unknown as PromptScriptConfig;
+    expect([...getSharedHookFiles(config, 'a')]).toEqual(['.cursor/hooks.json']);
+  });
+
+  it('should classify relative and absolute output folders the same against a project root', () => {
+    const projectRoot = '/work/project';
+    const mixed = {
+      builds: {
+        a: { targets: ['claude'], output: '.' },
+        b: { targets: ['claude'], output: projectRoot },
+      },
+    } as unknown as PromptScriptConfig;
+
+    expect([...getSharedHookFiles(mixed, 'a', undefined, projectRoot)]).toEqual([
+      '.claude/settings.json',
+    ]);
+    expect([...getSharedSettings(mixed, 'a', undefined, projectRoot)]).toEqual([
+      '.claude/settings.json',
+    ]);
   });
 });

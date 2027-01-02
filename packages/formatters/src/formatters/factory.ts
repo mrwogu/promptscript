@@ -1094,7 +1094,7 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
 
     // Factory reads .factory/hooks.json first and falls back to the
     // settings.json `hooks` key only when hooks.json is absent.
-    const factoryHooks = this.generateHooksFromAst(ast);
+    const factoryHooks = this.generateHooksFromAst(ast, options);
     if (factoryHooks && hooksInSettings) {
       settings['hooks'] = factoryHooks;
     } else if (factoryHooks) {
@@ -1127,12 +1127,15 @@ export class FactoryFormatter extends MarkdownInstructionFormatter {
     return files;
   }
 
-  private generateHooksFromAst(ast: Program): Record<string, unknown[]> | undefined {
+  private generateHooksFromAst(
+    ast: Program,
+    options?: FormatOptions
+  ): Record<string, unknown[]> | undefined {
     const hooksBlock = ast.blocks.find((b) => b.name === 'hooks');
     if (!hooksBlock) return undefined;
     const hooks = extractHooks(hooksBlock);
     if (hooks.length === 0) return undefined;
-    const factoryHooks = generateFactoryHooks(hooks);
+    const factoryHooks = generateFactoryHooks(hooks, options?.buildName);
     return Object.keys(factoryHooks).length > 0 ? factoryHooks : undefined;
   }
 

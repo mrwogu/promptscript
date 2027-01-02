@@ -72,6 +72,13 @@ export interface FormatOptions {
    * Passed only to the prompt targets.
    */
   provenance?: ProvenanceTrace;
+
+  /**
+   * Build profile that owns generated hook markers. Omitted for a top-level compile.
+   *
+   * @internal
+   */
+  buildName?: string;
 }
 
 /**
@@ -210,6 +217,12 @@ export interface CompilerOptions {
    * normalization (`formatting.postFormat: false` in promptscript.yaml).
    */
   verbatimMarkdown?: boolean;
+  /**
+   * Build profile that owns generated hook markers. Omitted for a top-level compile.
+   *
+   * @internal
+   */
+  buildName?: string;
 }
 
 /**

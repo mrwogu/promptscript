@@ -124,4 +124,52 @@ describe('diffCommand read-only integration', () => {
 
     await expect(snapshotFiles(projectRoot)).resolves.toBe(before);
   });
+
+  it('drops an obsolete unscoped Factory hook for a lone named build', async () => {
+    const projectRoot = await mkdtemp(join(tmpdir(), 'promptscript-diff-factory-legacy-'));
+    temporaryDirectories.push(projectRoot);
+    await mkdir(join(projectRoot, '.promptscript'), { recursive: true });
+    await mkdir(join(projectRoot, '.factory'), { recursive: true });
+    await writeFile(
+      join(projectRoot, 'promptscript.yaml'),
+      JSON.stringify({
+        id: 'factory-legacy',
+        syntax: '1.6.0',
+        includePromptScriptSkill: false,
+        builds: { a: { entry: '.promptscript/a.prs', targets: ['factory'] } },
+      })
+    );
+    await writeFile(
+      join(projectRoot, '.promptscript/a.prs'),
+      '@meta { id: "factory-legacy" syntax: "1.6.0" }\n@identity { """\n  Helper.\n""" }\n' +
+        '@hooks {\n  keep: { event: "post-tool-use" command: ["echo", "keep"] }\n}\n'
+    );
+    await writeFile(
+      join(projectRoot, '.factory/settings.json'),
+      JSON.stringify({
+        hooks: {
+          PostToolUse: ['keep', 'gone'].map((name) => ({
+            matcher: 'Edit',
+            hooks: [{ type: 'command', command: `echo ${name} # promptscript-generated:${name}` }],
+          })),
+        },
+      })
+    );
+
+    const originalCwd = process.cwd();
+    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      process.chdir(projectRoot);
+      await diffCommand({ build: 'a', format: 'json', includeContent: true, pager: false });
+      const report = JSON.parse(String(consoleLog.mock.calls[0]?.[0])) as {
+        changes: Array<{ path?: string; content?: string }>;
+      };
+      const planned = report.changes.find((change) => change.path?.endsWith('.factory/hooks.json'));
+      expect(planned?.content).toContain('echo keep');
+      expect(planned?.content).not.toContain('echo gone');
+    } finally {
+      process.chdir(originalCwd);
+      consoleLog.mockRestore();
+    }
+  });
 });
