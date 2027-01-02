@@ -799,28 +799,36 @@ async function insertPlaygroundLinks(
   return { content: result + content.slice(cursor), added, problems };
 }
 
+type LinkChanges = Pick<ProcessResult, 'added' | 'removed' | 'updated'>;
+
 /**
- * Compare regenerated content with the original file and describe the drift.
- * Any difference counts, including stale URLs when the link count is unchanged.
+ * The badges of a page by their place, which is the length of the text before them. Other
+ * badges and white space do not count, so an example has the same place in both versions.
  */
-function buildCheckResult(
-  filePath: string,
-  newContent: string,
-  originalContent: string,
-  added: number,
-  existingLinkCount: number
-): ProcessResult {
-  if (newContent === originalContent) {
-    return { file: filePath, added: 0, removed: 0, updated: 0 };
+function linksByPlace(content: string): Map<number, string> {
+  const links = new Map<number, string>();
+  let place = 0;
+  let cursor = 0;
+  for (const match of content.matchAll(LINK_BLOCK_REGEX)) {
+    place += content.slice(cursor, match.index).replace(/\s+/g, '').length;
+    cursor = match.index + match[0].length;
+    links.set(place, match[0].trim());
   }
-  if (existingLinkCount === 0 && added > 0) {
-    return { file: filePath, added, removed: 0, updated: 0 };
-  }
-  if (added !== existingLinkCount) {
-    return { file: filePath, added: 0, removed: 0, updated: Math.abs(added - existingLinkCount) };
-  }
-  // Equal link counts but different content: stale URLs after example edits.
-  return { file: filePath, added: 0, removed: 0, updated: added };
+  return links;
+}
+
+/** Count the badges which differ. The text of both versions is the same. */
+function countLinkChanges(original: string, next: string): LinkChanges {
+  const before = linksByPlace(original);
+  const after = linksByPlace(next);
+  const added = [...after.keys()].filter((place) => !before.has(place)).length;
+  const removed = [...before.keys()].filter((place) => !after.has(place)).length;
+  const updated = [...after].filter(
+    ([place, link]) => before.has(place) && before.get(place) !== link
+  ).length;
+  // A page where only the white space at a badge differs is out of date too
+  const onlySpace = next !== original && added + removed + updated === 0;
+  return { added, removed, updated: onlySpace ? 1 : updated };
 }
 
 /**
@@ -832,8 +840,6 @@ async function processMarkdownFile(
 ): Promise<ProcessResult> {
   const originalContent = readFileSync(filePath, 'utf-8');
   let content = originalContent;
-  let removed = 0;
-  let updated = 0;
 
   // First, remove all existing playground links
   const withoutLinks = content.replace(LINK_BLOCK_REGEX, '');
@@ -842,9 +848,8 @@ async function processMarkdownFile(
   if (mode === 'clean') {
     if (existingLinkCount > 0) {
       writeFileSync(filePath, withoutLinks);
-      removed = existingLinkCount;
     }
-    return { file: filePath, added: 0, removed, updated: 0 };
+    return { file: filePath, added: 0, removed: existingLinkCount, updated: 0 };
   }
 
   // Work with content without existing links
@@ -853,26 +858,17 @@ async function processMarkdownFile(
   const candidates = collectLinkCandidates(content, unlinkableFences);
   const linked = await insertPlaygroundLinks(content, candidates);
   const newContent = linked.content;
-  let added = linked.added;
 
-  if (mode === 'check') {
-    // In check mode, compare and report differences
-    return {
-      ...buildCheckResult(filePath, newContent, originalContent, added, existingLinkCount),
-      problems: linked.problems,
-    };
-  }
-
-  // Write the updated content
-  if (newContent !== originalContent) {
+  // In check mode, only report the differences
+  if (mode === 'add' && newContent !== originalContent) {
     writeFileSync(filePath, newContent);
-    if (existingLinkCount > 0) {
-      updated = added;
-      added = 0;
-    }
   }
 
-  return { file: filePath, added, removed: 0, updated, problems: linked.problems };
+  return {
+    file: filePath,
+    ...countLinkChanges(originalContent, newContent),
+    problems: linked.problems,
+  };
 }
 
 /**

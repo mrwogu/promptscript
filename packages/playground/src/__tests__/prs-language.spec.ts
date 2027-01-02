@@ -192,7 +192,7 @@ describe('prs-language', () => {
       const [pattern, action] = embedded as [RegExp, Record<string, unknown>];
       expect(pattern.exec('```ts')?.[2]).toBe('ts');
       expect(action['nextEmbedded']).toBe('typescript');
-      expect(action['next']).toBe('@embeddedCode.$2');
+      expect(action['next']).toBe('@embeddedCode.$1');
     });
 
     it('should leave an unlabelled fence to the plain fence state', () => {
