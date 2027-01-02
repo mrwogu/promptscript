@@ -25,6 +25,7 @@ import {
   cleanupRecords,
   withKeptFiles,
   findRecoveredFiles,
+  isRecoveredOutput,
   findStaleManifestFiles,
   isRecordedFor,
   keepsGeneratedManifest,
@@ -162,15 +163,15 @@ async function compareOutput(
     header,
     overwrite,
     isShared,
-    keepsMode,
+    isRecovered,
     ...comparison
   }: OutputComparison & {
     isOwnedContent: (content: string) => boolean;
     header?: string;
     overwrite?: boolean;
     isShared?: boolean;
-    /** Compile keeps the mode of a recovered file */
-    keepsMode?: boolean;
+    /** Compile keeps the mode of a recovered file and merges nothing into it */
+    isRecovered?: boolean;
   }
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
@@ -188,14 +189,14 @@ async function compareOutput(
   const existingContent = await readFile(outputPath, 'utf-8');
   const plannedContent = getPlannedContent(
     output,
-    existingContent,
+    isRecovered ? undefined : existingContent,
     header,
     overwrite,
     isShared
   ).content;
 
   const isOwned = (): boolean => isOwnedContent(existingContent);
-  const modeDrift = !keepsMode && isExecutableBitDrift(output.mode, outputPath);
+  const modeDrift = !isRecovered && isExecutableBitDrift(output.mode, outputPath);
   if (isSameOutput(output, existingContent, plannedContent, { ...comparison, isOwned })) {
     if (modeDrift) {
       pager.write(chalk.yellow(`~ ${outputPath} (executable bit differs)`));
@@ -754,7 +755,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         header: config.output?.header,
         overwrite: config.output?.overwrite,
         isShared: sharedSettings.has(output.path),
-        keepsMode: recovered?.has(output.path),
+        isRecovered: isRecoveredOutput(output, recovered),
       });
       if (hasChanges) {
         hasDiff = true;

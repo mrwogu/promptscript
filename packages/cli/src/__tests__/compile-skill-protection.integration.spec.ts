@@ -237,6 +237,35 @@ describe('--force and configured overwrite with a recovered copy', () => {
     }
   );
 
+  const json = (value: object): string => `${JSON.stringify(value, null, 2)}\n`;
+  const hooks = { Stop: [{ hooks: [{ type: 'command', command: 'theirs' }] }] };
+
+  it.each<[string, string, string]>([
+    ['.claude/settings.json', json({ model: 'mine' }), json({ model: 'theirs' })],
+    ['.cursor/hooks.json', json({ hooks: {}, keep: 'mine' }), json({ hooks })],
+    ['.codex/config.toml', 'max_threads = 4\nmodel = "mine"\n', '[agents]\nmax_threads = 4\n'],
+  ])('merges nothing into a recovered %s', async (path, mine, theirs) => {
+    const copy = await createProject({ claudeOnly: true, resources: { [path]: mine } });
+    await move(copy);
+    await write(`${SOURCE}/SKILL.md`, skill('Text.'));
+    await write(`${SOURCE}/${path}`, theirs);
+    const file = `${copy}/${path}`;
+
+    expect(await compile({ check: true })).toBe(1);
+    printed();
+    await diffCommand({ check: true, pager: false, format: 'json' });
+    const { changes } = JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0])) as {
+      changes: { path: string; kind: string }[];
+    };
+    expect(changes.find((change) => change.path === file)?.kind).toBe('user-owned');
+    expect(await compile()).toBe(1);
+    expect(await read(file)).toBe(mine);
+
+    await config(['claude'], 'universalDir: false\n', '  overwrite: true\n');
+    expect(await compile()).toBeUndefined();
+    expect(await read(file)).toBe(mine);
+  });
+
   it('asks about it also after "all" for another file', async () => {
     await createProject();
     await rm(CLAUDE, { recursive: true });

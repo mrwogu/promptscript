@@ -30,6 +30,7 @@ import {
   withKeptFiles,
   withoutReplacedSources,
   type ReadSources,
+  isRecoveredOutput,
 } from './generated-manifest.js';
 
 export const DIFF_SCHEMA_VERSION = 1 as const;
@@ -550,15 +551,18 @@ export async function buildCompilationDiff(
         });
       }
 
+      // Compile keeps a recovered file: no merge into it, also with a marker or
+      // `output.overwrite`
+      const isRecovered = isRecoveredOutput(output, options.recovered);
       const planned = getPlannedContent(
         output,
-        existingContent,
+        isRecovered ? undefined : existingContent,
         options.header,
         options.overwrite,
         options.sharedSettings?.has(output.path)
       );
       const modeDrift = isExecutableBitDrift(output.mode, outputPath);
-      const modeChanged = modeDrift && !output.modeAdvisory && !options.recovered?.has(output.path);
+      const modeChanged = modeDrift && !output.modeAdvisory && !isRecovered;
       if (modeDrift && output.modeAdvisory) {
         warnings.push({ code: 'DIFF0005', message: `Executable bit differs (advisory): ${path}` });
       }
@@ -579,8 +583,6 @@ export async function buildCompilationDiff(
       if (contentMatches && !modeChanged) {
         unchanged++;
       } else if (existingContent !== undefined) {
-        // Compile keeps a recovered file, also one with a marker or with `output.overwrite`
-        const isRecovered = options.recovered?.has(output.path) === true;
         const ownFile = !isRecovered && isOwned(output.path, existingContent);
         const writable = !isRecovered && planned.safelyWritable;
         const owned = ownFile || writable || (contentMatches && modeChanged);

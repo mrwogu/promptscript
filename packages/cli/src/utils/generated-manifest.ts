@@ -507,6 +507,22 @@ export function isManifestTracked(output: FormatterOutput): boolean {
 }
 
 /**
+ * Whether compile keeps an output as a recovered file. A hook file has no record, so it goes
+ * with the skill file of its folder.
+ */
+export function isRecoveredOutput(
+  output: FormatterOutput,
+  recovered: ReadonlySet<string> | undefined
+): boolean {
+  if (!recovered) return false;
+  if (recovered.has(output.path)) return true;
+  if (isManifestTracked(output)) return false;
+  return [...recovered]
+    .filter(hasSkillFileName)
+    .some((path) => output.path.startsWith(folderOf(path)));
+}
+
+/**
  * Read the manifest of an output directory. A missing or unreadable manifest
  * gives undefined, so a broken file never makes the compile delete anything.
  */

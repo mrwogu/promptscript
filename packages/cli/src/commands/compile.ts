@@ -76,6 +76,7 @@ import {
   withRecordedHashes,
   type SkillSources,
   findRecoveredFiles,
+  isRecoveredOutput,
   findStaleManifestFiles,
   GENERATED_MANIFEST_FILE,
   parseGeneratedManifest,
@@ -1115,9 +1116,12 @@ function overwriteRefusal(
 async function refuseUnmergeableSettings(
   outputs: readonly FormatterOutput[],
   outputRoot: string,
-  header: string | undefined
+  header: string | undefined,
+  recovered: ReadonlySet<string> | undefined
 ): Promise<void> {
   for (const output of outputs) {
+    // Nothing is merged into a recovered file
+    if (isRecoveredOutput(output, recovered)) continue;
     const existing = await readFileOrUndefined(resolve(outputRoot, output.path));
     if (existing === undefined) continue;
     // The same repaired text as the write merges
@@ -1329,7 +1333,12 @@ async function writeOutputs(
     return false;
   });
 
-  await refuseUnmergeableSettings(plannedOutputs, outputRoot, config.output?.header);
+  await refuseUnmergeableSettings(
+    plannedOutputs,
+    outputRoot,
+    config.output?.header,
+    ownership.recovered
+  );
 
   // Pre-flight: user-level personal files are never compiler output. A
   // global output root (for example --output "$HOME") must not clobber the
@@ -1362,23 +1371,24 @@ async function writeOutputs(
       const contentMatches =
         existingContent !== undefined && sameContent(output, existingContent, output.content);
       if (contentMatches) continue;
+      // A recovered file can be the only one of the user, so nothing is merged into it
+      const isRecovered = isRecoveredOutput(output, ownership.recovered);
+      const mergeBase = isRecovered ? undefined : existingContent;
       const existingHookOutputOwned =
-        existingContent !== undefined &&
-        isPromptScriptOwnedHookOutput(output.path, existingContent);
+        mergeBase !== undefined && isPromptScriptOwnedHookOutput(output.path, mergeBase);
       const migratedCodexContent =
-        existingContent === undefined
+        mergeBase === undefined
           ? undefined
-          : migrateCodexConfig(output.path, existingContent, output.content);
+          : migrateCodexConfig(output.path, mergeBase, output.content);
       const mergedHookContent =
-        existingContent === undefined || existingHookOutputOwned
+        mergeBase === undefined || existingHookOutputOwned
           ? undefined
           : (mergePromptScriptHookOutput(
               output.path,
-              withoutInjectedHeader(output.path, existingContent, config.output?.header),
+              withoutInjectedHeader(output.path, mergeBase, config.output?.header),
               output.content
             ) ?? migratedCodexContent);
       if (mergedHookContent !== undefined || existingHookOutputOwned) continue;
-      const isRecovered = ownership.recovered?.has(output.path) === true;
       if (!isRecovered && existingContent !== undefined && isOwned(output.path, existingContent)) {
         continue;
       }
@@ -1482,18 +1492,20 @@ async function writeOutputs(
     // Check if file exists
     const fileExists = existsSync(outputPath);
     const existingContent = fileExists ? await readFileOrUndefined(outputPath) : undefined;
+    const isRecovered = isRecoveredOutput(output, ownership.recovered);
+    const mergeBase = isRecovered ? undefined : existingContent;
     // Force replaces the whole file, with the settings of the user in it
     const migratedCodexContent =
-      existingContent === undefined || options.force
+      mergeBase === undefined || options.force
         ? undefined
-        : migrateCodexConfig(output.path, existingContent, output.content);
+        : migrateCodexConfig(output.path, mergeBase, output.content);
     const mergedHookContent =
-      existingContent === undefined ||
-      replacesHookOutput(output, existingContent, ownership.sharedSettings?.has(output.path))
+      mergeBase === undefined ||
+      replacesHookOutput(output, mergeBase, ownership.sharedSettings?.has(output.path))
         ? undefined
         : (mergePromptScriptHookOutput(
             output.path,
-            withoutInjectedHeader(output.path, existingContent, config.output?.header),
+            withoutInjectedHeader(output.path, mergeBase, config.output?.header),
             output.content,
             ownership.sharedSettings?.has(output.path)
           ) ?? migratedCodexContent);
@@ -1526,7 +1538,6 @@ async function writeOutputs(
     if (rawModeDrift && output.modeAdvisory && (options.check || !((output.mode ?? 0) & 0o111))) {
       ConsoleOutput.warning(`Executable bit differs (advisory): ${outputPath}`);
     }
-    const isRecovered = ownership.recovered?.has(output.path) === true;
     if (rawModeDrift && isRecovered) {
       ConsoleOutput.warning(`Kept the mode of ${outputPath}: it can be your own file.`);
     }
@@ -1633,9 +1644,11 @@ async function writeOutputs(
     // `options.force` is here `output.overwrite`: --force leaves no file protected
     if (isRecovered && options.force) {
       const entry = ownership.recorded?.files[output.path];
-      const why = goneNote(entry?.movedFrom ?? entry?.source, outputRoot, outputPath)
-        ? ', as its original is gone'
-        : '';
+      // A file without a record has no original to name
+      const why =
+        entry && goneNote(entry.movedFrom ?? entry.source, outputRoot, outputPath)
+          ? ', as its original is gone'
+          : '';
       ConsoleOutput.warning(
         `Kept ${output.path}: it can be your own file${why}. ` +
           '`output.overwrite` does not replace it, prs compile --force does.'
