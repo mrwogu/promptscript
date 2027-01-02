@@ -954,6 +954,8 @@ PromptScript supports parameterized inheritance, allowing you to create reusable
 
 Define parameters in the `@meta` block using the `params` field:
 
+<!-- playground-link-file: @stacks/typescript-lib.prs -->
+
 ```promptscript
 # @stacks/typescript-lib.prs
 @meta {
@@ -967,7 +969,7 @@ Define parameters in the `@meta` block using the `params` field:
   }
 }
 
-@project {
+@context {
   name: {{projectName}}
   runtime: {{runtime}}
 }
@@ -1009,7 +1011,7 @@ Pass parameters when using `@inherit` or `@use`:
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAENzAFYxGWKrQA6rAAIkYWDL2BTevCABNEvCSBIBPALQY0aHSt5w97DIS06AjBQAMzs6wC+UqdIiscMaggsXmk4BUYAazgAeiw9NHhGQLQsAygIACMACgFhUQA5Uhg7XUNjUxA6XmoAV3YIORLWZnUYACYnHQBKEHc6dGw8RBBQ8KjY+MTk1PSM8XomNg4uYb4AZRqTdJh1C2ZeXBheIlJyI9rWOF5-ahgKXnzmYMxqYOYwA-9edWZGGrlrFgIGwqhhWLtmsFFLcMFB+BhIhgAOZ3bxyBRKcwaEqjBHjOIJOBJCApNKZNyqSzWWzaECOABsrhA5hIEEIvi0WFqMHML1IcC0ylYqlUuREWEKcgA-FowoFWEjeABeWknMiwCkii5A6Wyrm+RUqnRqs6azwebxhMHqDDUdRXIWqFitLTIHQABSgCJgOGYUFa1AsCnBtvUOgAuuYOGEDa6PV7GD6-QGg9bQxGpObpLc5RBRMDLpjhbwDLTPd7ff6AtV4Pr82w3O5euGGJwuXp8CbKDQFgA3AJwAv4ey9IA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAENzAFYxGWKrQA6rAAIkYWDL2BTevCABNEvCSBIBPALQY0aHSt5w97DIS06AjBQAMzs6wC+UqdIiscMaggsXmk4BUYAazgAeiw9NHhGQLQsAygIACMACgFhUQA5Uhg7XUNjUxA6XmoAV3YIORLWZnUYACYnHQBKEHc6dGw8RBBQ8KjY+MTk1PSM8XomNg4uYb5RjEiYuIS4JIgUtMz57zkFJXMNEvXNiZ29g9m3VUtrW20QRxdOkHNMalI4FplKxVKpciIsIVGhYsIFWABzcyqWr1aFhOHw3gAXnezVa9gAHE9QeiIKIAPxaDLMZiwDCsJG8DhhABi-zkAHdmNQIlpODUSFkdAA3ILwLA6Ko6YRhSXvEjMRg4DDdbHvUXMiU-EG8TweLwyFjsIjBYGqVhFIHAcEFIruPXIupYBrFJTAFHOuT2qR67xhenqDDUdRwc46zW+eFaZA6ACqcBgbs1bKKXJ59t4YG5vAwUCgTPFcB0AF0fb1iwxOLC9PgiKRyDB5pUQMKAnAIGx8PZekA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
@@ -1028,9 +1030,13 @@ Or with `@use`:
 
 ### Template Variables
 
-Use `{{variable}}` syntax to reference parameters in content:
+Write `{{name}}` where the value of a parameter should go. The value comes from the file which uses
+this one. `projectName` has no default, so that file must give it. `author` has the default `Team`:
+
+<!-- playground-link-file: template.prs -->
 
 ```promptscript
+# template.prs
 @meta {
   id: "template"
   syntax: "1.0.0"
@@ -1047,22 +1053,40 @@ Use `{{variable}}` syntax to reference parameters in content:
   """
 }
 
-@project {
+@context {
   name: {{projectName}}
   maintainer: {{author}}
 }
 ```
 
+This file uses it and gives the name:
+
+```promptscript
+# project.prs
+@meta {
+  id: "shop"
+  syntax: "1.0.0"
+}
+
+@inherit ./template(projectName: "Shop")
+```
+
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEgOZKNhjyxEuAE92GQrPkBGCgAYTa8YMzVScWaIsSazAFYxGWAHKkYsuFmoQrADm6hKCGACuuMzUvv6BQYIAvHIgACowpOYSAL5ieaxi3NKcWBBYmsKhaiDZggCazBHh1DCCAO4xANYJgmzCwE6u7l58OTkUoWk4EHCW1C5uWJJzJBiBAoEwUoIARpXAwJHR1OOTFjXmBUVDS1UWrN52gwvDnt7joWsb66wwsQNjjgYp9WDkQDkALoMUrUTT4IikcgwKi0EAMABu-zgEDY+AMEKAA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAENzAFYxGWKrQA6rAAIkYWDL2BTevCABNEvCSDg5maHSt5wAnuwyEtOgIwUADA6OsAvlKnSIrHDGoQsvBQA9BxkUNgwABQCwqIAcqQw1iAAyvqGIACUIC506Nh4iCCh5BHi9ExsHFxFfCXhHOUecgpKxhrJ9RHOqmYWVtogdo72PfwY1KRwWsqsqqoxIlgJclpwWH6sAObGqhgArrjM1GsbXlu8ALyDACowpGNuru4yGpxY-qZtc4NGIMYATWY+14ExgvAA7scANbnXhsJTARbxRIuFwUYw3HAQOD8ahCJZqXEkDBeBReGDqXgAIy+wGAByO1DRGJ+f2cTw8LHYRACs1UrESMyR+Niy1RT1UJLJpNYvmFjP0zKeLhyAF0GO9qKZ8ERSOQYOUQAwAG6+OAQNj4Gw5IA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
+
+The result says "You are working on Shop." and "This project is maintained by Team." Compile the file
+which gives the values. `template.prs` compiled alone prints `{{projectName}}` and `{{author}}` as they
+are written.
 
 ### Complete Example
 
 ::::tabs
 :::tab[Template (Parent)]
+
+<!-- playground-link-file: @stacks/react-app.prs -->
 
 ```promptscript
 # @stacks/react-app.prs
@@ -1093,12 +1117,6 @@ Use `{{variable}}` syntax to reference parameters in content:
 }
 ```
 
-<!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAnCwZGAazgB6ajBFYAtBjRoqtADqt+JGMN7B1vXhAAmiXqpCDhYydNkKl5-bzgBPdhkKnzARgoAGf0dWA0xqUjhTPWCDXhpmACsYRiwAOVIYUyFqCFYAcycQ5mosU1YAVxIAIxhqXgBeXgBmPxaC5yxs5NNK5mZYDGCGjrKYJwBfdQnWdX5jTiwILBddJ0cQIIMATWYy3gxpPd4AJRlk3iMYADcYKGY0Gt4AdyLRHNzeNl1gOMTktK0xmMKKt1qDJuoZix2EQsCtoj8kiUvgi-ulAU4LpcAMo1a7ULwgHBYLBoRASCS3RgYKA4ZhCRDAb5FLDo9bRLIQZIAWWYF0iwA5yXRrCmMyEAyM+yMcDhBhYfN4yHMABUXPcsYxsmhYYLYSReTBeJwMJVYEZzABdSYgMYWhjzagufBEUjkGAqeggPFwCBsfDeG1AA" target="_blank" rel="noopener noreferrer">
-  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
-</a>
-<!-- playground-link-end -->
-
 :::
 ::::
 
@@ -1122,7 +1140,7 @@ Use `{{variable}}` syntax to reference parameters in content:
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAENzAFYxGWKrQA6rAAIkYWDL2BTevCABNEvCUxwiA1swCuWALQY0aHSt5wAnuwyEtOgIwUADJ+usAvlKlpCFY9aggsXmk4BUZ9OAB6ahgMUXNLAAoBYVEAOVIYFxAAYT1Y4wiAQUsdOn5maiwtAA4PFoBKAJkNTixwuyUbaxAfVQBNY1s0EQgMKAgALxg1Vl4YUxYSOWpGJcZSwxNeMChmAHc4CkHh66lfEF86dGw8RBAomLjE5NSLNHF6JhsDhcV58ADKRkscxg6lszF4uCWRFI5CW1CMrDgvFCMAovByzAimAavGYYARel46mYjCMckcvTYtQwrFhrEJvEUSVm-BS+gwAHNcYE5AoBis1JptG9onyEtyftVhhL7I5nNL3AA2bzK1QkCCEYJaLDomA2YmkOBaZQS1RZERYPJyAD8WmiYVYAt4AF5pciyLARqo6g1XbxWHSAEYwag+3geGz+PyBWWsjDUdRYm2qFjqAq8ZA6AAKUBSMBwzCgedjqfU6fUOgAujYONFggKtIWQCWyxWqzHbAo0xmm7dAkl3RBRBA2FmbKZpT2dn3q7wJyap4zWD47r5GwwetQ7Ph-aj-iAGAA3GNwGesfCue5AA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAENzAFYxGWKrQA6rAAIkYWDL2BTevCABNEvCUxwiA1swCuWALQY0aHSt5wAnuwyEtOgIwUADJ+usAvlKlpCFY9aggsXmk4BUZ9OAB6ahgMUXNLAAoBYVEAOVIYFxAAYT1Y4wiAQUsdOn5maiwtAA4PFoBKAJkNTixwuyUbaxAfVQBNY1s0EQgMKAgALxg1Vl4YUxYSOWpGJcZSwxNeMChmAHc4CkHh66lfEF86dGw8RBAomLjE5NSLNHF6JhsDhcV58d4pT5JFJmX7-QJyBQDFZqTTaN7RCEJKE-arDZH2RzONHuLweEb8DDUUhwLTKZGqLIiLB5ORaaJhVgAcxsDPqjV4rCMJAARjBqLwALy8ADMHjlPNsWDCoi0wuYzFgGBWUqVRhgNn8fk6QXUPT6SNUQ3J4yMvEpS0UACVvhFTQA3GAnKbi071fTBTm8NhKYCM3L5Xy+S7Iq14w2BFjsIgROkM6hCJm00Pp7LMiOG1TugDKYo91EKOCwWDQiHi8ROjFmOGY0UQwFDfMj5PZEFEAFlmKasz3RF2jaxAhjWOpKeo4BbeCwh7xkDoACp2KZFxhhNAREcREiDpacDDC2DqHQAXVu9yvDB61Ds+CIpHIMH+IAYZbgEDY+Fce4gA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->

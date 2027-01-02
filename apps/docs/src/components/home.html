@@ -16,6 +16,10 @@
         <a href="/playground/" class="home-text-link">Playground <span>→</span></a>
         <a href="guides/whats-new-2-1/" class="home-text-link">New in 2.1 <span>→</span></a>
       </div>
+      <p class="home-hero__switch">
+        Coming from <a href="guides/migrate-from-ruler/">Ruler</a> or
+        <a href="guides/migrate-from-rulesync/">rulesync</a>? Move with one command.
+      </p>
       <nav class="home-stages" aria-label="What PromptScript covers">
         <a href="guides/inheritance/">Inherit</a>
         <a href="guides/skill-composition/">Compose skills</a>
@@ -929,16 +933,22 @@ server for our issue tracker</code></pre>
         <p>Detect the stack, choose targets, and generate a validated starting point.</p>
         <strong>Start the tutorial →</strong>
       </a>
-      <a href="getting-started/#quick-start-migrating-existing-projects" class="home-path-card">
+      <div class="home-path-card">
         <span>Existing setup</span>
         <h3>Bring what already works</h3>
         <code>prs migrate --static</code>
         <p>
-          Convert your CLAUDE.md, AGENTS.md, Copilot, and Cursor rules, or a whole project of Ruler
-          or rulesync. Your old files stay as they are.
+          Convert your CLAUDE.md, AGENTS.md, Copilot, and Cursor rules, or a whole project of
+          <a href="guides/migrate-from-ruler/">Ruler</a> or
+          <a href="guides/migrate-from-rulesync/">rulesync</a>. Your old files stay as they are, and
+          a warning names what was left out.
         </p>
-        <strong>See the four commands →</strong>
-      </a>
+        <a
+          href="getting-started/#quick-start-migrating-existing-projects"
+          class="home-path-card__main"
+          ><strong>See the four commands →</strong></a
+        >
+      </div>
       <a href="guides/enterprise/" class="home-path-card">
         <span>Organization</span>
         <h3>Build a control plane</h3>

@@ -33,6 +33,84 @@ describe('CursorFormatter', () => {
     expect(formatter.description).toBe('Cursor rules (MDC with frontmatter)');
   });
 
+  describe('the project of @context next to an @identity', () => {
+    const withProject = (project: string, identity?: string): Program => {
+      const loc = createLoc();
+      const text = { type: 'TextContent' as const, value: identity ?? '', loc };
+      const properties = { project, devServer: 'npm run dev' };
+      return {
+        ...createMinimalProgram(),
+        blocks: [
+          ...(identity ? [{ type: 'Block' as const, name: 'identity', content: text, loc }] : []),
+          {
+            type: 'Block',
+            name: 'context',
+            content: { type: 'ObjectContent', properties, loc },
+            loc,
+          },
+        ],
+      };
+    };
+    const versions = ['modern', 'legacy', 'multifile', 'agents-md', 'full'];
+
+    it.each([
+      ['Shop', 'You work on the Shopify theme.'],
+      ['Shop', 'You work on the PhotoShop.'],
+      ['Shop', 'You work on the eShop and on Shop2.'],
+      ['my-app', 'You work on my-app-old.'],
+      ['app', 'You work on my-app.'],
+      ['my_app', 'You work on my_app_old.'],
+      ['C', 'You write C++ and C#.'],
+      ['.NET', 'You write ASP.NET pages.'],
+      ['NET', 'You write .NET services.'],
+      ['Shop', 'You work on shop.js and Shop.js.'],
+      ['Łódź', 'You work on ŁódźBike.'],
+      ['ódź', 'You work on Łódź.'],
+      ['Zażół', 'You work on Zażółć.'],
+      ['Cafe', 'You work on the Cafe\u0301.'],
+    ])('should have the line of %s when it says "%s"', (project, identity) => {
+      for (const version of versions) {
+        const { content } = formatter.format(withProject(project, identity), { version });
+
+        expect(content).toContain(`- Project: ${project}\n`);
+        expect(content).toContain('- Dev Server: npm run dev');
+      }
+    });
+
+    it.each([
+      ['Shop', 'You work on the Shop.'],
+      ['Shop', 'Shop'],
+      ['Shop', 'You work on Shopify and on the Shop.'],
+      ['Shop', "You know the Shop's code."],
+      ['Shop', 'You work on **Shop** (Shop/API).'],
+      ['Shop', 'You work on _Shop_, "Shop" and Shop: web.'],
+      ['Shop', 'You help.\nShop is a store.'],
+      ['my-app', 'You work on my-app.'],
+      ['C++', 'You write C++.'],
+      ['C++', 'You write C++, not C.'],
+      ['.NET', 'You write .NET services.'],
+      ['Łódź', 'You work on Łódź, a city.'],
+      ['the Shop, a store', 'You work on the Shop, a store.'],
+      ['Shop', undefined],
+      ['.NET', undefined],
+      ['An online store.\nIt sells books.', undefined],
+    ])('should not repeat %j when the first sentence has it: %j', (project, identity) => {
+      for (const version of versions) {
+        const { content } = formatter.format(withProject(project, identity), { version });
+
+        expect(content).toContain(project);
+        expect(content).not.toContain('- Project:');
+        expect(content).toContain('- Dev Server: npm run dev');
+      }
+    });
+
+    it('should have no line for an empty project', () => {
+      const { content } = formatter.format(withProject(' ', 'You help.'));
+
+      expect(content).not.toContain('- Project:');
+    });
+  });
+
   describe('convention validation', () => {
     it('should throw error when using xml convention', () => {
       const ast = createMinimalProgram();

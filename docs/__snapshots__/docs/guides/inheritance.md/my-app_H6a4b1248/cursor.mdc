@@ -1,0 +1,14 @@
+---
+description: "Project-specific rules"
+alwaysApply: true
+---
+
+You are working on the project.
+
+Tech stack: node20
+
+Context:
+- Name: my-app
+
+Code style:
+- Use vitest for all tests
