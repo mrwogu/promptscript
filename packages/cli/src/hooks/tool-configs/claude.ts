@@ -4,7 +4,7 @@ type HookAction = 'pre-edit' | 'post-edit';
 
 // Older versions wrote an absolute CLI path. A relative path belongs to the user.
 const INSTALLED_PROGRAM =
-  /^(?:prs|(?:[A-Za-z]:)?[\\/](?:[A-Za-z0-9._~:/\\-]+[\\/])?(?:prs(?:\.cmd)?|@promptscript[\\/]cli[\\/]bin[\\/]prs\.js))$/;
+  /^(?:prs|(?:[A-Za-z]:)?[\\/](?:[A-Za-z0-9._~:@+/\\-]+[\\/])?(?:prs(?:\.cmd)?|@promptscript[\\/]cli[\\/]bin[\\/]prs\.js))$/;
 const INSTALLED_CALL =
   /^(\S+) hook (pre-edit|post-edit)(?:\s+# promptscript-generated:[A-Za-z0-9._-]+)?$/;
 
@@ -42,10 +42,12 @@ export function callsPromptScriptHook(command: string, action?: HookAction): boo
     const body = script[1] ?? script[2]!.replace(/\\(["\\$`])/g, '$1');
     return callsPromptScriptHook(body, action);
   };
-  // A quoted or escaped separator is part of an argument, not another command.
+  // A quoted or escaped separator is part of an argument, not another command. A `#` which starts
+  // a word comments out the rest of its line.
   let start = 0;
-  for (const token of command.matchAll(/\\.|'[^']*'|"(?:\\.|[^"\\])*"|[;|&\n]/g)) {
-    if (token[0].length !== 1) continue;
+  const tokens = /\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;|&()])#.*|[;|&\n]/g;
+  for (const token of command.matchAll(tokens)) {
+    if (!';|&\n'.includes(token[0])) continue;
     if (matches(command.slice(start, token.index))) return true;
     start = token.index + 1;
   }

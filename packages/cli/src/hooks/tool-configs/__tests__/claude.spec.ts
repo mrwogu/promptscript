@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   callsPromptScriptHook,
+  isPromptScriptHookCommand,
   claudeConfig,
   isPrsHookEntry,
   removePromptScriptHooks,
@@ -284,4 +285,32 @@ describe('callsPromptScriptHook', () => {
       expect(callsPromptScriptHook(command)).toBe(true);
     }
   );
+
+  it.each([
+    'echo ready # note; prs hook pre-edit',
+    'echo ready;# prs hook pre-edit',
+    '# note && prs hook pre-edit',
+  ])('finds no call in a comment of "%s"', (command) => {
+    expect(callsPromptScriptHook(command)).toBe(false);
+  });
+
+  it.each([
+    'echo ready # note\nprs hook pre-edit',
+    "echo ready # don't stop\nprs hook pre-edit",
+    'echo a#b; prs hook pre-edit',
+    'echo ${#files}; prs hook pre-edit',
+    'echo "a # b"; prs hook pre-edit',
+    'echo \\# ; prs hook pre-edit',
+  ])('finds the call after no comment or a closed one in "%s"', (command) => {
+    expect(callsPromptScriptHook(command)).toBe(true);
+  });
+});
+
+describe('isPromptScriptHookCommand', () => {
+  it.each([
+    '/opt/homebrew/opt/node@22/bin/prs',
+    '/home/u/.asdf/installs/nodejs/22.1.0+build/bin/prs',
+  ])('knows our hook with the program %s', (program) => {
+    expect(isPromptScriptHookCommand(`${program} hook pre-edit`)).toBe(true);
+  });
 });
