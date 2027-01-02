@@ -1,6 +1,6 @@
 {
   "name": "@promptscript/source",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "license": "MIT",
   "homepage": "https://getpromptscript.dev/",
   "scripts": {
@@ -68,7 +68,7 @@
     "@types/node": "26.6.12",
     "@typescript-eslint/eslint-plugin": "^8.79.0",
     "@typescript-eslint/parser": "^8.79.0",
-    "@vitest/coverage-v8": "^4.1.11",
+    "@vitest/coverage-v8": "^4.1.12",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
@@ -90,7 +90,7 @@
     "typescript": "~6.0.3",
     "verdaccio": "^6.11.3",
     "vite": "^8.4.6",
-    "vitest": "^4.1.11",
+    "vitest": "^4.1.12",
     "yaml": "^2.9.1"
   },
   "nx": {

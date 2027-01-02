@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   callsPromptScriptHook,
+  isPromptScriptHookCommand,
   claudeConfig,
   isPrsHookEntry,
   removePromptScriptHooks,
@@ -284,4 +285,13 @@ describe('callsPromptScriptHook', () => {
       expect(callsPromptScriptHook(command)).toBe(true);
     }
   );
+});
+
+describe('isPromptScriptHookCommand', () => {
+  it.each([
+    '/opt/homebrew/opt/node@22/bin/prs',
+    '/home/u/.asdf/installs/nodejs/22.1.0+build/bin/prs',
+  ])('knows our hook with the program %s', (program) => {
+    expect(isPromptScriptHookCommand(`${program} hook pre-edit`)).toBe(true);
+  });
 });

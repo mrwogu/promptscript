@@ -4,7 +4,7 @@ type HookAction = 'pre-edit' | 'post-edit';
 
 // Older versions wrote an absolute CLI path. A relative path belongs to the user.
 const INSTALLED_PROGRAM =
-  /^(?:prs|(?:[A-Za-z]:)?[\\/](?:[A-Za-z0-9._~:/\\-]+[\\/])?(?:prs(?:\.cmd)?|@promptscript[\\/]cli[\\/]bin[\\/]prs\.js))$/;
+  /^(?:prs|(?:[A-Za-z]:)?[\\/](?:[A-Za-z0-9._~:@+/\\-]+[\\/])?(?:prs(?:\.cmd)?|@promptscript[\\/]cli[\\/]bin[\\/]prs\.js))$/;
 const INSTALLED_CALL =
   /^(\S+) hook (pre-edit|post-edit)(?:\s+# promptscript-generated:[A-Za-z0-9._-]+)?$/;
 
