@@ -481,18 +481,24 @@ export function printForeignNotes({ notes }: { notes: string[] }): void {
   printWarnings(notes);
 }
 
-const DEFAULT_PLACE = importPlace('./<name>/imported', '.promptscript/project.prs');
-
-/** Where the line for an import goes. */
-export function importPlace(usePath: string, entryPath: string): string {
-  return `"@use ${usePath}" to ${entryPath}`;
+/** An entry file and the path with which it imports the own text. */
+export interface ImportPlace {
+  use: string;
+  entry: string;
 }
 
-/** How to keep the own text of a file, also when there is more than one. */
-export function saveOwnText(places: readonly string[] = []): string {
+const DEFAULT_PLACE = { use: './<name>/imported', entry: '.promptscript/project.prs' };
+
+/** How to keep the own text of each file, also when there is more than one. */
+export function saveOwnText(places: readonly ImportPlace[] = []): string {
+  const [first = DEFAULT_PLACE, ...others] = places;
+  const lines = [first, ...others].map(({ use, entry }) => `"@use ${use}" to ${entry}`);
   return (
-    'run "prs import <file> --output .promptscript/<name>", with another <name> for each file, ' +
-    `and add ${places.length > 0 ? places.join(', or ') : DEFAULT_PLACE}.`
+    'For each such file run: prs import <file> --output .promptscript/<name>. Use a different ' +
+    '<name> for each file, for example claude-md. Then add one line ' +
+    (others.length > 0
+      ? `for each <name> to each entry file which needs the text: ${lines.join(', and ')}.`
+      : `"@use ${first.use}" for each <name> to ${first.entry}.`)
   );
 }
 
@@ -504,7 +510,7 @@ export interface NextStepOptions {
   /** The command which compiles the project */
   compile?: string;
   /** The lines for an import with their entry files */
-  places?: readonly string[];
+  places?: readonly ImportPlace[];
 }
 
 /**
@@ -519,9 +525,9 @@ export function nextSteps(
   const { toolName, folder, steps } = project;
   return [
     // Always, because nobody knows all files which the tool can write
-    `If you wrote your own text into a file that ${toolName} generated, save it now: ` +
-      `${saveOwnText(places)} Keep only your own text in the new files. The next steps can ` +
-      `replace or delete the files of ${toolName}.`,
+    `If you added your own text to a file that ${toolName} generated, save it now. ` +
+      `${saveOwnText(places)} Open each imported.prs and delete the rules of ${toolName}, so that ` +
+      `only your own text stays. The next steps can replace or delete the files of ${toolName}.`,
     ...steps.ownText,
     `Read the warnings above, if there are any. Move what you still need out of ${folder}/, for ` +
       'example a secret or an MCP server which was left out.',

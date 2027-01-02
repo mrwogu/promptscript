@@ -28,8 +28,8 @@ export function otherWarnings(
 }
 
 /**
- * Say for each file how many sections have a heading which the importer does not know. Their text
- * is kept, so this is no warning.
+ * Say for each file how many sections do not fit a block. Their text is kept, so this is no
+ * warning.
  *
  * @param path - The file with the text, or none when nothing is written
  */
@@ -44,7 +44,7 @@ export function printTextSections(
     ConsoleOutput.info(
       stripControlCharacters(
         `${basename(file)}: ${count} of ${counted(sectionCount, 'section')} ` +
-          `${count === 1 ? 'has' : 'have'} a heading that PromptScript does not know. ` +
+          `${count === 1 ? 'does' : 'do'} not fit a block of PromptScript. ` +
           `${count === 1 ? 'Its' : 'Their'} text is kept in the @${block} block${place}.`
       )
     );

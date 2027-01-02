@@ -1,7 +1,11 @@
 import { FormatterRegistry } from '@promptscript/formatters';
 import { detectFormat, type DetectedFormat } from '@promptscript/importer';
 import { isAbsolute, relative, resolve } from 'node:path';
-import { saveOwnText, type ForeignSource } from '../migrate-sources/foreign-project.js';
+import {
+  saveOwnText,
+  type ForeignSource,
+  type ImportPlace,
+} from '../migrate-sources/foreign-project.js';
 import { readRulerProject } from '../migrate-sources/ruler-project.js';
 import { readRulesyncProject, RULESYNC_DIR } from '../migrate-sources/rulesync-project.js';
 import { type CliServices, createDefaultServices } from '../services.js';
@@ -348,7 +352,7 @@ async function readCandidate(file: string, services: CliServices): Promise<strin
 /** Instruction files which neither PromptScript nor the other rules tool has written. */
 async function findMigrationCandidates(
   foreign: ForeignSource | undefined,
-  importPlacesOf: () => Promise<string[]>,
+  importPlacesOf: () => Promise<ImportPlace[]>,
   services: CliServices
 ): Promise<Required<Pick<AIToolsDetection, 'migrationCandidates' | 'outputs'>>> {
   const migrationCandidates: MigrationCandidate[] = [];
@@ -381,13 +385,13 @@ async function findMigrationCandidates(
 function noteOutputs(
   foreign: ForeignSource,
   outputs: readonly MigrationCandidate[],
-  places: readonly string[]
+  places: readonly ImportPlace[]
 ): void {
   const paths = outputs.map(({ path }) => path);
   foreign.notes.push(
     `Not imported, because ${foreign.toolName} writes ${paths.length > 1 ? 'them' : 'it'}: ` +
       `${paths.join(', ')}. If there is own text of yours too, do this after the migration and ` +
-      `before you compile: ${saveOwnText(places)}` +
+      `before you compile. ${saveOwnText(places)}` +
       (places.length > 0 ? '' : ' In another entry file the path is relative to that file.')
   );
 }
@@ -399,7 +403,7 @@ function noteOutputs(
  */
 export async function detectAITools(
   services: CliServices = createDefaultServices(),
-  importPlacesOf: () => Promise<string[]> = async () => []
+  importPlacesOf: () => Promise<ImportPlace[]> = async () => []
 ): Promise<AIToolsDetection> {
   const detected: AIToolTarget[] = [];
   const details: Record<string, string[]> = {};

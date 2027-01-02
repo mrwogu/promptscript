@@ -30,7 +30,6 @@ import {
   type WritePlanResult,
 } from '../utils/write-plan.js';
 import {
-  importPlace,
   printForeignNotes,
   nextSteps,
   printSteps,
@@ -41,6 +40,7 @@ import {
   targetNames,
   type ForeignProject,
   type ForeignSource,
+  type ImportPlace,
   type RulePlan,
   byFullPath,
   RULES_FOR_ALL,
@@ -468,15 +468,16 @@ function nextCommands(
 async function importPlaces(
   configPath: string | undefined,
   services: CliServices
-): Promise<string[]> {
+): Promise<ImportPlace[]> {
   if (!configPath) return [];
   return placesIn(getMigrationEntryPaths(await readProjectConfig(configPath, services)));
 }
 
-function placesIn(entryPaths: readonly string[]): string[] {
-  return entryPaths.map((path) =>
-    importPlace(toUsePath(path, '.promptscript/<name>/imported.prs'), path)
-  );
+function placesIn(entryPaths: readonly string[]): ImportPlace[] {
+  return entryPaths.map((entry) => ({
+    use: toUsePath(entry, '.promptscript/<name>/imported.prs'),
+    entry,
+  }));
 }
 
 function getMigrationEntryPaths(config: PromptScriptConfig): string[] {

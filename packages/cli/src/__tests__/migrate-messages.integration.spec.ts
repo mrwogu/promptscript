@@ -38,10 +38,11 @@ async function put(path: string, content: string): Promise<void> {
 }
 
 const OWN_TEXT = (tool: string): string =>
-  `If you wrote your own text into a file that ${tool} generated, save it now: run "prs import ` +
-  '<file> --output .promptscript/<name>", with another <name> for each file, and add "@use ' +
-  './<name>/imported" to .promptscript/project.prs. Keep only your own text in the new ' +
-  `files. The next steps can replace or delete the files of ${tool}.`;
+  `If you added your own text to a file that ${tool} generated, save it now. For each such file ` +
+  'run: prs import <file> --output .promptscript/<name>. Use a different <name> for each file, ' +
+  'for example claude-md. Then add one line "@use ./<name>/imported" for each <name> to ' +
+  `.promptscript/project.prs. Open each imported.prs and delete the rules of ${tool}, so that ` +
+  `only your own text stays. The next steps can replace or delete the files of ${tool}.`;
 const WARNINGS = (folder: string): string =>
   `Read the warnings above, if there are any. Move what you still need out of ${folder}/, for ` +
   'example a secret or an MCP server which was left out.';
@@ -730,17 +731,37 @@ describe('messages of a migration from another tool', () => {
 
       expect(lines).toEqual(
         expect.arrayContaining([
-          expect.stringContaining('1. If you wrote your own text'),
+          expect.stringContaining('1. If you added your own text'),
           '3. Run: prs validate src/web.prs --strict',
           '4. Run: prs compile --all-builds --dry-run',
           '5. Run: prs compile --all-builds --force',
         ])
       );
-      const place = 'add "@use ../.promptscript/<name>/imported" to src/web.prs.';
+      const place = '"@use ../.promptscript/<name>/imported" for each <name> to src/web.prs.';
       expect(lines[lines.findIndex((line) => line.startsWith('1. '))]).toContain(place);
       expect(warnings).toContainEqual(expect.stringContaining(place));
       await compileCommand({ allBuilds: true, dryRun: true, force: true });
       expect(process.exitCode).toBeUndefined();
+    });
+
+    it('name each entry file which can import the own text', async () => {
+      await put(
+        'promptscript.yaml',
+        'id: own\nsyntax: "1.6.0"\nbuilds:\n  a: { entry: a.prs, targets: [claude] }\n' +
+          '  b: { entry: src/b.prs, targets: [claude] }\n'
+      );
+      for (const entry of ['a.prs', 'src/b.prs']) {
+        await put(entry, '@meta { id: "own" syntax: "1.6.0" }\n');
+      }
+
+      await migrate();
+
+      const places =
+        'for each <name> to each entry file which needs the text: ' +
+        '"@use ./.promptscript/<name>/imported" to a.prs, and ' +
+        '"@use ../.promptscript/<name>/imported" to src/b.prs.';
+      expect(lines.find((line) => line.startsWith('1. '))).toContain(places);
+      expect(warnings).toContainEqual(expect.stringContaining(places));
     });
 
     it('have quotes around a file name with a space', async () => {
@@ -768,7 +789,9 @@ describe('messages of a migration from another tool', () => {
         ])
       );
       expect(warnings).toContainEqual(
-        expect.stringContaining('add "@use ./<name>/imported" to .promptscript/project.prs.')
+        expect.stringContaining(
+          '"@use ./<name>/imported" for each <name> to .promptscript/project.prs.'
+        )
       );
     });
   });
@@ -803,7 +826,7 @@ describe('messages of a migration from another tool', () => {
 
       expect(numbered()).toEqual([
         '1. Review imported .promptscript/ files',
-        expect.stringContaining('2. If you wrote your own text'),
+        expect.stringContaining('2. If you added your own text'),
         expect.stringContaining('3. Read the warnings above'),
         '4. Run: prs validate --strict',
         expect.stringContaining('5. Remove the hooks which rulesync wrote'),
@@ -872,16 +895,19 @@ describe('messages of a migration from another tool', () => {
     });
 
     it.each([
-      ['claude', 1],
-      ['github', 1],
-      ['codex', 0],
-    ])('name the hooks only for a target which has them: %s', async (target, count) => {
+      [['claude'], '"prs hooks install claude"'],
+      [['github', 'codex', 'cursor'], '"prs hooks install copilot" and "prs hooks install cursor"'],
+      [['codex'], undefined],
+      [['cline'], undefined],
+    ])('name the hooks only for a target which has them: %j', async (targets, commands) => {
       await put('CLAUDE.md', 'Use tabs.\n');
 
-      await migrateCommand({ static: true, targets: [target] });
+      await migrateCommand({ static: true, targets });
 
       expect(steps.join()).not.toContain('--no-hooks');
-      expect(steps.filter((step) => step.includes('prs hooks install'))).toHaveLength(count);
+      expect(steps.filter((step) => step.includes('prs hooks install'))).toEqual(
+        commands === undefined ? [] : [expect.stringContaining(`run ${commands} once.`)]
+      );
     });
   });
 
@@ -893,7 +919,7 @@ describe('messages of a migration from another tool', () => {
     /** Does what a step says, with a name for each file. Fails for a step which nobody knows. */
     async function follow(step: string, tool: string): Promise<void> {
       const command =
-        /^If you .* run "prs import <file> --output (\S+)<name>".* add "(.*)" to (\S+)\. Keep/;
+        /^If you .* run: prs import <file> --output (\S+)<name>\. .* line "(.*)" for each <name> to (\S+)\. Open/;
       const own = command.exec(step);
       if (own) {
         const [, folder, use, entry] = own;
@@ -955,7 +981,7 @@ describe('messages of a migration from another tool', () => {
   describe('sections with an unknown heading', () => {
     const SECTIONS =
       '# App\n\nYou are a developer.\n\n## Style\n\nUse tabs.\n\n## Git\n\nSmall commits.\n';
-    const kept = (): string[] => infos.filter((text) => text.includes('does not know'));
+    const kept = (): string[] => infos.filter((text) => text.includes('a block of PromptScript'));
 
     afterEach(() => setContext({ logLevel: LogLevel.Normal }));
 
@@ -969,7 +995,7 @@ describe('messages of a migration from another tool', () => {
       await migrate();
 
       expect(kept()).toEqual([
-        'CLAUDE.md: 2 of 3 sections have a heading that PromptScript does not know. ' +
+        'CLAUDE.md: 2 of 3 sections do not fit a block of PromptScript. ' +
           `Their text is kept in the @context block of ${path}.`,
       ]);
       expect(existsSync(path)).toBe(true);
@@ -984,7 +1010,7 @@ describe('messages of a migration from another tool', () => {
 
       expect(kept()).toEqual([
         expect.stringMatching(
-          /^a\.md: 1 of 1 section has .* Its text .* of \.promptscript\/migrated\/context/
+          /^a\.md: 1 of 1 section does .* Its text .* of \.promptscript\/migrated\/context/
         ),
       ]);
     });
@@ -1023,7 +1049,7 @@ describe('messages of a migration from another tool', () => {
 
       await migrate();
 
-      expect(kept()).toEqual([expect.stringContaining('CLAUDE.md: 1 of 1 section has')]);
+      expect(kept()).toEqual([expect.stringContaining('CLAUDE.md: 1 of 1 section does not fit')]);
       expect(warnings.join()).not.toContain('confidence');
     });
 
@@ -1104,14 +1130,27 @@ describe('messages of a migration from another tool', () => {
 
       await migrate();
 
-      expect(infos[1]).toContain(`maybe nothing uses them: ${OLD}. Not every import`);
-      expect(infos[1]).not.toMatch(/delete/i);
+      expect(infos[1]).toContain(`no import that could be followed uses them: ${OLD}. Some`);
+      expect(infos[1]).toContain('Search your .prs files');
+      expect(infos[1]).not.toContain('Delete them');
+    });
+
+    it.each(['team.prs', 'shared'])('are not to delete when %s is a link', async (link) => {
+      const use = link === 'shared' ? './shared/team' : './team';
+      await put('.promptscript/project.prs', `${META}@use ${use}\n`);
+      await put('elsewhere/team.prs', META);
+      const target = link === 'shared' ? 'elsewhere' : 'elsewhere/team.prs';
+      await symlink(resolve(target), `.promptscript/${link}`);
+
+      await migrate();
+
+      expect(infos[1]).toContain('no import that could be followed');
     });
 
     it('are not to delete without an entry file', async () => {
       await migrate();
 
-      expect(infos[1]).toContain('maybe nothing uses them');
+      expect(infos[1]).toContain('no import that could be followed');
     });
   });
 

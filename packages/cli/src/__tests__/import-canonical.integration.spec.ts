@@ -270,7 +270,7 @@ describe('fresh import', () => {
 
       const text = printed.join('\n');
       expect(text).toContain(
-        'CLAUDE.md: 1 of 3 sections has a heading that PromptScript does not know. Its text is ' +
+        'CLAUDE.md: 1 of 3 sections does not fit a block of PromptScript. Its text is ' +
           'kept in the @context block of out/base/imported.prs.'
       );
       expect(text).not.toContain('Low confidence');
@@ -290,8 +290,8 @@ describe('fresh import', () => {
     await importCommand('CLAUDE.md', { output: '.' });
 
     const text = printed.join('\n');
-    expect(text.match(/does not know/g)).toHaveLength(1);
-    expect(text).not.toContain('block of');
+    expect(text.match(/not fit a block/g)).toHaveLength(1);
+    expect(text).not.toContain('@context block of');
     expect(process.exitCode).toBe(2);
     process.exitCode = undefined;
   });

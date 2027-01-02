@@ -1,6 +1,7 @@
 import { dirname, posix, relative } from 'node:path';
 import { fixSyntaxVersion } from '../commands/validate.js';
 import { readDeclaredSyntax } from '../utils/declared-syntax.js';
+import { isBelowLink } from '../utils/linked-skills.js';
 import { neededSyntax, raisedSyntax } from '../utils/needed-syntax.js';
 import { readImports, type UseImport } from '../utils/use-imports.js';
 import type { CliServices } from '../services.js';
@@ -12,7 +13,7 @@ import {
   type PlannedWrite,
 } from '../utils/write-plan.js';
 import { withBlocks, type ForeignBlock } from './foreign-blocks.js';
-import { listFiles } from './foreign-project.js';
+import { isOwnFile, listFiles } from './foreign-project.js';
 import { blockPath, MIGRATED_DIR } from './project-facts.js';
 
 /** The text of a migration with the comment that tells where it is from. */
@@ -171,6 +172,9 @@ async function importsOf(
 ): Promise<{ files: string[]; isSure: boolean }> {
   const files: string[] = [];
   try {
+    if (isBelowLink(services.cwd, from) || !(await isOwnFile(from, services))) {
+      return { files, isSure: false };
+    }
     const { valid, uses, inherit } = readImports(await services.fs.readFile(from, 'utf-8'), from);
     let isSure = valid;
     for (const { path } of inherit ? [...uses, inherit] : uses) {
@@ -206,8 +210,9 @@ export async function earlierNotes(
   const unused = files.filter((file) => !names.has(file.toLowerCase()));
   const advice = isSure
     ? `and no entry file uses them: ${unused.join(', ')}. Delete them when you do not need them.`
-    : `and maybe nothing uses them: ${unused.join(', ')}. Not every import of your project could ` +
-      'be read, so look for these names first, and keep them when you are not sure.';
+    : `and no import that could be followed uses them: ${unused.join(', ')}. Some imports could ` +
+      'not be followed, for example one from a registry. Search your .prs files for these names ' +
+      'before you delete a file.';
   return [
     ...(used.length > 0
       ? [`An earlier migration wrote these files, and your project uses them: ${used.join(', ')}.`]

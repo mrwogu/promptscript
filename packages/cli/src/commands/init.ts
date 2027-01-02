@@ -1,5 +1,6 @@
 import { basename, resolve } from 'node:path';
 import {
+  DEFAULT_OUTPUT_PATHS,
   getLatestSyntaxVersion,
   hasMarkerHeader,
   type PromptScriptConfig,
@@ -96,6 +97,12 @@ const TARGET_TO_HOOK_NAME: Record<string, string> = {
 
 function hookNameOf(target: string): string {
   return TARGET_TO_HOOK_NAME[target] ?? target;
+}
+
+/** Cline has its rules in a file with the name of the folder which its hooks need. */
+function hasRoomForHooks(target: string): boolean {
+  const hooks = getToolConfig(hookNameOf(target));
+  return hooks !== undefined && !hooks.settingsPath.startsWith(`${DEFAULT_OUTPUT_PATHS[target]}/`);
 }
 
 import {
@@ -537,10 +544,12 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
 
     if (options._forceMigrate) {
       // Nobody typed the flag, `migrate` never installs hooks
-      if (!config.targets.some((target) => getToolConfig(hookNameOf(target)))) return;
+      const names = config.targets.filter(hasRoomForHooks).map(hookNameOf);
+      if (names.length === 0) return;
+      const commands = [...new Set(names)].map((name) => `"prs hooks install ${name}"`);
       ConsoleOutput.newline();
       ConsoleOutput.muted(
-        'Optional: run "prs hooks install" once. Then your AI tool runs prs compile by itself ' +
+        `Optional: run ${commands.join(' and ')} once. Then your AI tool runs prs compile by itself ` +
           'after it changes a .prs file.'
       );
       return;
