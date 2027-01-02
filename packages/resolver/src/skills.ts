@@ -4481,6 +4481,33 @@ async function findSharedResources(
   }
 }
 
+/**
+ * The inputs which an inherited file can override when the registry fallback of a skill was
+ * skipped for a child which imported that skill. Only the inputs are returned.
+ */
+export async function suppressedRegistryInputs(
+  skillName: string,
+  skill: Record<string, Value>,
+  registryPath: string,
+  projectRoot: string,
+  logger: Logger,
+  options: NativeSkillOptions = {}
+): Promise<Value | undefined> {
+  if (!isSafeSkillName(skillName) || skill['inputs'] !== undefined) return undefined;
+  if (nativeSkillFile(skill) || recordedFile(skill)) return undefined;
+  const path = resolve(registryPath, '@skills', skillName, 'SKILL.md');
+  if (!(await hasSkillFile(path, { ...options, registryProjectRoot: projectRoot })))
+    return undefined;
+  if (!mayReadPath(path, registryPath, projectRoot)) {
+    assertProjectRead(path, projectRoot, registryPath);
+    return undefined;
+  }
+  const raw = await readSkillFile(path, logger);
+  if (raw === undefined || isGeneratedSkill(path, raw, options.isGeneratedCopy)) return undefined;
+  const inputs = parseSkillMd(raw, path).inputs;
+  return inputs === undefined ? undefined : (inputs as unknown as Value);
+}
+
 /** The SKILL.md which the project has for a skill. */
 async function projectSkillFile(
   skillName: string,

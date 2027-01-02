@@ -55,6 +55,7 @@ import {
   emptyProvenance,
   findReplacedSkillFiles,
   findSkills,
+  reconcileBlockBody,
   FILE_PATH_KEY,
   FILE_VALUES_KEY,
   isPlainObject,
@@ -111,6 +112,7 @@ import {
   resolveNativeCommands,
   resolveNativeAgents,
   parseSkillMd,
+  suppressedRegistryInputs,
   placeImportedSkills,
   recordFileValues,
   rememberSkillSource,
@@ -598,7 +600,7 @@ function importedSkillNames(
     const registry = join(registryPath, '@skills', name);
     if (resolve(dirname(file)) !== resolve(registry)) names.add(name);
   }
-  return [...names].sort();
+  return [...names].sort((left, right) => left.localeCompare(right));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -2032,6 +2034,52 @@ export class Resolver {
     }
   }
 
+  /** Make only the skipped registry inputs available to an override in an inherited file. */
+  private async withSuppressedRegistryInputs(
+    ast: Program,
+    targetPath: string,
+    context: ResolutionContext
+  ): Promise<Program> {
+    const [blockName, skillName, field] = targetPath.split('.');
+    if (
+      blockName !== 'skills' ||
+      !skillName ||
+      field !== 'inputs' ||
+      context.importedBeforeInherit?.includes(skillName) !== true
+    ) {
+      return ast;
+    }
+    const found = findSkills(ast);
+    const skill = found?.content.properties[skillName];
+    if (!found || !isPlainObject(skill)) return ast;
+    const inputs = await suppressedRegistryInputs(
+      skillName,
+      skill as Record<string, Value>,
+      this.loader.getRegistryPath(),
+      this.loader.getProjectRoot(),
+      this.logger,
+      this.options.skills
+    );
+    if (inputs === undefined) return ast;
+    const block: Block = {
+      ...found.block,
+      content: {
+        ...found.content,
+        properties: {
+          ...found.content.properties,
+          [skillName]: { ...skill, inputs } as Record<string, Value>,
+        },
+      },
+    };
+    if (block.canonicalBody) {
+      block.canonicalBody = reconcileBlockBody(block.canonicalBody, block.content);
+    }
+    return {
+      ...ast,
+      blocks: ast.blocks.map((candidate) => (candidate === found.block ? block : candidate)),
+    };
+  }
+
   private async resolveSequentialOperations(
     ast: Program,
     absPath: string,
@@ -2216,7 +2264,12 @@ export class Resolver {
             loc: deepClone(operation.override.loc),
           };
           try {
-            const replaced = applyOverride(result, override, {
+            const overrideTarget = await this.withSuppressedRegistryInputs(
+              result,
+              effectiveCompositionPath(result.blocks, override.targetPath),
+              context
+            );
+            const replaced = applyOverride(overrideTarget, override, {
               importMarkerPrefix: IMPORT_MARKER_PREFIX,
               logger: this.logger,
             });
@@ -2925,10 +2978,14 @@ export class Resolver {
           const written = inlineUses
             .map(({ declaration }) => declaration)
             .filter(({ path }) => path.raw === writtenPaths.get(subPath));
+          // A composed phase is independent of the skills which the outer project imported.
+          const phaseContext: ResolutionContext = context.importedBeforeInherit?.length
+            ? { ...context, importedBeforeInherit: undefined }
+            : context;
           const subResult = await this.withImportPlace(written[0]?.loc, errors, () =>
             marker
-              ? this.importFromRegistry(marker, errors, context, childContext)
-              : this.resolveWithContext(subPath, context, childContext)
+              ? this.importFromRegistry(marker, errors, phaseContext, childContext)
+              : this.resolveWithContext(subPath, phaseContext, childContext)
           );
           context.imports.include(subResult.imports);
           for (const { path } of written)

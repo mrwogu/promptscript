@@ -233,4 +233,63 @@ describe('a skill imported before inheriting a declaration of the same skill', (
       'Duplicate skill name(s) detected'
     );
   });
+  it.each([false, true])(
+    'should resolve an independent composed phase with its registry skill, nested: %s',
+    async (nested) => {
+      const inherited = {
+        'middle.prs': '@meta { id: "middle" syntax: "1.7.0" }\n@inherit ./base\n',
+      };
+      const { result } = await resolve({
+        files: {
+          ...inherited,
+          'base.prs':
+            '@meta { id: "base" syntax: "1.7.0" }\n@skills {\n workflow: { content: "Workflow header" }\n @use ./phase\n}\n',
+          'phase.prs':
+            '@meta { id: "phase" syntax: "1.7.0" }\n@skills { review: { description: "Phase description" } }\n',
+          ...(nested
+            ? {
+                'project.prs':
+                  '@meta { id: "project" syntax: "1.7.0" }\n@use ./ext/review/SKILL.md\n@inherit ./middle\n',
+              }
+            : {}),
+        },
+      });
+      expect(result.errors).toEqual([]);
+      const properties = (
+        result.canonicalAst!.blocks.find((block) => block.name === 'skills')!
+          .content as ObjectContent
+      ).properties as Record<string, Record<string, unknown>>;
+      expect(properties['workflow']!['content']).toMatchObject({
+        value: expect.stringContaining('REGISTRY body'),
+      });
+      expect(JSON.stringify(properties['review'])).toContain('IMPORTED body');
+      expect(JSON.stringify(properties['review'])).not.toContain('REGISTRY');
+    }
+  );
+
+  it('should keep inputs available to an override in an intermediate inherited file', async () => {
+    const imported =
+      '---\nname: review\ndescription: Same\ninputs: { query: { type: string } }\n---\nIMPORTED body\n';
+    const registry =
+      '---\nname: review\ndescription: Same\ninputs: { query: { type: string } }\n---\nREGISTRY body\n';
+    const { result } = await resolve({
+      declaration: 'description: "Same"',
+      files: {
+        'ext/review/SKILL.md': imported,
+        'registry/@skills/review/SKILL.md': registry,
+        'middle.prs':
+          '@meta { id: "middle" syntax: "1.7.0" }\n@inherit ./base\n@override skills.review.inputs.query { description: "Changed" type: "string" }\n',
+        'project.prs':
+          '@meta { id: "project" syntax: "1.7.0" }\n@use ./ext/review/SKILL.md\n@inherit ./middle\n',
+      },
+    });
+    expect(result.errors).toEqual([]);
+    const properties = (
+      result.canonicalAst!.blocks.find((block) => block.name === 'skills')!.content as ObjectContent
+    ).properties;
+    const review = properties['review'] as Record<string, unknown>;
+    expect(review['content']).toMatchObject({ value: 'IMPORTED body' });
+    expect(review['inputs']).toEqual({ query: { description: 'Changed', type: 'string' } });
+    expect(JSON.stringify(result.canonicalAst!.blocks)).not.toMatch(/REGISTRY/);
+  });
 });
