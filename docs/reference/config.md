@@ -1680,8 +1680,8 @@ with or without this option.
 
 The code inside of a code block is not reformatted. A Helm line such as
 `image: {{ .Values.image }}` in a yaml block, or a wrong example which is there
-on purpose, stays as you typed it. The front matter and the text around the code
-are still formatted.
+on purpose, is not changed. The front matter and the text around the code are
+still formatted.
 
 Prettier formats code inside of Markdown by default. So if you run
 `prettier --check` or a pre-commit `prettier --write` over generated files, put

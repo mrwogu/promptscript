@@ -29,6 +29,13 @@ async function format(content: string, prettierrc?: object): Promise<string> {
   return outputs.get('a')!.content;
 }
 
+/** A second run must not change the file again, or `--check` would never pass. */
+async function formatTwice(content: string, prettierrc?: object): Promise<string> {
+  const first = await format(content, prettierrc);
+  expect(await format(first, prettierrc)).toBe(first);
+  return first;
+}
+
 const fence = (language: string, code: string): string => `\`\`\`${language}\n${code}\n\`\`\`\n`;
 
 const HELM = fence('yaml', 'image: {{ .Values.image }}\nports:   [80,443]');
@@ -70,6 +77,48 @@ describe('postFormatWithPrettier code blocks', () => {
     const content = "---\nname: 'x'\n---\n\ntext\n";
 
     expect(await format(content, { embeddedLanguageFormatting: 'off' })).toBe(content);
+  });
+
+  it('keeps a code block in its fence after a closing line with a trailing space', async () => {
+    const code = '~~~yaml\na: 1\n---\nb: 2\n~~~\n';
+
+    const result = await formatTwice(`---\nname: x\n--- \n\n${code}`);
+
+    expect(result).toContain(fence('yaml', 'a: 1\n---\nb: 2'));
+  });
+
+  it.each([
+    ['with CRLF line ends', '---\r\ntools: [a,b]\r\n---\r\n'],
+    ['without a line end at the end', '---\ntools: [a,b]\n---'],
+  ])('formats the front matter %s on the first run', async (_, content) => {
+    expect(await formatTwice(content)).toContain('tools: [a, b]');
+    expect(await formatTwice(`${content}\n${HELM}`)).toContain('tools: [a, b]');
+  });
+
+  it('joins front matter and body with the line end of the project', async () => {
+    const result = await formatTwice(`---\nname: x\n---\nHi\n\n${HELM}`, { endOfLine: 'crlf' });
+
+    expect(result).toContain('---\r\n\r\nHi\r\n');
+    expect(result.replaceAll('\r\n', '')).not.toContain('\n');
+  });
+
+  it.each([
+    ['text', '*  a\n\n---\n'],
+    ['code', `*  a\n\n---\n\n${HELM}`],
+  ])('reads a second --- block before %s as body', async (_, body) => {
+    const result = await formatTwice(`---\nname: x\n---\n---\n${body}`);
+
+    expect(result).toContain('---\n\n- a\n');
+  });
+
+  it('takes a thematic break at the start as no front matter', async () => {
+    const content = `***\n\n${HELM}\n***\n`;
+
+    expect(await formatTwice(content)).toContain(HELM);
+  });
+
+  it('takes a --- which is never closed as no front matter', async () => {
+    expect(await formatTwice(`---\n\n${HELM}`)).toContain(HELM);
   });
 
   it('writes the same yaml block as the browser compiler', async () => {

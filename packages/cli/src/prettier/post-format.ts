@@ -107,27 +107,40 @@ async function formatOutput(
   return warnings;
 }
 
+/** A code fence which names a language, the only code Prettier formats inside of Markdown. */
+const TAGGED_FENCE = /(?:```|~~~)[ \t]*[^\s`~]/;
+
 /**
- * Code in the body stays as the author wrote it: Prettier reads `{{ x }}` of a template as a YAML
- * mapping, and it rewrites a script which shows a mistake on purpose. The formatters write the
- * front matter, so it is still formatted. `embeddedLanguageFormatting` of the project wins.
+ * Code stays as the author wrote it: Prettier reads `{{ x }}` of a template as a YAML mapping, and
+ * it rewrites a script which shows a mistake on purpose. The formatters write the front matter, so
+ * it is still formatted. `embeddedLanguageFormatting` of the project wins.
  */
 async function formatMarkdown(
   prettier: typeof import('prettier'),
   content: string,
   options: import('prettier').Options
 ): Promise<string> {
-  const close = '\n---\n';
-  const end = content.startsWith('---\n') ? content.indexOf(close, 3) : -1;
-  const frontMatter = end === -1 ? '' : content.slice(0, end + close.length);
-  const body = content.slice(frontMatter.length);
-
-  const parts: string[] = [];
-  if (frontMatter) parts.push(await prettier.format(frontMatter, options));
-  if (body.trim()) {
-    parts.push(await prettier.format(body, { embeddedLanguageFormatting: 'off', ...options }));
+  if (options.embeddedLanguageFormatting !== undefined || !TAGGED_FENCE.test(content)) {
+    return prettier.format(content, options);
   }
-  return parts.join('\n');
+
+  const asWritten = await prettier.format(content, {
+    ...options,
+    embeddedLanguageFormatting: 'off',
+  });
+  if (!frontMatterEnd(content)) return asWritten;
+
+  // Cut what Prettier printed, and format only this part again, which is cheap
+  const end = frontMatterEnd(asWritten);
+  const head = await prettier.format(asWritten.slice(0, end), options);
+  return head.slice(0, frontMatterEnd(head)) + asWritten.slice(end);
+}
+
+/** Where the closing line of the front matter ends, or 0 without front matter. */
+function frontMatterEnd(text: string): number {
+  if (!/^---[^\n]*\n/.test(text)) return 0;
+  const close = /\n(?:---|\.\.\.)[^\S\n]*(?=\n|$)/.exec(text);
+  return close ? close.index + close[0].length : 0;
 }
 
 /**
