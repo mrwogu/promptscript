@@ -35,7 +35,7 @@ describe('postFormatWithPrettier glob paths', () => {
     );
   });
 
-  it('leaves fenced code to Prettier', async () => {
+  it('keeps an asterisk in fenced code', async () => {
     const content = '```js\nconst a = 1; /* note */\n```\n';
     expect(await format(content)).toBe(content);
   });
