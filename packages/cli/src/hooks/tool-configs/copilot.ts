@@ -53,11 +53,11 @@ export const copilotConfig: ToolHookConfig = {
     const preToolUse = getHookArray(hooksSection, 'PreToolUse');
     const postToolUse = getHookArray(hooksSection, 'PostToolUse');
 
-    const newPreToolUse = preToolUse.some(isPrsHookEntry)
+    const newPreToolUse = preToolUse.some((entry) => isPrsHookEntry(entry, 'pre-edit'))
       ? preToolUse
       : [...preToolUse, this.generatePreEditHook(prsPath)];
 
-    const newPostToolUse = postToolUse.some(isPrsHookEntry)
+    const newPostToolUse = postToolUse.some((entry) => isPrsHookEntry(entry, 'post-edit'))
       ? postToolUse
       : [...postToolUse, this.generatePostEditHook(prsPath)];
 
@@ -81,11 +81,11 @@ export const copilotConfig: ToolHookConfig = {
       hooks: {
         ...hooksSection,
         PreToolUse: preToolUse.flatMap((entry) => {
-          const cleaned = removePromptScriptHooks(entry);
+          const cleaned = removePromptScriptHooks(entry, 'pre-edit');
           return cleaned === undefined ? [] : [cleaned];
         }),
         PostToolUse: postToolUse.flatMap((entry) => {
-          const cleaned = removePromptScriptHooks(entry);
+          const cleaned = removePromptScriptHooks(entry, 'post-edit');
           return cleaned === undefined ? [] : [cleaned];
         }),
       },

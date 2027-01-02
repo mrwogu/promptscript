@@ -269,8 +269,27 @@ describe('a line of a shell', () => {
     'cmd /c zip --version&&scp -P 2222 a b',
     'CMD.EXE /c zip --version&&scp -P 2222 a b',
     'ssh build unzip -t a.zip; scp -P 2222 a.zip backup:/incoming/',
+    '7z a x.7z && ssh -p 22 build',
+    '7z a watch && ssh -p 22 build',
   ])('ends a command in the arguments of %s', (line) => {
     expect(canCommandHaveSecret(line.split(' '))).toBe(false);
+  });
+
+  it.each([
+    ['sqlcmd', '-Q', 'SELECT 1;', '-P', 'watch'],
+    ['sqlcmd', '-Q', 'SELECT 1;', '-P', 'ssh'],
+    ['zip', 'a.zip', '(PDF) Report.pdf', '-P', 'find'],
+  ])('takes no value for a program which runs commands: %s %s', (...parts) => {
+    expect(canCommandHaveSecret(parts)).toBe(true);
+  });
+
+  it.each([
+    'docker run --rm -v /srv/archives:/zip --entrypoint=zip img -P watch /zip/out.zip',
+    'podman run --rm -v /srv/archives:/zip --entrypoint zip img -P watch /zip/out.zip',
+    'docker run -v /srv/archives:/unzip --entrypoint=unzip img -P ssh a.zip',
+    'podman run -v /srv/archives:/7z --entrypoint=7z img a -p find a.7z',
+  ])('leaves out the password of the entry point in %s', (line) => {
+    expect(canCommandHaveSecret(line.split(' '))).toBe(true);
   });
 
   it('counts an unknown option only in the command of a server', () => {

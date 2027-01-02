@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { ConsoleOutput } from '../output/console.js';
 import { ALL_TOOL_CONFIGS, getToolConfig } from '../hooks/tool-configs/index.js';
 import type { ToolHookConfig } from '../hooks/tool-configs/index.js';
-import { isPromptScriptHookCommand } from '../hooks/tool-configs/claude.js';
+import { isPromptScriptHookCommand, isPrsHookEntry } from '../hooks/tool-configs/claude.js';
 import { migrateLegacyFactoryHooks } from '../utils/legacy-factory-hooks.js';
 import { unwrapFactoryHooks, wrapFactoryHooks } from '../utils/factory-hooks-shape.js';
 import { jsonFileError, parseJsonText } from '../utils/json-error.js';
@@ -87,7 +87,11 @@ async function migrateFactorySettings(cwd: string): Promise<void> {
   if (!Object.prototype.hasOwnProperty.call(legacy, 'hooks')) return;
 
   const canonical = wrapFactoryHooks(await readSettingsFile(canonicalPath));
-  const migration = migrateLegacyFactoryHooks(legacy, canonical);
+  // Let the adapter check the action against the event before removing a command.
+  const migration = migrateLegacyFactoryHooks(legacy, canonical, {
+    preserveInstalledHooks: true,
+    skipInstalledActions: true,
+  });
   if (migration.ambiguous.length > 0) {
     throw new Error(
       `Cannot migrate legacy Factory hooks safely. Review these entries in ${legacyPath}: ` +
@@ -127,6 +131,26 @@ function countPromptScriptHooks(value: unknown): number {
   return 0;
 }
 
+function managedEvents(config: ToolHookConfig): string[] {
+  const settings = config.mergeIntoSettings({}, 'prs');
+  const wrapped = config.name === 'factory' ? wrapFactoryHooks(settings) : settings;
+  return Object.keys(wrapped['hooks'] as Record<string, unknown>);
+}
+
+function reportKeptCommands(config: ToolHookConfig, cleaned: Record<string, unknown>): boolean {
+  const events = (config.name === 'factory' ? wrapFactoryHooks(cleaned) : cleaned)['hooks'];
+  if (typeof events !== 'object' || events === null) return false;
+  let kept = false;
+  for (const event of managedEvents(config)) {
+    const entries = (events as Record<string, unknown>)[event];
+    if (Array.isArray(entries) && entries.some((entry) => isPrsHookEntry(entry))) {
+      ConsoleOutput.info(`${config.name}: kept your command for ${event}`);
+      kept = true;
+    }
+  }
+  return kept;
+}
+
 /**
  * Stop before a hooks value of the user is replaced: a tool config builds the events it
  * manages from an object of lists, and would drop anything else found there.
@@ -150,8 +174,7 @@ function assertMergeableHooks(
   if (typeof hooks !== 'object' || hooks === null || Array.isArray(hooks)) {
     refuse('"hooks" is not an object');
   }
-  const managed = hooksOf(config.mergeIntoSettings({}, 'prs')) as Record<string, unknown>;
-  for (const event of Object.keys(managed)) {
+  for (const event of managedEvents(config)) {
     const entries = (hooks as Record<string, unknown>)[event];
     if (entries !== undefined && entries !== null && !Array.isArray(entries)) {
       refuse(`"hooks.${event}" is not a list`);
@@ -205,6 +228,7 @@ async function installForTool(config: ToolHookConfig, prsPath: string): Promise<
   const existing = await readSettingsFile(settingsPath);
   assertMergeableHooks(config, existing, settingsPath);
   const merged = config.mergeIntoSettings(existing, prsPath);
+  reportKeptCommands(config, config.removeFromSettings(existing));
 
   if (settingsUnchanged(existing, merged)) {
     ConsoleOutput.info(`${config.name}: hooks already installed`);
@@ -279,17 +303,15 @@ async function uninstallForTool(config: ToolHookConfig): Promise<void> {
   }
 
   const existingHookCount = countPromptScriptHooks(existing);
-  if (existingHookCount === 0) {
-    ConsoleOutput.info(`${config.name}: hooks not installed`);
-    return;
-  }
-  assertMergeableHooks(config, existing, settingsPath);
+  if (existingHookCount > 0) assertMergeableHooks(config, existing, settingsPath);
   const cleaned = config.removeFromSettings(existing);
+  const kept = reportKeptCommands(config, cleaned);
   if (
+    existingHookCount === 0 ||
     settingsUnchanged(existing, cleaned) ||
     countPromptScriptHooks(cleaned) >= existingHookCount
   ) {
-    ConsoleOutput.info(`${config.name}: hooks not installed`);
+    if (!kept) ConsoleOutput.info(`${config.name}: hooks not installed`);
     return;
   }
   await writeSettingsFile(settingsPath, dropEmptiedHooks(config, existing, cleaned));

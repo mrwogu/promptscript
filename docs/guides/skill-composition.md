@@ -34,7 +34,7 @@ Use `@use` directives inside a `@skills` block to import sub-skills as ordered p
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEhmaOPLES4AT3YZCs+QEYKBgAwrWAXzFjucANbQocYasGK4s0eImCp8RtQhoWBBsuiAACtTMUgCujEFsglj+GADmMIJgzNSCjFDM0VKCcDDUAG4QjPCmXjlsHOyhKiDONQCa+YIY1OlCNFGx8eJJEKnpWYw48EnYWRSCAGLMUHkA7omTgmg4GMWOAEYwqy1eEOJZPtRzAMorEFgTggdYKzCcgiQYrNEYUJ2shX4EiQouk9jsYIUEix2EQsBRjk1qoILJ5uNFioIKAB6LbguBYyY-XAAWjgjE+zjRGOxuN2WOGowAFMVSiU7upQn47hUfvIAJSU9HpGnbOksHzEyCETqODDRLDMKViMwgMx0dDYPCIEC0+AEmBEnCk8msKi0EAMaH1LD4ADEgiu0TQ5AgEKKzHW6SIpHI6Wo0VYjkm3TmADlmFhNl1I4rPd5mIxonwtIM6H9CqwI51BN0flHGDZRvDWLx+EIPBJpKFdfjCVASWSKc1PBotDo5CADAA2CgmZsSEgQQinWRJaIwZVWOACf5dKSOCu1HyyZDyMJQDCVHBLC5FGdSOfyAC6zg409OKRXa43W53JT3nwP1Ckx8nJe60-8cWCgacnmJHbrpuMDblAu4fsM35sKYKpqhquD4DW9LJGkZr0EwdScDa2r2o6zpQK6hRwB6uBesQZCwDmAZBiUMBhlmmDUDGYBxlICZJlh2A-mmj6CJmkZCLmvyYAWRZWHwAh-pWMgdkhDJpEirYCO2+gUD2fbOIOw6sKO-oTp4jGkG4UleCybJYOoAD8sifheggALwdt6FETv2yJvtY+5zguzjijAV7hDeIF3tk06PoeIAnp4Z5BKwl6CKugXAaBu5hbOz6vuYVgQV+gw+f+gFBSl945RUgwwaq6o6pqiGinqfmSkOaEWhhMJcDhDpOi6brEXGzm+lRv7BnRgjhpGjHMax7HJgIqbpnxWaCQawmboWqHiWWJlVrJdX4g1SpuUp2ihN2vZIlpI6JHpHlpU+84mX5AVAbeYH3rdEVRRIMUXk9RUhQ+6UvpFHmlVBv6LgB17Jf9oPlc2sFHgwWHUOo+D9ZQNDoaytA-vgeiqkAA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEhmaOPLES4AT3YZCs+QEYKBgAwrWAXzFjucANbQocYasGK4s0eImCp8RtQhoWBBsuiAACtTMUgCujEFsglj+GADmMIJgzNSCjFDM0VKCcDDUAG4QjPCmXjlsHOyhKiDONQCa+YIY1OlCNFGx8eJJEKnpWYw48EnYWRSCAGLMUHkA7omTgmg4GMWOAEYwqy1eEOJZPtRzAMorEFgTggdYKzCcgiQYrNEYUJ2shX4EiQouk9jsYIUEix2EQsBRjk1qoILJ5uNFioIKAB6LbguBYyY-XAAWjgjE+zjRGOxuN2WOGowAFMVSiU7upQn47hUfvIAJSU9HpGnbOksHzEyCETqODDRLDMKViMwgMx0dDYPCIEC0+AEmBEnCk8msKi0EAMaH1LA8PgCYSSGRyECEqAkskUkBFTQCHTOgzGeTIyysbg2VjMFawKRpJyeRHNTwACQNbpwOUmjBsgk4UjQzFOWDczmJgn1hoyWUESYAKjWwkUSuVKspPKWsd0MFJ1JXsgBpaIHaisfjwQSdqSneCtiTtu3+RiOTLZCLMO2TdFFPwYNCnFLOBPKkPWOzLRweCSu90m9zHHxk-yBYKsUIAJWi4gAsgBhBtX9MTDAWaOKcmxdD8sBQEiEgQZGEI1swSxuIIyDyCQjBoAA+phwKsHcWR7thgFZphGHRPIdDOuhWE4Ww+H+KwKREZmNg4TAwLUOo8gALrHFanBYI0zSJjUEjvuIEGCP+GZATYIHiJg1AQYccyvjA+bUFgRRJAM0TdIUkD-HuM6ibcuCNmUFTpKwpAwJRcACFg6KUZ8hTdHA+asBiQR8PCngSIengoiqaoarg+C6viDJpGa9BMHUAm2vwQgXo6oTRTASIaFofr6IYFAmCJYFKSQyHAI2rL+FgHLaQxKSCAAvM6EFBsFx7ucMcTPueJbOgAcjAlU5h6UDYOkZk4PkWmDdInCVBkkQkJ0WmwDsWkAEySP86m5gJMnAUipbyANQ25DscAQGAPYsmy1VSRAKSTNkuCfMIwA3VV6hmGY6zuZNUBSKYKJWLY9g9Z4GW3v53i+I+gyhN+o1wBdV1-IUKSRNEaBSam5mGZOjH7Ndg23VxRUSPxDTOoi0MSIj52XT2kn48ZcwAOKY9jezE5ZlSUbgbzcxVpN+aJggAPKsFAPanLkBTpCzhPLS42QYHszCsm9H3st9giwKyUCi14gUSMFqrqjqmoRaKerijAkoQIQsUWvFMJcNqvDJQ60iciCDuEEG2W+qEAYFa17VTAugzg7O-Uk9kaDoumk7dHE0uJMw7wYKBexKawEyHXHQ3ApOqOQLAjhTRdPjrD0YBgEBHCFMUvPpCnjdZGTR6sCDp4OHGFN+1KUM1PeXJPiEzoADLMOSHC1D4lF+Aa8+558EyUSsVUK47S+dvPYSvtBnTLHBUgIUhsioSAaldhRzoAKKTlg9-yAAQjsOCvyAHPqTxfEJSpibUSixsgGgeFyII5JfiKxSIgY4EgDCCBnnPdIAtxyHEGp8LScB8jUHmnbBBgh1pzG-PvHoGQV56VBHnAutNBAAGY5gAEE0DkB7OgpU9CAAsqkPyJCmCZGoABWUh5DOibGiMsDBABHaIUxBATVrhkU4BN6o7FqDCQgL9obALNmYbiDABKcXwEQUg5AYDOwYJVC6bB8B6FVEAA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
@@ -83,6 +83,11 @@ A sub-skill is a standard `.prs` file with a `@skills` block. It can also includ
 
 ### Sub-Skill with Context Blocks
 
+The value of `{{severity}}` comes from the parent, for example
+`@use ./phases/triage(severity: "critical")`. See the [full example](#full-example).
+
+<!-- playground-link-skip -->
+
 ```promptscript
 # phases/triage.prs
 @meta {
@@ -116,12 +121,6 @@ A sub-skill is a standard `.prs` file with a `@skills` block. It can also includ
   }
 }
 ```
-
-<!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEaODHHgB6LNQgYA5jCq0AOqwACJGFgy9gi3rwgATRL3khxkmce284AT3YZCh4wEYKLgAwXWOzNVJxDWl46VjAAbjASWNaGcKasUrwAvEYgGFBQnjoAvoo5rIpKANaszADusHoympa41PA4zFB6-tVBOoxoAK4A+oyREIxphgCcHm28qiTM1Na9-YNQIwCsljoR1NPdvhxzEFgDQ7xOY9m5igV1sRKM+2xwrToAtCkAcmERvPAL2DC8pXsNTpYT6hfScRi-MAbEi8bC8WBCYEAJl0rD0MDQnHR7F4jBwMEYhTgmV4z2Mb3C1FxUCEcAgYGsIUpe0ZOAgUnxVNwGC8wGAwmZUSyWV4tXqjT0njyBTghWgUHugR0pmkMACq146LgfQgaFurEcIAAwjS4HSGbC0bwpBtOmhePi0rheJA0RB4vcAEaMgURFkk9psDjsQ0WEAanQm2n0xlpKAu916d1SOAUXgAcVt9u9IWooIhdFF+K8Od9kWsFAjvAA8qwoIz3YwoJ10Qm3R7YcDprDPcxwpp+e9y8L4e8oJXxmGSXksiAsgBdBiccTWfBEUjkWQ0eggSl0tj4JxzoA" target="_blank" rel="noopener noreferrer">
-  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
-</a>
-<!-- playground-link-end -->
 
 When this sub-skill is composed, its `@knowledge` and `@restrictions` appear under the phase's section header in the flattened output.
 Each entry of a list is a line of its own, and a list or a map in a field is one line, for example `- cpu: 80, 90`.
@@ -381,7 +380,7 @@ prs validate --strict
 ```
 
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEhmaOPLES4AT3YZCs+QEYKBgAwrWAXzFjucANbQocYasGK4s0eImCp8RtQhoWBBsuiAACtTMUgCujEFsglj+GADmMIJgzNSCjFDM0VKCcDDUAG4QjPCmXoLRxdQAkqylzIwYAEawsknRMM4SLOycWKEqIP1eAJr5ghjU6UI0UbHx4kkQqelZjDjwSdhZFJaeNQBizFB5AO6Ju4JoOBjFju0w15LiWT7UiBMSBoIAErRcS7DBQXA5XaMGyODB+ZhwOGXIolcqVZQnLwAJgoggAKsk0rNWIVck84BAwOoMhBSXSUpiahIAMx4gCCaHINIw0SwzBI2BghUghHggiuu3mRQwYD6rD+ggAylcIFgdoJXlgrjBOIJBaxouDBAAKOkcajwoKlGAAShJZMi4hNIOwHFJwvtJCi8uZmqewpc4kGHEIWCOWLG1UEFk83Dq6QoAHoHgG4EmwRCcABaOBtBVxhOCZOp55J9abE3FG3+LDqUJ+NUVcHyW3OePFYspx5llg+bOi2ZwvnMUViMwgMx0dDYPCIECl+AZmDg3C5-NUWggBgh4b4ADEyuiXKgEEDcGYt3SRFI5HS1BBjilMDxADlmFh7nNP6Or95WtEfBaKsdAOoIrAfrMgjzMamAwpsEa8PwQgeBI0ihIu6aZmueYYAq4yeBoWg6HIIAGAAbBQJgERIJAQIQdLdA+8qxtYAiknMUiOKhOQ+rIyDyGEUDwjAOAXN8RTsVInHyAAus4HBwEErApPxgnCZUYlQBJSl4dJ1BSHJ45WPMSn+HEwSsNxzjZqRQkiVpEmmesFlsKYE5TjOuD4Jh5ZEi+ND0EwbDulgB5HieZ6FBef43mQsDQY+gjPm+kGYNQP5gH+UgAUBAggWBEGfkIMFQF+8FpIhfACE4njoaRvkVmk0ZEQIJH6BQlHUc4dEMawTG9M46WkG4tU1NWJRquoAD8shmQyggALykXFd7RrGrG6RxBnWZ4fYwGp4QaaJ4klJJekySA8meIpymqYIAlHQ5p3ZFt+mGVdxmsNwznmasu0SLZ6nPdpZ2-RUqzuZO04LrOPk9ku+0DvRm5BbuXDzoeSrHuQUVFJeuDXsQ8X3klKWCO+n7pZl2W5cM2CWaBengZBJUrmVcE2AhVjVShzj1fIvlI2ONFFJobWhBRVHRr1jGJMxX1sRdO1jbxPiHfZmkved20fddEi3QyGvHY5Z1vZd12seDrlWarQNPVroPZNbkMER5skMMM1DqPgq2UIF24gDWlJsPgeiTkAA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEhmaOPLES4AT3YZCs+QEYKBgAwrWAXzFjucANbQocYasGK4s0eImCp8RtQhoWBBsuiAACtTMUgCujEFsglj+GADmMIJgzNSCjFDM0VKCcDDUAG4QjPCmXoLRxdQAkqylzIwYAEawsknRMM4SLOycWKEqIP1eAJr5ghjU6UI0UbHx4kkQqelZjDjwSdhZFJaeNQBizFB5AO6Ju4JoOBjFju0w15LiWT7UiBMSBoIAErRcS7DBQXA5XaMGyODB+ZhwOGXIolcqVZQnLwAJgoggAKsk0rNWIVck84BAwOoMhBSXSUpiahIAMx4gCCaHINIw0SwzBI2BghUghHggiuu3mRQwYD6rD+ggAylcIFgdoJXlgrjBOIJBaxouDBAAKOkcajwoKlGAAShJZMi4hNIOwHFJwvtJCi8uZmqewpc4kGHEIWCOWLG1UEFk83Dq6QoAHoHgG4EmwRCcABaOBtBVxhOCZOp55J9abE3FG3+LDqUJ+NUVcHyW3OePFYspx5llg+bOi2ZwvnMUViMwgMx0dDYPCIECl+AZmDg3C5-NUWggBgh4Y8PgCYSSGRyECZtd5jAKkBFTQCHSngzGeQx47cGysZhXWBSYkeCRRuMngABIrlmUIwDCgicFIaDMOabjONmgjLquOAZFkgjAfi+JhKiZQVFUnjIUm8wYFINKZNkADS0SvNQrD8OKZFSHS8BMoIJEHv4jCOFRggRAK-C7HURR+BgaAMs4gHjm+tj2I4-6COeOaXqw7gTD4eb+IEwTqaewLiAAsgAwnhKkQTCjh0vcczgrAUDRhI9lfsK+LMBcbiCMg8gkIwaAAPoBd6rBqlkDJBTskE2AF-nRPIdCnn5gXBWwYX+KwKSRdCMV8N61DqPIAC6Ey7uwozjEBfqGbMKIWVFVkfLZlqXG8eKAjAcHUFgRQ9HE0TzCKdKsZlHE1KqkL1Oi6SsKQMCJXAAhYHUiVXoU8xwHBrCdkEfARjUMmeLGE5TjOuD4Iu6YVmkm70EwbDulg+78EISnSKE119FVt5aA++iGBQJjfZglokF5wCojWar1r1GUpIIAC8p72S+x1vht6xxHpilIaeAByMA1tBl5QEKEpqjg+Q9YT0icJUGSRCQsw9bATw9diHw+GgMHDJZsLRsh8gE0T5JIlSNLViU0PKRAKRSrcV7CMAku1uoZhmLcG2U1AUimLGVjyZcOOeJ9GlYlpja6SEp4maTYvUg6ggpJE0RoMpYGQpA9KjZqEuE1LdZOTkD3DBVQcSLbFLi7VUC0t7jJ4gA4i7bvtH7BGVIluB6mnkMB+o+3MgA8qwUA0nSuQFOkXsjYyzMuNkHTMDaSsq9D6uCLANpQIXAGVdGx2TtOC6zhdPZLn2MADhAhC3du91DFw868C9R7vaek-T4QL4aL9oRPoDqPo3sPGrMbEiCyAwslPcdToax8xxGXiTMPqGA2e0lqsDsAv4-72TelYg7SAsBHBU0pD4W4CwwByjiIGKahFvAQEfvyAqes5J2CNk4Twm9RRmxqBbHSqxQgABlWhk0nolPwK4OCai-jsRKVxazVxnlQsitCwiAiDi5HUUh3KeVkD5EAHVyIJVPAAUVYlgMR8gABCTwcAyJAMnTqxVSoh3KqeKMWIJDnGyCuDUjYghtFjjXBkvwdGCABGQtotDs6CHmF3K8PU4D5GoPTSeipcSCBMuwhYGQaEDXSJ-K8P9LFskEJybkUDaTb0sQAFnaiCRIewxpeAAKx4l8TQ-xaBogonmAAR16ItcmkJ7FmMykOYOQwwwTEOhIQeZgioMGGAVfARBSDkBgHPBgNZKRsHwHoScQA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
@@ -389,6 +388,8 @@ prs validate --strict
 ### Sub-Skills
 
 **`phases/health-scan.prs`** — runs health checks with dedicated MCP tools:
+
+<!-- playground-link-file: phases/health-scan.prs -->
 
 ```promptscript
 @meta { id: "health-scan" syntax: "1.1.0" }
@@ -422,6 +423,8 @@ prs validate --strict
 
 **`phases/triage.prs`** — classifies findings with parameterized severity:
 
+<!-- playground-link-file: phases/triage.prs -->
+
 ```promptscript
 @meta {
   id: "triage"
@@ -445,13 +448,9 @@ prs validate --strict
 }
 ```
 
-<!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEgs1CBgDmMeWIlwAnuwyFZ8gIwUTABg3jBmaqTizgguDABuMJVm2y4iiKxWCALxyIBhQUPKCAL5iMaxi3NTwvoxYEGxwwpqCALQhAHKu7oLwjGHYMIIA7hC4zACuWCUu0pyMlWDUzCSC2IKwGD6CAEySrFIwaJwT7IKMODCMANZwlhJ58oVu1HNQg3AQYNpORR7HOBAqCzu4GOLAwM7btdpRUYK4SXA4zFBSlnEEnAltAoJlRFZfKoYA5shIJnBGEo0Gk2IYQABhPZwA5HXrjQQqLr1NCCBZhXCCSDjPwqTIAI2OT3cLzWEjmbA47HRGhAcPZWP2h2OYSgVL8UlpcAoggA4sTSYyTtQWu06B8FuIlcyzhR+RIAPKsKDHPyMKD1Cbimn+TJ9Zg7DD05huYSPU4vN79IpQPVWCS8tlxKIgKIAXQYnEU2nwRFI5BgVFoIAY2wObHwRlDQA" target="_blank" rel="noopener noreferrer">
-  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
-</a>
-<!-- playground-link-end -->
-
 **`phases/code-fix.prs`** — applies automated fixes with restricted tools:
+
+<!-- playground-link-file: phases/code-fix.prs -->
 
 ```promptscript
 @meta { id: "code-fix" syntax: "1.1.0" }

@@ -1,0 +1,42 @@
+---
+description: "Project-specific rules"
+alwaysApply: true
+---
+
+You are an engineering assistant for a production commerce platform.
+Prefer safe, observable, reversible changes.
+
+Tech stack: Node.js 20
+
+Context:
+- Language: TypeScript
+- Package Manager: pnpm
+- Service: checkout
+- Framework: Fastify
+- Database: PostgreSQL
+- Owns: payment authorization, payment retries, webhook processing
+
+Checkout Engineering Policy:
+- Minimum 95% coverage for payment flows
+- Tokenize payment data
+- Verify Adyen webhook signatures
+- Use idempotency keys
+- Bound Adyen retries to 2 attempts with backoff
+- Require one approving review
+- Add structured logs
+- Document rollback steps
+- Attach checkoutId and paymentAttemptId to structured logs
+- Emit latency and failure metrics for each payment provider
+
+Checkout Commit Policy:
+- format: Conventional Commits
+
+Commands:
+release-readiness - Prepare a checkout release for human approval
+
+Never:
+- Never log PAN, CVV, access tokens, or raw webhook secrets
+- Never exceed 2 Adyen payment retries
+- Never commit credentials or production customer data
+- Never bypass required checks on protected branches
+- Never change retry or idempotency behavior without integration tests
