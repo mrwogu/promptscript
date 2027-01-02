@@ -1,6 +1,0 @@
----
-description: "Project-specific rules"
-alwaysApply: true
----
-
-Working on {{projectName}}

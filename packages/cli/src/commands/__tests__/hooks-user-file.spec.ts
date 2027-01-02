@@ -90,6 +90,51 @@ describe('prs hooks with a settings file of the user', () => {
     }
   );
 
+  it.each(['install', 'uninstall'] as const)(
+    'keeps a legacy Factory command in another event on %s',
+    async (action) => {
+      const own = { hooks: [{ type: 'command', command: 'prs hook post-edit' }] };
+      await write('.factory/settings.json', JSON.stringify({ hooks: { preToolUse: [own] } }));
+
+      await hooksCommand(action, 'factory');
+
+      const events = JSON.parse(await readFile(file('.factory/hooks.json'), 'utf8')) as {
+        PreToolUse: unknown[];
+      };
+      expect(events.PreToolUse[0]).toEqual(own);
+      expect(events.PreToolUse).toHaveLength(action === 'install' ? 2 : 1);
+    }
+  );
+
+  it('adds no second Factory hook from the old settings file', async () => {
+    const own = { type: 'command', command: 'mine.sh' };
+    const old = (action: string): object => ({
+      type: 'command',
+      command: `/usr/local/bin/prs hook ${action}`,
+    });
+    await hooksCommand('install', 'factory');
+    const installed = JSON.parse(await readFile(file('.factory/hooks.json'), 'utf8')) as {
+      PreToolUse: unknown[];
+      PostToolUse: unknown[];
+    };
+    await write(
+      '.factory/settings.json',
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [{ hooks: [old('pre-edit'), own, old('post-edit')] }],
+          PostToolUse: [{ hooks: [old('post-edit')] }],
+        },
+      })
+    );
+
+    await hooksCommand('install', 'factory');
+
+    expect(JSON.parse(await readFile(file('.factory/hooks.json'), 'utf8'))).toEqual({
+      PreToolUse: [...installed.PreToolUse, { hooks: [own, old('post-edit')] }],
+      PostToolUse: installed.PostToolUse,
+    });
+  });
+
   it('should install into and uninstall from a file with a byte order mark', async () => {
     await write('.claude/settings.json', '\uFEFF{"model":"mine"}');
 

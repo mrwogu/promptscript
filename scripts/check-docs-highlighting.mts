@@ -4,12 +4,13 @@
  * the same pair the docs site uses.
  *
  * Snippets are only skipped when they are pseudo-code overviews, so a
- * documented construct that no lexer understands fails the build.
+ * documented construct that no lexer understands fails the build. Code in a
+ * fence inside a prompt must get the scopes of its own language.
  *
  * Usage: pnpm docs:highlight:check
  * Exit codes:
  *   0 - Every snippet tokenizes
- *   1 - A snippet produced a lexer error
+ *   1 - A snippet produced a lexer error or has code without colours
  */
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -17,6 +18,12 @@ import { join, relative, resolve } from 'node:path';
 import { createHighlighter, type BundledLanguage, type LanguageRegistration } from 'shiki';
 // Uses .js extension per swc-node convention (see check-grammar.mts for reference)
 import { tokenize } from '../packages/parser/src/lexer/index.js';
+import {
+  fenceNames,
+  languagesWithoutColours,
+  promptscriptLanguage,
+} from '../apps/docs/src/plugins/promptscript-language.mjs';
+import { isPseudoCode } from './docs-pseudo-code.mjs';
 
 interface Snippet {
   readonly file: string;
@@ -28,7 +35,8 @@ const DOCS_ROOT = resolve('docs');
 // Mirrors the exclusions in validate-docs-examples.mts: generated API pages
 // carry TSDoc examples that are not standalone PromptScript.
 const EXCLUDED_DIRS = new Set(['__snapshots__', 'api-reference']);
-const FENCE = /^```promptscript[^\n]*\n([\s\S]*?)^```/gm;
+// A snippet with a code fence inside has a longer fence around it
+const FENCE = /^(`{3,})promptscript[^\n]*\n([\s\S]*?)^\1`*[ \t]*$/gm;
 
 function collectMarkdownFiles(dir: string): string[] {
   const files: string[] = [];
@@ -52,49 +60,58 @@ function collectSnippets(): Snippet[] {
       snippets.push({
         file: relative(process.cwd(), file),
         line: text.slice(0, match.index).split('\n').length + 1,
-        code: match[1]!,
+        code: match[2]!,
       });
     }
   }
   return snippets;
 }
 
-/** Snippets that spell out the shape of the language rather than real code. */
-function isPseudoCode(code: string): boolean {
-  return code.includes('...') || code.includes('[as alias]');
-}
-
 const grammar = JSON.parse(
   readFileSync(resolve('apps/vscode/syntaxes/promptscript.tmLanguage.json'), 'utf-8')
 ) as LanguageRegistration;
+const language = promptscriptLanguage(grammar);
 const highlighter = await createHighlighter({
-  langs: [{ ...grammar, name: 'promptscript' }],
+  langs: [language, ...language.embeddedLangsLazy],
   themes: ['github-dark'],
 });
 
-/**
- * Text the grammar marks invalid, or leaves unscoped while it is not a plain
- * word. Property keys stay unscoped on purpose, so words are fine.
- */
-function highlightFailures(code: string): string[] {
-  const bad = new Set<string>();
+interface Part {
+  readonly text: string;
+  readonly scopes: readonly string[];
+}
+
+/** The text of a snippet with its scopes, without white space. */
+function partsOf(code: string): Part[] {
   const lines = highlighter.codeToTokensBase(code, {
     // Registered at runtime from the grammar above, so not a bundled id.
     lang: 'promptscript' as BundledLanguage,
     theme: 'github-dark',
     includeExplanation: true,
   });
-  for (const token of lines.flat()) {
-    for (const part of token.explanation ?? []) {
-      const scopes = part.scopes.map((scope) => scope.scopeName);
-      const text = part.content.trim();
-      const invalid = scopes.some((scope) => scope.startsWith('invalid'));
-      const unscoped = scopes.length === 1 && text !== '' && !/^[\w\s.-]+$/.test(text);
-      if (invalid || unscoped) bad.add(text);
-    }
-  }
-  return [...bad];
+  return lines
+    .flat()
+    .flatMap((token) => token.explanation ?? [])
+    .map((part) => ({
+      text: part.content.trim(),
+      scopes: part.scopes.map((scope) => scope.scopeName),
+    }))
+    .filter((part) => part.text !== '');
 }
+
+/**
+ * Text the grammar marks invalid, or leaves unscoped while it is not a plain
+ * word. Property keys stay unscoped on purpose, so words are fine.
+ */
+function highlightFailures(parts: readonly Part[]): string[] {
+  const bad = parts.filter(({ text, scopes }) => {
+    const invalid = scopes.some((scope) => scope.startsWith('invalid'));
+    return invalid || (scopes.length === 1 && !/^[\w\s.-]+$/.test(text));
+  });
+  return [...new Set(bad.map((part) => part.text))];
+}
+
+const fenceLanguages = Object.values(language.repository ?? {}).flatMap((rule) => fenceNames(rule));
 
 const snippets = collectSnippets().filter((snippet) => !isPseudoCode(snippet.code));
 const errors: string[] = [];
@@ -107,9 +124,13 @@ for (const snippet of snippets) {
 }
 
 for (const snippet of snippets) {
-  const tokens = highlightFailures(snippet.code);
+  const parts = partsOf(snippet.code);
+  const tokens = highlightFailures(parts);
   if (tokens.length > 0) {
     errors.push(`${snippet.file}:${snippet.line} TextMate grammar rejects ${tokens.join(', ')}`);
+  }
+  for (const name of languagesWithoutColours(parts, fenceLanguages)) {
+    errors.push(`${snippet.file}:${snippet.line} fenced ${name} code has no colours`);
   }
 }
 

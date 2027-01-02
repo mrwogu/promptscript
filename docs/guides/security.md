@@ -19,7 +19,10 @@ Template values (`{{variable}}`) are **never executed** as code. They are:
 - Validated against expected types (string, number, boolean, enum)
 - Never passed to any code execution mechanism
 
+<!-- playground-link-file: secure-template.prs -->
+
 ```promptscript
+# secure-template.prs
 @meta {
   id: "secure-template"
   syntax: "1.0.0"
@@ -35,13 +38,25 @@ Template values (`{{variable}}`) are **never executed** as code. They are:
 }
 ```
 
+The file which uses it gives the value, here with a shell command in it:
+
+```promptscript
+# project.prs
+@meta {
+  id: "shop"
+  syntax: "1.0.0"
+}
+
+@inherit ./secure-template(projectName: "Shop; rm -rf /")
+```
+
 <!-- playground-link-start -->
-<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gAIkxYYABMAA6rQYIgATRIJEg4MRgFdqMALQcyUbDHliJcAJ7sMhWfICMFAAy394wZmqk4s0Y4k1mAKyVYAOVIYWTgsaghWAHMDQQBfMQTWMW5pTiwILCNhWP0QBwkAdWZqAGtIqME2YWBvP0ZA4LikiTyHOJA4gF0GdOojfCJSchgqWhAGADcYWgg2fEtOoA" target="_blank" rel="noopener noreferrer">
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAENzAFYxGWKrQA6rAAIkYWDL2BTevCABNEvCSDg5maHSt5wAnuwyEtOgIwUADA6OsAvlKnSIrHDGoQsvBQA9HAiAK7UMAC0HGRQ2DAAFALCogBypDDWIADK+mgA3LzUJLxR1GC8QToAlCAudOjYeIi64ZExMHEJ4vRMbBxcrXyhjBHRseQ9NHAecgpKxhrZo+Od3RzOqmYWVtogdo72W-wY1KRwWsqsqqopIlgZclpwWH6sAObGbq7uMhqcLD+UyLG77IwgYwAdWY1AA1l4Prw2EpgPd0pkXD9VBDnC56gBdBiA6imfBEUjkGC9EAMABuvjgEDY+Bs9SAA" target="_blank" rel="noopener noreferrer">
   <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
 </a>
 <!-- playground-link-end -->
 
-Even if `projectName` contains suspicious content like `"; rm -rf /`, it's treated as a literal string in the output markdown-never executed.
+The result has the line "Working on Shop; rm -rf /". The command is only text in the output markdown. PromptScript never runs it.
 
 ### Output Is Static Markdown
 

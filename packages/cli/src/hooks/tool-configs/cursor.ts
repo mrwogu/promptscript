@@ -1,5 +1,5 @@
 import type { ToolHookConfig } from './types.js';
-import { isPromptScriptHookCommand, runsPromptScriptHook } from './claude.js';
+import { isPromptScriptHookCommand, isPrsHookEntry } from './claude.js';
 
 function getHooksSection(existing: Record<string, unknown>): Record<string, unknown> {
   const hooks = existing['hooks'];
@@ -14,7 +14,7 @@ function getHookArray(hooksSection: Record<string, unknown>, key: string): unkno
   return Array.isArray(arr) ? arr : [];
 }
 
-function isPrsCursorHookEntry(entry: unknown): boolean {
+function isPrsCursorHookEntry(entry: unknown, action: 'pre-edit' | 'post-edit'): boolean {
   if (typeof entry !== 'object' || entry === null) {
     return false;
   }
@@ -23,8 +23,12 @@ function isPrsCursorHookEntry(entry: unknown): boolean {
   if (!Array.isArray(command)) {
     return false;
   }
-  return command.some(
-    (part: unknown) => typeof part === 'string' && isPromptScriptHookCommand(part)
+  return (
+    command.length === 3 &&
+    command[0] === 'bash' &&
+    command[1] === '-c' &&
+    typeof command[2] === 'string' &&
+    isPromptScriptHookCommand(command[2], action)
   );
 }
 
@@ -65,7 +69,7 @@ export const cursorConfig: ToolHookConfig = {
     const beforeFileEdit = getHookArray(hooksSection, 'beforeFileEdit');
     const afterFileEdit = getHookArray(hooksSection, 'afterFileEdit');
 
-    const newBeforeFileEdit = beforeFileEdit.some(runsPromptScriptHook)
+    const newBeforeFileEdit = beforeFileEdit.some((entry) => isPrsHookEntry(entry, 'pre-edit'))
       ? beforeFileEdit
       : [
           ...beforeFileEdit,
@@ -75,7 +79,7 @@ export const cursorConfig: ToolHookConfig = {
           },
         ];
 
-    const newAfterFileEdit = afterFileEdit.some(runsPromptScriptHook)
+    const newAfterFileEdit = afterFileEdit.some((entry) => isPrsHookEntry(entry, 'post-edit'))
       ? afterFileEdit
       : [
           ...afterFileEdit,
@@ -104,8 +108,8 @@ export const cursorConfig: ToolHookConfig = {
       ...existing,
       hooks: {
         ...hooksSection,
-        beforeFileEdit: beforeFileEdit.filter((e) => !isPrsCursorHookEntry(e)),
-        afterFileEdit: afterFileEdit.filter((e) => !isPrsCursorHookEntry(e)),
+        beforeFileEdit: beforeFileEdit.filter((e) => !isPrsCursorHookEntry(e, 'pre-edit')),
+        afterFileEdit: afterFileEdit.filter((e) => !isPrsCursorHookEntry(e, 'post-edit')),
       },
     };
   },
