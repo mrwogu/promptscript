@@ -93,7 +93,7 @@ export function isWithin(folder: string, path: string): boolean {
  * that they are still checked.
  */
 export function resolveEntryToProjectRoot(projectRoot: string, path: string): string {
-  const absolute = resolve(projectRoot, path);
+  const absolute = isAbsolute(path) ? path : resolve(projectRoot, path);
   if (isWithin(projectRoot, absolute) || isEditorWork()) return absolute;
 
   const ancestors = [absolute];
@@ -103,7 +103,10 @@ export function resolveEntryToProjectRoot(projectRoot: string, path: string): st
   for (const ancestor of ancestors) {
     const real = realOf(ancestor);
     if (isWithin(root, real)) {
-      return join(projectRoot, relative(root, real), relative(ancestor, absolute));
+      const prefix = join(projectRoot, relative(root, real));
+      const suffix = absolute.slice(ancestor.length).replace(/^[\\/]+/, '');
+      if (!suffix) return prefix;
+      return prefix.endsWith(sep) ? `${prefix}${suffix}` : `${prefix}${sep}${suffix}`;
     }
   }
   return absolute;

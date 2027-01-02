@@ -3823,8 +3823,9 @@ export class Resolver {
     if (changedPaths.length === 0) return;
     this.changes++;
 
+    const projectRoot = this.loader.getProjectRoot();
     const normalizedChanges = changedPaths.map((path) =>
-      isAbsolute(path) ? resolve(path) : resolve(this.loader.getProjectRoot(), path)
+      resolve(resolveEntryToProjectRoot(projectRoot, path))
     );
     for (const [cacheKey, result] of this.cache) {
       const dependencies = result.dependencies ?? result.sources;

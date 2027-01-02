@@ -82,10 +82,11 @@ describe('Compiler with symlinked projectRoot and entry path spellings', () => {
       join(project.linkRoot, 'src', 'missing.prs')
     );
 
+    const message = result.errors.map((err) => err.message).join('\n');
     expect(result.success).toBe(false);
-    expect(result.errors.map((err) => err.message).join('\n')).not.toContain(
-      'Path traversal outside project root'
-    );
+    expect(message).toContain('File not found:');
+    expect(message).toContain('does-not-exist.prs');
+    expect(message).not.toContain('Path traversal outside project root');
   });
 
   it('still refuses relative imports that traverse outside the project root', async () => {
