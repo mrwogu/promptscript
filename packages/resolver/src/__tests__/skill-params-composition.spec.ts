@@ -334,8 +334,8 @@ describe('values of a phase file which the composed text does not print', () => 
 describe('a type name in a context block of a phase', () => {
   it.each([
     ['@knowledge { a: string }', '- a: string'],
-    ['@standards { s: [number] }', '- s: ["number"]'],
-    ['@knowledge { a: { b: string } }', '- a: {"b":"string"}'],
+    ['@standards { s: [number] }', '- s: number'],
+    ['@knowledge { a: { b: string } }', '- a: b: string'],
   ])('should print as it is written and print no syntax tree: %s', async (block, printed) => {
     const result = await outcome({
       'ph.prs': `${META}@skills { ph: { description: "x" } }\n${block}\n`,
