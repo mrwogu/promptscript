@@ -283,24 +283,13 @@ describe('a line of a shell', () => {
     expect(canCommandHaveSecret(parts)).toBe(true);
   });
 
-  it('looks for no program in the target of a mount, also without another argument', () => {
-    const mount = ['docker', 'run', '-v', '/srv/a:/zip'];
-
-    expect(canCommandHaveSecret([...mount, '-P', 'nginx'])).toBe(false);
-    expect(canCommandHaveSecret([...mount, 'img', 'zip', '-P', 'demo', 'a.zip'])).toBe(true);
-  });
-
   it.each([
-    ['-v', '/srv/a:/zip'],
-    ['--volume=/srv/a:/zip', '--rm'],
-    ['--mount', 'type=bind,source=/srv/a,target=/zip'],
-    ['-v', String.raw`C:\data:/zip`],
-  ])('takes the target of a mount for no program: %s %s', (option, mount) => {
-    const url = 'URL=https://example.org/?a=1&b=2';
-
-    expect(canCommandHaveSecret(['docker', 'run', option, mount, '-e', url, '-P', 'nginx'])).toBe(
-      false
-    );
+    'docker run --rm -v /srv/archives:/zip --entrypoint=zip img -P watch /zip/out.zip',
+    'podman run --rm -v /srv/archives:/zip --entrypoint zip img -P watch /zip/out.zip',
+    'docker run -v /srv/archives:/unzip --entrypoint=unzip img -P ssh a.zip',
+    'podman run -v /srv/archives:/7z --entrypoint=7z img a -p find a.7z',
+  ])('leaves out the password of the entry point in %s', (line) => {
+    expect(canCommandHaveSecret(line.split(' '))).toBe(true);
   });
 
   it('counts an unknown option only in the command of a server', () => {

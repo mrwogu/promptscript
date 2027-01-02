@@ -1,7 +1,6 @@
 import { isContainerUser } from './container-user.js';
 import {
   hasKnownPassword,
-  isMount,
   programPlace,
   SEPARATORS,
   runsPasswordProgram,
@@ -270,6 +269,10 @@ const COMMAND_RUNNERS = new Set(
 /** An argument which is only the end of a command, as `;` of `find -exec` */
 const END_ARGUMENT = /^(?:&&?|\|\|?|\\?;)$|[^\\];$/;
 
+/** `source:target` of a mount, or its target by name. A drive letter alone is no source. */
+const MOUNT_PAIR = /^(?:--(?:volume|mount)=)?(?:[a-z]:)?[^-:][^:]+:\//i;
+const MOUNT_TARGET = /,(?:target|dst|destination)=\//;
+
 /** Whether a program which runs commands is one here, and not only a value or a file. */
 function runsCommands(words: readonly string[]): boolean {
   // Before an option, as in `-s ; -Q`, a separator is the value of another one
@@ -277,7 +280,9 @@ function runsCommands(words: readonly string[]): boolean {
     (word, index) => END_ARGUMENT.test(word) && words[index + 1]?.startsWith('-') === false
   );
   return words.some((word, runner) => {
-    if (!COMMAND_RUNNERS.has(commandName(word)) || isMount(word)) return false;
+    if (!COMMAND_RUNNERS.has(commandName(word))) return false;
+    // The target of a mount can have the name of one, such as `/find`
+    if (MOUNT_PAIR.test(word) || MOUNT_TARGET.test(word)) return false;
     const before = words.slice(ends.slice(0, runner).lastIndexOf(true) + 1, runner);
     return !runsPasswordProgram(before.join(' ').split(/\s+/));
   });
