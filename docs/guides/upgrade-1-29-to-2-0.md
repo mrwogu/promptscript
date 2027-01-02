@@ -515,23 +515,21 @@ See [Parameter Definitions](../reference/language.md#parameter-definitions).
 
 ## An Imported Skill Comes before the Registry
 
-A skill file which you import with `@use` is now used before a registry skill with the same name, with
-one exception below. Before, this was only so for an imported `SKILL.md` with its own body. An imported file with
+A skill file which you import with `@use` is now used before a registry skill with the same name. Before, this was only
+so for an imported `SKILL.md` with its own body. An imported file with
 another name, such as `ext/review.md`, got the text of the registry skill, and a `content` which a
 `.prs` file sets for an imported skill was lost.
 
 The registry skill adds no resource files in these cases. An imported file without a body gives a
 skill without a body. To use the registry skill, remove the `@use` of the other file.
 
-The exception is a skill which a file that you `@inherit` declares too, when the `@use` stands before the
-`@inherit`. Then the registry skill is used, as before:
+This also holds when a file that you `@inherit` declares the same skill and the `@use` stands before the
+`@inherit`:
 
 ```text
 @use ./ext/review/SKILL.md
 @inherit ./base
 ```
-
-Write the `@use` in `base.prs` to get the imported file.
 
 See [How Resolution Works](local-skills.md#how-resolution-works).
 

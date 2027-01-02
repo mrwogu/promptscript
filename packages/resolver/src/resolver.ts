@@ -84,6 +84,12 @@ import {
 } from './loader.js';
 import { resolveInheritance } from './inheritance.js';
 import {
+  carryRegistryFallbacks,
+  parentForImportedSkills,
+  rememberRegistryFallbacks,
+  type RegistrySkillSnapshots,
+} from './registry-skill-fallback.js';
+import {
   IMPORT_MARKER_PREFIX,
   resolveUses,
   extractReservedParams,
@@ -447,6 +453,8 @@ interface ResolutionContext {
   readonly limited: Map<string, ResolvedAST>;
   /** The files of the imports of the file which is resolved now */
   readonly imports: ImportTargets;
+  /** Registry fallbacks inherited by this file, kept for a later file which imports a skill. */
+  readonly registryFallbacks?: RegistrySkillSnapshots;
   readonly preflightRegistryImports: Map<string, PreflightRegistryImport>;
   readonly operationModeCache: Map<string, boolean>;
   readonly parsedFiles: Map<string, ParsedFile>;
@@ -561,7 +569,7 @@ function createResolutionContext(changes: number): ResolutionContext {
 
 /** The context for the statements of one file. Only the files of its imports are its own. */
 function contextOfFile(context: ResolutionContext): ResolutionContext {
-  return { ...context, imports: new ImportTargets() };
+  return { ...context, imports: new ImportTargets(), registryFallbacks: new Map() };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1493,6 +1501,7 @@ export class Resolver {
     ast = recordSeals(ast, absPath);
     const isReadAgain = !isEntry && inheritedLocalPath === undefined;
 
+    const beforeNativeSkills = ast;
     // Resolve native skill files (replace @skills content with SKILL.md files if available)
     ast = await resolveNativeSkills(
       ast,
@@ -1543,6 +1552,14 @@ export class Resolver {
     }
 
     ast = withoutReservedKeys(ast, isEntry);
+    if (!isEntry) {
+      rememberRegistryFallbacks(
+        ast,
+        beforeNativeSkills,
+        this.loader.getRegistryPath(),
+        context.registryFallbacks
+      );
+    }
     collectDependencyPaths(ast, dependencies);
     // Nothing merges the entry file further, so its skills do not need the content keys
     if (isEntry) ast = withoutContentKeys(ast);
@@ -2568,6 +2585,21 @@ export class Resolver {
       if (parent.ast) {
         // Handle parameterized inheritance
         let resolvedParent = parent.ast;
+        if (parentWins) {
+          resolvedParent = parentForImportedSkills(
+            resolvedParent,
+            ast,
+            this.loader.getRegistryPath()
+          );
+        }
+        if (!parent.ast.meta?.params && !ast.inherit.params) {
+          carryRegistryFallbacks(
+            context.registryFallbacks,
+            parent.ast,
+            ast,
+            this.loader.getRegistryPath()
+          );
+        }
         if (parent.ast.meta?.params || ast.inherit.params) {
           this.logger.debug(`Binding template parameters for ${redactRef(parentPath)}`);
           try {
