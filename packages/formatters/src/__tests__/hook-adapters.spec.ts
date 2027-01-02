@@ -2418,5 +2418,24 @@ describe('hook-adapters', () => {
 
       expect(config['hooks']).toMatchObject({ beforeSubmitPrompt: [{ matcher: '.*' }] });
     });
+
+    it('keeps distinct markers for hook IDs that sanitize to the same prefix', () => {
+      const hooks: HookDefinition[] = [
+        {
+          id: 'lint/app',
+          event: 'post-tool-use',
+          command: ['echo', 'slash'],
+        },
+        {
+          id: 'lint-app',
+          event: 'post-tool-use',
+          command: ['echo', 'dash'],
+        },
+      ];
+      const serialized = JSON.stringify(generateClaudeHooks(hooks));
+
+      expect(serialized).toMatch(/echo slash # promptscript-generated:lint-app--[0-9a-f]{8}"/);
+      expect(serialized).toContain('echo dash # promptscript-generated:lint-app"');
+    });
   });
 });

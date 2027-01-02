@@ -2275,29 +2275,33 @@ function pruneOwnedHookEntries(
   let removed = false;
 
   for (const entry of entries) {
-    if (keepInEvent?.some((kept) => isDeepStrictEqual(kept, entry))) {
-      remaining.push(entry);
-      continue;
-    }
-    const object = getJsonObject(entry);
-    const handlers = object?.['hooks'];
-    if (object && Array.isArray(handlers)) {
-      const group = pruneGroupEntry(object, handlers, namesToPrune);
-      if (group.handled) {
-        removed = true;
-        if (group.replacement) remaining.push(group.replacement);
-        continue;
-      }
-    }
-
-    if (shouldPruneOwnedEntry(entry, namesToPrune)) {
-      removed = true;
-    } else {
-      remaining.push(entry);
-    }
+    const step = pruneOneHookEntry(entry, namesToPrune, keepInEvent);
+    if (step.removed) removed = true;
+    if (step.kept !== undefined) remaining.push(step.kept);
   }
 
   return { entries: remaining, removed };
+}
+
+function pruneOneHookEntry(
+  entry: unknown,
+  namesToPrune?: ReadonlySet<string>,
+  keepInEvent?: readonly unknown[]
+): { removed: boolean; kept?: unknown } {
+  if (keepInEvent?.some((kept) => isDeepStrictEqual(kept, entry))) {
+    return { removed: false, kept: entry };
+  }
+  const object = getJsonObject(entry);
+  const handlers = object?.['hooks'];
+  if (object && Array.isArray(handlers)) {
+    const group = pruneGroupEntry(object, handlers, namesToPrune);
+    if (group.handled) {
+      return { removed: true, kept: group.replacement };
+    }
+  }
+  return shouldPruneOwnedEntry(entry, namesToPrune)
+    ? { removed: true }
+    : { removed: false, kept: entry };
 }
 
 /**

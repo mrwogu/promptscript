@@ -235,6 +235,29 @@ describe('compile after @hooks was removed, with settings in the config', () => 
       expect(process.exitCode).toBeUndefined();
     });
 
+    it('should keep hooks whose distinct IDs sanitize to the same marker prefix', async () => {
+      await writeFile(
+        join(directory, '.promptscript', 'slash.prs'),
+        sourceText(true).replace('  a: {', '  "lint/app": {')
+      );
+      await writeFile(
+        join(directory, '.promptscript', 'dash.prs'),
+        sourceText(true).replace('  a: {', '  "lint-app": {').replace('"hi"', '"bye"')
+      );
+      await writeBuilds({
+        a: { entry: '.promptscript/slash.prs' },
+        b: { entry: '.promptscript/dash.prs' },
+      });
+      await rm(join(directory, path));
+
+      await compileCommand({ cwd: directory, build: 'a' });
+      await compileCommand({ cwd: directory, build: 'b' });
+      const text = JSON.stringify(await read());
+      expect(text).toContain('echo hi # promptscript-generated:lint-app--');
+      expect(text).toContain('echo bye # promptscript-generated:lint-app"');
+      expect(process.exitCode).toBeUndefined();
+    });
+
     it.each([
       ['with a key of the user', { mine: 'MINE' }],
       ['with only hooks', {}],

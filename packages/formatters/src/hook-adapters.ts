@@ -117,12 +117,23 @@ function getCommandArguments(hook: HookDefinition): string[] {
   return [];
 }
 
+function formatHookMarkerId(id: string): string {
+  const safeId = id.replace(/[^A-Za-z0-9._-]/g, '-');
+  if (safeId === id) return safeId;
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < id.length; index++) {
+    hash ^= id.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${safeId}--${(hash >>> 0).toString(16).padStart(8, '0')}`;
+}
+
 function serializeOwnedCommand(
   hook: HookDefinition,
   quoteArgument: (argument: string) => string = quotePosixArgument,
   prefix = ''
 ): string {
-  const safeId = hook.id.replace(/[^A-Za-z0-9._-]/g, '-');
+  const safeId = formatHookMarkerId(hook.id);
   return `${prefix}${getCommandArguments(hook).map(quoteArgument).join(' ')} ${HOOK_OWNERSHIP_MARKER}:${safeId}`;
 }
 
@@ -233,7 +244,7 @@ function serializeProjectScriptCommand(
     `${root}/${quotePosixArgument(hook.script.path)}`,
     ...hook.script.args.map(quotePosixArgument),
   ].join(' ');
-  const marker = ` ${HOOK_OWNERSHIP_MARKER}:${hook.id.replace(/[^A-Za-z0-9._-]/g, '-')}`;
+  const marker = ` ${HOOK_OWNERSHIP_MARKER}:${formatHookMarkerId(hook.id)}`;
   return `${prefix}${invocation}${marker}`;
 }
 
@@ -254,7 +265,7 @@ function serializeGitRootScriptCommand(hook: HookDefinition, target: GitRootTarg
     `${root}/${quotePosixArgument(hook.script.path)}`,
     ...hook.script.args.map(quotePosixArgument),
   ].join(' ');
-  const marker = ` ${HOOK_OWNERSHIP_MARKER}:${hook.id.replace(/[^A-Za-z0-9._-]/g, '-')}`;
+  const marker = ` ${HOOK_OWNERSHIP_MARKER}:${formatHookMarkerId(hook.id)}`;
   return `${guard}${cwd}${invocation}${marker}`;
 }
 
@@ -293,7 +304,7 @@ function serializePowerShellScriptCommand(hook: HookDefinition, target: 'codex')
     scriptPath,
     ...hook.script.args.map(quotePowerShellArgument),
   ].join(' ');
-  const marker = ` ${HOOK_OWNERSHIP_MARKER}:${hook.id.replace(/[^A-Za-z0-9._-]/g, '-')}`;
+  const marker = ` ${HOOK_OWNERSHIP_MARKER}:${formatHookMarkerId(hook.id)}`;
   return `${guard}${cwd}${invocation}${marker}`;
 }
 
@@ -328,7 +339,7 @@ function serializeNativeCwdScriptCommand(
     quote(scriptPath),
     ...hook.script.args.map(quote),
   ].join(' ');
-  return `${invocation} ${HOOK_OWNERSHIP_MARKER}:${hook.id.replace(/[^A-Za-z0-9._-]/g, '-')}`;
+  return `${invocation} ${HOOK_OWNERSHIP_MARKER}:${formatHookMarkerId(hook.id)}`;
 }
 
 function extractHookCommand(value: Value | undefined): string[] | undefined {
