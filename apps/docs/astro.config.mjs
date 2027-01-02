@@ -7,6 +7,7 @@ import starlightLinksValidator from 'starlight-links-validator';
 import sitemap from '@astrojs/sitemap';
 import { checkSearchIndex } from './src/plugins/check-search-index.mjs';
 import { gitLastModified } from './src/plugins/git-lastmod.mjs';
+import { promptscriptLanguage } from './src/plugins/promptscript-language.mjs';
 import { docIdFromEntry, remarkMkdocsCompat } from './src/plugins/remark-mkdocs-compat.mjs';
 import { SIDEBAR, SITE } from './src/site.mjs';
 
@@ -32,16 +33,14 @@ const browserShims = {
   },
 };
 
-const promptscriptGrammar = {
-  ...JSON.parse(
+const promptscriptGrammar = promptscriptLanguage(
+  JSON.parse(
     readFileSync(
       new URL('../vscode/syntaxes/promptscript.tmLanguage.json', import.meta.url),
       'utf-8'
     )
-  ),
-  name: 'promptscript',
-  aliases: ['prs'],
-};
+  )
+);
 
 const lastModified = gitLastModified();
 
