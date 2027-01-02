@@ -985,7 +985,7 @@ describe('the frontmatter of an imported skill next to a local SKILL.md of the s
     expect(skill).not.toHaveProperty('allowedTools');
     expect(warnings).toEqual([
       expect.stringContaining(
-        'does not have its inputs (in, both), outputs (out), allowed-tools (Bash, Read). Add them'
+        'does not have its inputs (in, both), outputs (out), license, compatibility, metadata (k), allowed-tools (Bash, Read). Add them'
       ),
     ]);
   });
@@ -1009,7 +1009,9 @@ describe('the frontmatter of an imported skill next to a local SKILL.md of the s
     expect(new Set(Object.keys(raw['inputs']))).toEqual(new Set(['both', 'new']));
     expect(raw['inputs']['both']).toMatchObject({ description: 'L' });
     expect(skill).not.toHaveProperty('outputs');
-    expect(warnings.join('\n')).toContain('inputs (in), outputs (out), allowed-tools (Bash, Read)');
+    expect(warnings.join('\n')).toContain(
+      'inputs (in), outputs (out), license, compatibility, metadata (k), allowed-tools (Bash, Read)'
+    );
   });
 
   it('should keep the tools which the project writes', async () => {
@@ -1046,7 +1048,9 @@ describe('the frontmatter of an imported skill next to a local SKILL.md of the s
 
       const lost = warnings.filter((text) => text.includes(' replaces '));
       expect(lost).toEqual([
-        expect.stringContaining('its inputs (both), outputs (out), allowed-tools (Read). Add'),
+        expect.stringContaining(
+          'its inputs (both), outputs (out), license, compatibility, metadata (k), allowed-tools (Read). Add'
+        ),
       ]);
     }
   );
@@ -1059,7 +1063,9 @@ describe('the frontmatter of an imported skill next to a local SKILL.md of the s
     });
 
     expect(warnings).toEqual([
-      expect.stringContaining('its inputs (in, both), outputs (out), allowed-tools (Bash, Read)'),
+      expect.stringContaining(
+        'its inputs (in, both), outputs (out), license, compatibility, metadata (k), allowed-tools (Bash, Read)'
+      ),
     ]);
   });
 

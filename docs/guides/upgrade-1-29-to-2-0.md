@@ -436,10 +436,10 @@ When a `SKILL.md` of your project has the name of an imported or inherited skill
 now comes from your file. Before, the output mixed the two files: the body came from your file and the
 `description` from the imported one. The inputs of the imported file are not used any more.
 
-A warning names each input, output and allowed tool which only the imported file has:
+A warning names each frontmatter field which only the imported file has:
 
 ```text
-Skill 'review': .promptscript/skills/review/SKILL.md replaces skills/review/SKILL.md and does not have its inputs (scope). Add them to .promptscript/skills/review/SKILL.md to keep them.
+Skill 'review': .promptscript/skills/review/SKILL.md replaces skills/review/SKILL.md and does not have its inputs (scope), license. Add them to .promptscript/skills/review/SKILL.md to keep them.
 ```
 
 Copy the values which you need to your file. An `@extend` which adds an input adds it to the inputs of

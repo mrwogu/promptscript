@@ -3887,11 +3887,25 @@ function fillFromFile(
   return { skill: filled, locations, rawFrontmatter, strings };
 }
 
-/** A value of the frontmatter which another skill file gave, and which this one does not take. */
-interface DroppedValue {
-  readonly key: string;
-  readonly file: string;
-  readonly value: Value;
+/** Include formatter-specific fields that only occur in the raw YAML, in file order. */
+function replacedFrontmatter(
+  skill: Record<string, Value>,
+  raw: Value | undefined,
+  by: string
+): Map<string, LostNames> {
+  const dropped = new Map<string, LostNames>();
+  const file = fileOfValue(skill, '__rawFrontmatter');
+  if (file !== undefined && file !== by) {
+    for (const [key, value] of Object.entries(frontmatterValues(raw))) {
+      if (FIXED_FIELDS.has(key) || value === null || value === undefined) continue;
+      const field = { file, by, key };
+      dropped.set(
+        key,
+        NAMED_YAML_KEYS.has(key) ? { ...field, names: [...entryNames(key, value)] } : field
+      );
+    }
+  }
+  return dropped;
 }
 
 /**
@@ -3905,15 +3919,15 @@ function withoutOtherFile(
   parsed: ParsedSkillMd
 ): {
   declared: Record<string, Value>;
-  dropped: DroppedValue[];
+  dropped: LostNames[];
   added: Map<string, readonly string[]>;
 } {
   const declared = { ...skill };
-  const dropped: DroppedValue[] = [];
   const added = new Map<string, readonly string[]>();
   const known = skill[FILE_VALUES_KEY] as Record<string, Value> | undefined;
-  if (!known || parsed.rawFrontmatter === undefined) return { declared, dropped, added };
+  if (!known || parsed.rawFrontmatter === undefined) return { declared, dropped: [], added };
 
+  const dropped = replacedFrontmatter(skill, known['__rawFrontmatter'], path);
   const values = { ...known };
   const files = { ...(known[OTHER_FILES_KEY] as Record<string, Value> | undefined) };
   for (const key of ['params', ...TEXT_KEYS] as const) {
@@ -3932,10 +3946,19 @@ function withoutOtherFile(
       added.set(key, names);
       files[key] = path;
     }
-    dropped.push({ key, file, value: known[key]! });
+    // Keep the source and individual names of parsed fields, including mixed .prs values.
+    if (key === 'params') continue;
+    const yamlKey = frontmatterKey(key);
+    const field = { file, by: path, key: yamlKey };
+    dropped.set(
+      yamlKey,
+      NAMED_YAML_KEYS.has(yamlKey)
+        ? { ...field, names: [...entryNames(yamlKey, known[key])] }
+        : field
+    );
   }
   declared[FILE_VALUES_KEY] = { ...values, [OTHER_FILES_KEY]: files };
-  return { declared, dropped, added };
+  return { declared, dropped: [...dropped.values()], added };
 }
 
 /** The fields or items of a value which are not the known ones of a file. */
@@ -3953,8 +3976,13 @@ function withoutKnown(value: Value, known: Value): Value | undefined {
   return own.length > 0 ? Object.fromEntries(own) : undefined;
 }
 
-/** What an agent loses without a message when the local file does not repeat it. */
-const WARNED_KEYS: ReadonlySet<string> = new Set(['inputs', 'outputs', 'allowedTools']);
+/** Frontmatter YAML keys whose dropped entries are reported by item or field name. */
+const NAMED_YAML_KEYS: ReadonlySet<string> = new Set([
+  'inputs',
+  'outputs',
+  'allowed-tools',
+  'metadata',
+]);
 
 /**
  * The entry of the other files with the names which an imported file lost. A file which uses it can
@@ -3962,15 +3990,12 @@ const WARNED_KEYS: ReadonlySet<string> = new Set(['inputs', 'outputs', 'allowedT
  */
 const LOST_NAMES_KEY = '__lostNames';
 
-/**
- * The names under a key of the frontmatter of `file` which the local file `by` does not have. Under
- * the key `content` it has no names: the body of `by` replaces the content of `file`.
- */
+/** A missing YAML field or its missing entries. An absent key denotes the skill body. */
 interface LostNames {
   readonly file: string;
   readonly by: string;
-  readonly key: string;
-  readonly names: readonly string[];
+  readonly key?: string;
+  readonly names?: readonly string[];
 }
 
 function recordedLostNames(skill: Record<string, Value>): readonly LostNames[] {
@@ -3987,34 +4012,57 @@ function recordLostNames(skill: Record<string, Value>, lost: readonly LostNames[
   skill[FILE_VALUES_KEY] = { ...known, [OTHER_FILES_KEY]: entry };
 }
 
-function lostNames(dropped: readonly DroppedValue[], by: string): LostNames[] {
-  return dropped
-    .filter(({ key }) => WARNED_KEYS.has(key))
-    .map(({ key, file, value }) => ({ file, by, key, names: [...valueNames(value)] }));
+/** The field names of a contract or metadata mapping, or the items of an allowed-tools value. */
+function entryNames(yamlKey: string, value: unknown): ReadonlySet<string> {
+  if (yamlKey === 'allowed-tools') return new Set(skillTools(value as Value | undefined) ?? []);
+  return valueNames(value);
 }
 
-/** Warn about each contract field and tool of an import which the result does not have. */
+/** Compare with the final skill, since a later .prs file can restore a field or some of its entries. */
+function missingField(
+  key: string,
+  names: readonly string[] | undefined,
+  skill: Record<string, Value>,
+  raw: Record<string, unknown>
+): string | undefined {
+  const property = skillKeyOf(key);
+  const local = Object.hasOwn(raw, key) ? raw[key] : undefined;
+  if (!names) {
+    if (local !== undefined && local !== null) return undefined;
+    const value = Object.hasOwn(skill, property) ? skill[property] : undefined;
+    if (value !== undefined && value !== null) return undefined;
+    return key;
+  }
+  const present = entryNames(key, skill[property]);
+  const written = entryNames(key, local);
+  // A tool which a .prs file removed is not one to add again
+  const removed = key === 'allowed-tools' ? new Set(removedNames(skill)) : undefined;
+  const missing = names.filter(
+    (name) => !present.has(name) && !written.has(name) && !removed?.has(name)
+  );
+  return missing.length > 0 ? `${key} (${missing.join(', ')})` : undefined;
+}
+
+/** Warn about each frontmatter field of an import which the result does not have. */
 function warnLostNames(
   lost: readonly LostNames[],
   skill: Record<string, Value>,
   { skillName, logger }: SkillFillOptions
 ): void {
+  if (lost.length === 0) return;
+  const rawPresent = frontmatterValues(skill['__rawFrontmatter']);
   const messages = new Map<string, { by: string; file: string; values: string[] }>();
   for (const { file, by, key, names } of lost) {
-    if (key === 'content') {
+    if (key === undefined) {
       if (hasReplacedContent(skill)) continue;
       logger.warn(`Skill '${skillName}': content in ${file} differs from ${by}. Using ${by}.`);
       continue;
     }
-    const present = valueNames(skill[key]);
-    // A tool which a .prs file removed is not one to add again
-    const removed = key === 'allowedTools' ? removedNames(skill) : [];
-    const missing = names.filter((name) => !present.has(name) && !removed.includes(name));
-    if (missing.length === 0) continue;
-    const yamlKey = FRONTMATTER_KEYS.find(([skillKey]) => skillKey === key)![1];
+    const entry = missingField(key, names, skill, rawPresent);
+    if (entry === undefined) continue;
     const id = JSON.stringify([by, file]);
     const message = messages.get(id) ?? { by, file, values: [] };
-    message.values.push(`${yamlKey} (${missing.join(', ')})`);
+    message.values.push(entry);
     messages.set(id, message);
   }
   for (const { by, file, values } of messages.values()) {
@@ -4026,7 +4074,7 @@ function warnLostNames(
 }
 
 /** The field names of a contract, or the items of a list. */
-function valueNames(value: Value | undefined): ReadonlySet<string> {
+function valueNames(value: unknown): ReadonlySet<string> {
   if (Array.isArray(value)) return new Set(textList(value));
   return new Set(isRecord(value) ? Object.keys(value) : []);
 }
@@ -4890,7 +4938,7 @@ async function fillFromSkillFile(
   const lost = [
     ...recordedLostNames(skill),
     ...ignoredPrsContent(skill, loaded.skill, parsed.content, path, fillOptions),
-    ...lostNames(dropped, path),
+    ...dropped,
   ];
   reportLostNames(lost, loaded.skill, fillOptions, options);
   const defer = options.deferWarnings === true;
@@ -5080,7 +5128,7 @@ function ignoredPrsContent(
   const node = options.prsValue('content');
   const nodeFile = node ? writtenLoc(node).file : undefined;
   const file = [contentFile, nodeFile].find((f) => f?.endsWith('.prs')) ?? 'the .prs file';
-  return [{ file, by: skillMdPath, key: 'content', names: [] }];
+  return [{ file, by: skillMdPath }];
 }
 
 /** Only the entry file warns, because a file which uses this one can still write a name. */

@@ -400,6 +400,8 @@ PromptScript accepts inline skills, standalone Markdown skills, and complete ski
     └── report-template.md
 ```
 
+A [local `SKILL.md`](docs/guides/local-skills.md) with the same name as an imported skill replaces its frontmatter. PromptScript warns about dropped fields. Omit the local frontmatter to replace only the body.
+
 Import versioned skills without copy-paste:
 
 ```promptscript

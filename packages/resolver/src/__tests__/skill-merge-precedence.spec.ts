@@ -420,7 +420,7 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
       const CONTRACT = 'inputs: { log: { description: "from prs" } }';
       const USE = '@use ./ext/imported/SKILL.md\n';
       const OTHER =
-        'name: imported\ndescription: d\ninputs:\n  log:\n    description: local\n  level:\n    description: local';
+        'name: imported\ndescription: d\ninputs:\n  log:\n    description: local\n  level:\n    description: local\nlicense: MIT';
 
       it.each([
         [
@@ -822,6 +822,174 @@ describe('skills declared in .prs and found in .promptscript/skills', () => {
 
       expect(errors).toEqual([]);
       expect((skills['empty']?.['content'] as { value: string }).value).toBe('From prs.');
+      expect(warnings).toEqual([]);
+    });
+  });
+
+  describe('dropped fields when local SKILL.md overrides an imported skill', () => {
+    const use = '@use ./lib/review\n';
+    const imported = [
+      'name: review',
+      'description: Shared review',
+      'license: MIT',
+      'compatibility: node',
+      "argument-hint: '<file>'",
+      'context: fork',
+      'agent: reviewer',
+      'model: opus',
+      'user-invocable: false',
+      'disable-model-invocation: true',
+      'metadata: { owner: platform, team: core }',
+      'allowed-tools: [Read, Grep]',
+    ].join('\n');
+    const ours = 'name: review\ndescription: Our review';
+
+    async function writeImport(frontmatter = imported): Promise<void> {
+      const dir = join(local, 'lib', 'review');
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'SKILL.md'), `---\n${frontmatter}\n---\nShared body.`);
+    }
+
+    it.each([
+      ['directory', use],
+      ['file', '@use ./lib/review/SKILL.md\n'],
+      ['parent', '@inherit ./base\n'],
+    ])('should warn once about all dropped fields for a %s', async (_, statement) => {
+      await writeImport();
+      await writeSkill('review', ours);
+
+      const { errors, skills } = await resolveProject({
+        'base.prs': META('base') + use,
+        'project.prs': META('project') + statement,
+      });
+
+      expect(errors).toEqual([]);
+      expect(skills['review']?.['__rawFrontmatter']).toBe(ours);
+      const localPath = join(local, 'skills', 'review', 'SKILL.md');
+      const importedPath = join(local, 'lib', 'review', 'SKILL.md');
+      expect(warnings).toEqual([
+        `Skill 'review': ${localPath} replaces ${importedPath} and does not have its ` +
+          'license, compatibility, argument-hint, context, agent, model, ' +
+          'user-invocable, disable-model-invocation, metadata (owner, team), ' +
+          `allowed-tools (Read, Grep). Add them to ${localPath} to keep them.`,
+      ]);
+    });
+
+    it('should report only missing fields and entries after local and .prs overrides', async () => {
+      await writeImport(`${imported}\ncustom-flag: false`);
+      await writeSkill(
+        'review',
+        [
+          ours,
+          'license: Apache-2.0',
+          'user-invocable: false',
+          'metadata: { owner: app }',
+          'allowed-tools: Read Edit',
+        ].join('\n')
+      );
+
+      const { errors } = await resolveProject({
+        'project.prs': META('project') + use + '@skills { review: { model: "sonnet" } }\n',
+      });
+
+      expect(errors).toEqual([]);
+      expect(warnings).toEqual([
+        expect.stringContaining(
+          'does not have its compatibility, argument-hint, context, agent, ' +
+            'disable-model-invocation, metadata (team), allowed-tools (Grep), custom-flag. Add'
+        ),
+      ]);
+    });
+
+    it('should warn even when the only dropped fields are invocation flags', async () => {
+      await writeImport(`${ours}\nuser-invocable: false\ndisable-model-invocation: true`);
+      await writeSkill('review', ours);
+
+      const { errors, skills } = await resolveProject({ 'project.prs': META('project') + use });
+
+      expect(errors).toEqual([]);
+      expect(skills['review']?.['__rawFrontmatter']).toBe(ours);
+      expect(warnings).toEqual([
+        expect.stringContaining('does not have its user-invocable, disable-model-invocation. Add'),
+      ]);
+    });
+
+    it('should warn for dropped explicit false flags and silence them when restored in .prs', async () => {
+      await writeImport(
+        [
+          ours,
+          'user-invocable: false',
+          'disable-model-invocation: false',
+          'custom-flag: false',
+        ].join('\n')
+      );
+      await writeSkill('review', ours);
+
+      const { errors } = await resolveProject({
+        'project.prs':
+          META('project') +
+          use +
+          '@skills { review: { userInvocable: false disableModelInvocation: false } }\n',
+      });
+
+      expect(errors).toEqual([]);
+      expect(warnings).toEqual([expect.stringContaining('does not have its custom-flag. Add')]);
+    });
+
+    it('should account for metadata restored in .prs and ignore empty metadata mappings', async () => {
+      await writeImport(`${ours}\nmetadata: { owner: platform, team: core }`);
+      await writeSkill('review', ours);
+
+      const { errors } = await resolveProject({
+        'project.prs':
+          META('project') + use + '@skills { review: { metadata: { owner: "app" } } }\n',
+      });
+
+      expect(errors).toEqual([]);
+      expect(warnings).toEqual([expect.stringContaining('does not have its metadata (team). Add')]);
+
+      warnings.length = 0;
+      await writeImport(`${ours}\nmetadata: {}`);
+      const emptyResult = await resolveProject({ 'project.prs': META('project') + use });
+      expect(emptyResult.errors).toEqual([]);
+      expect(warnings).toEqual([]);
+    });
+
+    it('should skip intentionally removed tools and recognize string allowedTools in .prs', async () => {
+      await writeImport(`${ours}\nlicense: MIT\nallowed-tools: [Read, Grep, Edit]`);
+      await writeSkill('review', ours);
+
+      const removedResult = await resolveProject({
+        'project.prs':
+          META('project') + use + '@extend skills.review { allowedTools: ["!Grep"] }\n',
+      });
+
+      expect(removedResult.errors).toEqual([]);
+      expect(warnings).toEqual([
+        expect.stringContaining('does not have its license, allowed-tools (Read, Edit). Add'),
+      ]);
+
+      warnings.length = 0;
+      const stringResult = await resolveProject({
+        'project.prs':
+          META('project') + use + '@skills { review: { allowedTools: "Read, Edit" } }\n',
+      });
+
+      expect(stringResult.errors).toEqual([]);
+      expect(warnings).toEqual([
+        expect.stringContaining('does not have its license, allowed-tools (Grep). Add'),
+      ]);
+    });
+
+    it('should keep the imported frontmatter without a warning for a body-only file', async () => {
+      await writeImport();
+      await mkdir(join(local, 'skills', 'review'), { recursive: true });
+      await writeFile(join(local, 'skills', 'review', 'SKILL.md'), 'Our body only.');
+
+      const { errors, skills } = await resolveProject({ 'project.prs': META('project') + use });
+
+      expect(errors).toEqual([]);
+      expect(skills['review']?.['__rawFrontmatter']).toBe(imported);
       expect(warnings).toEqual([]);
     });
   });
