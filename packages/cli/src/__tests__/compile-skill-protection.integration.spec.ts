@@ -360,6 +360,25 @@ describe('--force and configured overwrite with a recovered copy', () => {
     await staysRecovered(copy, '.codex/config.toml', mine, OVERWRITE);
   });
 
+  it('keeps the other build as a user of a file in a held folder', async () => {
+    const file = 'data/d.txt';
+    const copy = await createProject({ claudeOnly: true, resources: { [file]: 'Mine.\n' } });
+    await move(copy);
+    await write(`${SOURCE}/SKILL.md`, skill('Text.'));
+    await write(`${SOURCE}/${file}`, 'Theirs.\n');
+    await config(['claude'], 'universalDir: false\n', OVERWRITE);
+    await write('b.yaml', await read('promptscript.yaml'));
+    expect(await compile()).toBeUndefined();
+    expect(await compile({ config: 'b.yaml' })).toBeUndefined();
+
+    // The first config has no use for the skill of claude any more
+    await config(['codex'], '', OVERWRITE);
+    expect(await compile({ force: true })).toBeUndefined();
+
+    expect(existsSync(`${copy}/SKILL.md`)).toBe(true);
+    expect((await manifest()).files[`${copy}/SKILL.md`]).toBeDefined();
+  });
+
   it('asks about it also after "all" for another file', async () => {
     await createProject();
     await rm(CLAUDE, { recursive: true });

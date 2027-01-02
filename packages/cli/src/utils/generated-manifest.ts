@@ -1696,8 +1696,12 @@ async function holdRecoveredRecords(
           // A kept file shows that the folder is there, also when only its letter case differs
           (kept || (await isKeptFolder(folderFor(path), outputRoot)))
         ) {
-          // The hash is the one of this run, which can have written the file after a yes
-          files[path] = { ...entry, sha256: files[path]?.sha256 ?? entry.sha256 };
+          // The hash is the one of this run, which can have written the file after a yes. A
+          // build which generates the file now stays one of its users.
+          const now = files[path];
+          files[path] = now
+            ? withUsers({ ...entry, sha256: now.sha256 }, [...usersOf(now), ...usersOf(entry)])
+            : entry;
         }
       })
   );
