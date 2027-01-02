@@ -30,26 +30,34 @@ interface NestedStates {
   slot: string;
 }
 
+/** The rest of the opening line. Closing quotes in it end the text, so it opens no code. */
+const FENCE_INFO = '(?:(?!""")[^`])*$';
+
 /** Fenced code hands its body to a language of Monaco. */
 function codeFenceRules(code: string): Rules {
   const named = Object.entries(FENCE_LANGUAGES).map(
     ([id, names]): Monaco.languages.IMonarchLanguageRule => [
-      new RegExp(String.raw`(\`\`\`)(${names.join('|')})(?![\w+#.-])`),
+      new RegExp(String.raw`(\`{3,})(${names.join('|')})(?![\w+#.-])${FENCE_INFO}`),
       { token: 'string.fence', next: code, nextEmbedded: id },
     ]
   );
   // Monaco knows more languages by their own name, an unknown one has no colours
   return [
     ...named,
-    [/(```)([\w+#.-]+)/, { token: 'string.fence', next: code, nextEmbedded: '$2' }],
+    [
+      new RegExp(String.raw`(\`{3,})([\w+#.-]+)${FENCE_INFO}`),
+      { token: 'string.fence', next: code, nextEmbedded: '$2' },
+    ],
   ];
 }
 
 /** Rules shared by both text block forms. */
 function textBodyRules({ plain, code, slot }: NestedStates): Rules {
   return [
+    // Backticks around code in one line open no fence
+    [/`{3,}[^`]+`{3,}/, 'string'],
     ...codeFenceRules(code),
-    [/```/, 'string.fence', plain],
+    [new RegExp('(`{3,})' + FENCE_INFO), 'string.fence', plain],
     // \{{ is an escaped brace pair, not the start of a template or slot
     [/\\\{\{/, 'string.escape'],
     [/\{\{/, 'variable.template', slot],
@@ -81,24 +89,27 @@ const SLOT_REST_RULES: Rules = [
 
 /**
  * Code and slots left open inside a text block still end at its closing quotes.
- * `closer` consumes those quotes, `ahead` stops in front of them.
+ * `closer` consumes those quotes, `ahead` stops in front of them. `ticks` is the opening
+ * code fence, only a line of at least as many backticks ends the code.
  */
 function nestedStates(
   names: NestedStates & { rest: string },
   closer: RegExp,
-  ahead: RegExp
+  ahead: RegExp,
+  ticks: string
 ): Record<string, Rules> {
   const close: Monaco.languages.IMonarchLanguageRule = [closer, 'string', '@popall'];
+  const codeEnd = new RegExp(String.raw`^\s*${ticks}\`*\s*(?:$|${ahead.source})`);
   return {
     [names.plain]: [
       close,
-      [/```/, 'string.fence', '@pop'],
+      [codeEnd, 'string.fence', '@pop'],
       [/[^`"]+/, 'string'],
       [/[`"]/, 'string'],
     ],
     [names.code]: [
+      [codeEnd, { token: 'string.fence', next: '@pop', nextEmbedded: '@pop' }],
       [ahead, { token: '', next: '@pop', nextEmbedded: '@pop' }],
-      [/```/, { token: 'string.fence', next: '@pop', nextEmbedded: '@pop' }],
     ],
     [names.slot]: [close, ...slotRules(`@${names.rest}`)],
     [names.rest.split('.')[0]!]: [close, ...SLOT_REST_RULES],
@@ -245,8 +256,8 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
 
     multilineString: [
       ...textBodyRules({
-        plain: '@plainFence',
-        code: '@embeddedCode.$2',
+        plain: '@plainFence.$1',
+        code: '@embeddedCode.$1',
         slot: '@templateInBlock',
       }),
       [/"""/, 'string', '@pop'],
@@ -255,7 +266,8 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
     ...nestedStates(
       { plain: 'plainFence', code: 'embeddedCode', slot: 'templateInBlock', rest: 'templateRest' },
       /"""/,
-      /(?=""")/
+      /(?=""")/,
+      '$S2'
     ),
 
     // A long fence closes on a line that starts with the same number of quotes.
@@ -266,8 +278,8 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
       ],
       // $S2 is the opening fence, the nested states keep it.
       ...textBodyRules({
-        plain: '@fencedPlain.$S2',
-        code: '@fencedCode.$S2.$2',
+        plain: '@fencedPlain.$S2.$1',
+        code: '@fencedCode.$S2.$1',
         slot: '@fencedSlot.$S2',
       }),
       [/"/, 'string'],
@@ -275,7 +287,8 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
     ...nestedStates(
       { plain: 'fencedPlain', code: 'fencedCode', slot: 'fencedSlot', rest: 'fencedSlotRest.$S2' },
       /^\s*$S2(?!")/,
-      /^(?=\s*$S2(?!"))/
+      /^(?=\s*$S2(?!"))/,
+      '$S3'
     ),
 
     templateExpressionInString: slotRules('@templateExpressionRest'),

@@ -477,8 +477,8 @@ const fenceRules = Object.entries(grammar.repository ?? {}).filter(([name]) =>
   name.startsWith('fenced-')
 );
 
-if (!grammar.repository?.['text-body']?.patterns?.some((p) => p.include === '#fenced-code')) {
-  syncErrors.push('TextMate text-body is missing #fenced-code');
+if (!grammar.repository?.['text-body']?.patterns?.some((p) => p.include === '#code-fence')) {
+  syncErrors.push('TextMate text-body is missing #code-fence');
 }
 
 const fenceLanguages = new Set<string>();
