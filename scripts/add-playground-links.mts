@@ -29,9 +29,11 @@ import { splitImportVersion } from '../packages/core/src/index.js';
 import { BUNDLED_REGISTRY, compile } from '../packages/browser-compiler/src/index.js';
 import {
   exampleFileName,
+  fileForImport,
   findUnboundNames,
   isTemplateFile,
   readExampleFiles,
+  unusedTemplates,
 } from './docs-example-files.mjs';
 import { CODE_BLOCK_REGEX } from './docs-fences.mjs';
 
@@ -370,19 +372,6 @@ function stubContent(fileName: string, target: ImportTarget, skills: readonly st
 }
 
 /**
- * The marked file of the page for an import. An import without values cannot use
- * a file with `params`, so it keeps its placeholder.
- */
-function pageFileFor(
-  fileName: string,
-  target: ImportTarget,
-  pageFiles: ReadonlyMap<string, string>
-): string | undefined {
-  const file = pageFiles.get(fileName);
-  return file !== undefined && target.args.length === 0 && isTemplateFile(file) ? undefined : file;
-}
-
-/**
  * Supply a stand-in file for every import the playground cannot fetch, and
  * comment out the ones no stand-in fits.
  *
@@ -417,7 +406,7 @@ function supplyUnresolvedImports(
     }
     stubs.set(
       fileName,
-      pageFileFor(fileName, target, pageFiles) ??
+      fileForImport(pageFiles, fileName, target.args.length > 0) ??
         stubContent(fileName, target, INHERIT_LINE_REGEX.test(line) ? named : [])
     );
     return line;
@@ -754,14 +743,6 @@ interface LinkCandidate {
   line: number;
 }
 
-/** Marked files with `params` which no badge of the page opens, so nothing checks them. */
-function unusedTemplates(content: string, candidates: readonly LinkCandidate[]): string[] {
-  return [...readExampleFiles(content)]
-    .filter(([, code]) => isTemplateFile(code))
-    .map(([name]) => name)
-    .filter((name) => !candidates.some((candidate) => candidate.preparedFiles?.has(name)));
-}
-
 /**
  * Build the playground state for one fence, or null when it carries no badge.
  *
@@ -833,7 +814,8 @@ async function insertPlaygroundLinks(
   let result = '';
   let cursor = 0;
   let added = 0;
-  const problems = unusedTemplates(content, candidates).map(
+  const opened = candidates.flatMap(({ preparedFiles }) => preparedFiles ?? []);
+  const problems = unusedTemplates(readExampleFiles(content), opened).map(
     (name) => `${name}: no example of the page with a badge imports this file`
   );
   for (const [index, candidate] of candidates.entries()) {

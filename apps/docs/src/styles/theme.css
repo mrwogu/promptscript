@@ -125,8 +125,9 @@
   cursor: pointer;
 }
 .ps-compile-button[aria-expanded='true'] {
-  color: var(--sl-color-white);
-  background: var(--sl-color-accent);
+  /* --sl-color-white is dark in the light theme, and white on the dark accent is below 4.5:1 */
+  color: #fff;
+  background: var(--md-primary-fg-color);
 }
 .ps-compile-panel {
   margin-top: 0.75rem;

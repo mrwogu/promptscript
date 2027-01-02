@@ -332,7 +332,8 @@ pnpm docs:build   # full build, fails on broken internal links
   with `params` gets no badge, because only the other file has the values.
 - `pnpm docs:validate:check` and `pnpm playground:links --check` fail when an
   example prints a `{{name}}` without a value. An example which shows it on
-  purpose goes to `UNBOUND_ON_PURPOSE` in `scripts/validate-docs-examples.mts`.
+  purpose goes to `UNBOUND_ON_PURPOSE` in `scripts/validate-docs-examples.mts`,
+  and gets `<!-- playground-link-skip -->`, so it has no badge.
 
 ## Updating the Model Catalog
 
