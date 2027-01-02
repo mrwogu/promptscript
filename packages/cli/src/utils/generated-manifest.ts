@@ -1669,24 +1669,32 @@ async function holdRecoveredRecords(
   const { files: records } = await withRecoveredCopies(previous, outputRoot);
   const written = [...generated].filter(hasSkillFileName).map(folderOf);
   const folderFor = recoveredFolderOf(records);
+  const skills = Object.entries(records)
+    .filter(([path, entry]) => entry.recovered && hasSkillFileName(path))
+    .map(([path]) => folderOf(path));
+  // A skill can be in the folder of another one, so each folder above a file counts
+  const foldersOf = (path: string): string[] => [
+    folderFor(path),
+    ...skills.filter((folder) => path.startsWith(folder)),
+  ];
   const held = new Set(
     [...(outputs?.keys() ?? [])]
       .filter((path) => keptFiles?.has(resolve(outputRoot, path)))
-      .map(folderFor)
+      .flatMap(foldersOf)
   );
+  const isHeld = (path: string): boolean => foldersOf(path).some((folder) => held.has(folder));
   await Promise.all(
     Object.entries(records)
-      .filter(
-        ([path, entry]) => entry.recovered && (!generated.has(path) || held.has(folderFor(path)))
-      )
+      .filter(([path, entry]) => entry.recovered && (!generated.has(path) || isHeld(path)))
       .map(async ([path, entry]) => {
         // A planned file which the run kept is still the file of the user
-        const isHeld = held.has(folderFor(path));
-        if (!isHeld && !outputs?.has(path) && written.some((folder) => path.startsWith(folder))) {
+        const kept = isHeld(path);
+        if (!kept && !outputs?.has(path) && written.some((folder) => path.startsWith(folder))) {
           if (previous.files[path]?.recovered) delete files[path];
         } else if (
           !isBelowLink(outputRoot, path) &&
-          (await isKeptFolder(folderFor(path), outputRoot))
+          // A kept file shows that the folder is there, also when only its letter case differs
+          (kept || (await isKeptFolder(folderFor(path), outputRoot)))
         ) {
           // The hash is the one of this run, which can have written the file after a yes
           files[path] = { ...entry, sha256: files[path]?.sha256 ?? entry.sha256 };

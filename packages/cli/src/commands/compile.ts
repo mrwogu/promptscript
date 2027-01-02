@@ -330,6 +330,8 @@ interface WriteResult {
   written: string[];
   /** Written files where only the executable bit changed */
   modeOnly: string[];
+  /** Skipped files which differ from the planned output only in their mode */
+  modeKept: string[];
   created: string[];
   skipped: string[];
   /** Files of skill folders which are links to the same skill in another folder */
@@ -1195,6 +1197,7 @@ function createWriteResult(): WriteResult {
   return {
     written: [],
     modeOnly: [],
+    modeKept: [],
     created: [],
     skipped: [],
     linked: [],
@@ -1559,6 +1562,7 @@ async function writeOutputs(
         result.modeOnly.push(outputPath);
       } else if (contentMatches) {
         ConsoleOutput.dryRun(`Unchanged: ${outputPath}`);
+        if (rawModeDrift && isRecovered) result.modeKept.push(outputPath);
         (rawModeDrift && isRecovered ? result.skipped : result.unchanged).push(outputPath);
       } else if (
         existingContent !== undefined &&
@@ -1596,6 +1600,7 @@ async function writeOutputs(
       if (!modeDrift) {
         ConsoleOutput.unchanged(outputPath);
         // A kept mode keeps the record, or the next compile changes it
+        if (rawModeDrift && isRecovered) result.modeKept.push(outputPath);
         (rawModeDrift && isRecovered ? result.skipped : result.unchanged).push(outputPath);
         continue;
       }
@@ -2235,7 +2240,9 @@ async function compileCommandWithResult(
           ...writeResult.merged,
         ]),
         written: contentWritten,
-        keptFiles: new Set(writeResult.skipped),
+        keptFiles: new Set(
+          writeResult.skipped.filter((path) => !writeResult.modeKept.includes(path))
+        ),
         markedBefore: new Set(writeResult.markedBefore),
         ownLineEndings: new Set(writeResult.ownLineEndings),
         projectRoot,

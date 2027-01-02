@@ -320,6 +320,46 @@ describe('--force and configured overwrite with a recovered copy', () => {
     expect((await manifest()).files[`${copy}/SKILL.md`]?.recovered).toBeUndefined();
   });
 
+  // The order of the records must not matter
+  it.each([false, true])(
+    'holds each recovered folder above a file of a nested skill, reversed %s',
+    async (isReversed) => {
+      const mine = 'Mine.\n';
+      const resources = { 'A/SKILL.md': skill('Inner.'), 'A/data.txt': mine };
+      const listed = `---\nname: alpha\ndescription: Alpha skill\nreferences:\n  - A/SKILL.md\n---\n\nText.\n`;
+      const copy = await createProject({ claudeOnly: true, resources });
+      await write(`${SOURCE}/SKILL.md`, listed);
+      await expectSettled();
+      await move(copy);
+      await write(`${SOURCE}/SKILL.md`, listed);
+      await write(`${SOURCE}/A/SKILL.md`, skill('Inner.'));
+      await write(`${SOURCE}/A/data.txt`, 'Theirs.\n');
+      if (isReversed) {
+        const old = await manifest();
+        const files = Object.fromEntries(Object.entries(old.files).reverse());
+        await write(GENERATED_MANIFEST_FILE, JSON.stringify({ ...old, files }));
+      }
+
+      await staysRecovered(copy, 'A/data.txt', mine, OVERWRITE);
+
+      expect((await manifest()).files[`${copy}/A/SKILL.md`]?.recovered).toBe(true);
+    }
+  );
+
+  it('keeps a folder which was renamed to other letter case', async (context) => {
+    const mine = 'model = "mine"\n';
+    const copy = await createProject({ claudeOnly: true });
+    await move(copy);
+    await rename(copy, copy.replace(/alpha$/, 'Alpha'));
+    // On a disk which reads the case this is another folder
+    context.skip(!existsSync(copy));
+    await write(`${copy}/.codex/config.toml`, mine);
+    await write(`${SOURCE}/SKILL.md`, skill('Text.'));
+    await write(`${SOURCE}/.codex/config.toml`, '[agents]\nmax_threads = 4\n');
+
+    await staysRecovered(copy, '.codex/config.toml', mine, OVERWRITE);
+  });
+
   it('matches a record which is written with backslashes', async () => {
     const mine = json({ hooks: {}, keep: 'mine' });
     const file = '.cursor/hooks.json';
@@ -591,6 +631,30 @@ describe('the mode of a recovered script', () => {
     expect(process.exitCode, printed()).toBeUndefined();
     expect(statSync(`${copy}/${RUN}`).mode & 0o111).toBe(0);
   });
+
+  it.skipIf(process.platform === 'win32').each(['', '  overwrite: true\n'])(
+    'does not hold the text of the skill, %j',
+    async (output) => {
+      const copy = await createProject({ claudeOnly: true });
+      await write(`${SOURCE}/SKILL.md`, withScript);
+      await write(`${SOURCE}/${RUN}`, '#!/bin/sh\n');
+      await expectSettled();
+      await move(copy);
+      await write(`${SOURCE}/SKILL.md`, withScript);
+      await write(`${SOURCE}/${RUN}`, '#!/bin/sh\n');
+      await chmod(`${SOURCE}/${RUN}`, 0o755);
+      await config(['claude'], 'universalDir: false\n', output);
+      await compile();
+      await compile();
+
+      await write(`${SOURCE}/SKILL.md`, withScript.replace('Text.', 'New text.'));
+      await compile();
+
+      expect(await read(`${copy}/SKILL.md`)).toContain('New text.');
+      expect(statSync(`${copy}/${RUN}`).mode & 0o111).toBe(0);
+      expect((await manifest()).files[`${copy}/${RUN}`]?.recovered).toBe(true);
+    }
+  );
 });
 
 describe('a source which moved to another place', () => {
