@@ -68,7 +68,9 @@ function collectSnippets(): Snippet[] {
 
 /** Snippets that spell out the shape of the language rather than real code. */
 function isPseudoCode(code: string): boolean {
-  return code.includes('...') || code.includes('[as alias]');
+  // In code of another language three dots can be real syntax, such as a spread
+  const own = code.replaceAll(/^[ \t]*(`{3,}).*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm, '');
+  return own.includes('...') || own.includes('[as alias]');
 }
 
 const grammar = JSON.parse(
