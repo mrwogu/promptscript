@@ -799,28 +799,30 @@ async function insertPlaygroundLinks(
   return { content: result + content.slice(cursor), added, problems };
 }
 
-/**
- * Compare regenerated content with the original file and describe the drift.
- * Any difference counts, including stale URLs when the link count is unchanged.
- */
-function buildCheckResult(
-  filePath: string,
-  newContent: string,
-  originalContent: string,
-  added: number,
-  existingLinkCount: number
-): ProcessResult {
-  if (newContent === originalContent) {
-    return { file: filePath, added: 0, removed: 0, updated: 0 };
+type LinkChanges = Pick<ProcessResult, 'added' | 'removed' | 'updated'>;
+
+/** The badges of `content` which are not in `other`. Two equal badges count twice. */
+function linksOnlyIn(content: string, other: string): number {
+  const rest = (other.match(LINK_BLOCK_REGEX) ?? []).map((block) => block.trim());
+  let count = 0;
+  for (const block of content.match(LINK_BLOCK_REGEX) ?? []) {
+    const at = rest.indexOf(block.trim());
+    if (at === -1) count++;
+    else rest.splice(at, 1);
   }
-  if (existingLinkCount === 0 && added > 0) {
-    return { file: filePath, added, removed: 0, updated: 0 };
+  return count;
+}
+
+/** Count the badges which differ. A new badge in place of an old one is an update. */
+function countLinkChanges(original: string, next: string): LinkChanges {
+  if (next === original) {
+    return { added: 0, removed: 0, updated: 0 };
   }
-  if (added !== existingLinkCount) {
-    return { file: filePath, added: 0, removed: 0, updated: Math.abs(added - existingLinkCount) };
-  }
-  // Equal link counts but different content: stale URLs after example edits.
-  return { file: filePath, added: 0, removed: 0, updated: added };
+  const fresh = linksOnlyIn(next, original);
+  const gone = linksOnlyIn(original, next);
+  // Any difference counts, also when the same badges only have another place
+  const updated = fresh + gone === 0 ? 1 : Math.min(fresh, gone);
+  return { added: Math.max(fresh - gone, 0), removed: Math.max(gone - fresh, 0), updated };
 }
 
 /**
@@ -832,8 +834,6 @@ async function processMarkdownFile(
 ): Promise<ProcessResult> {
   const originalContent = readFileSync(filePath, 'utf-8');
   let content = originalContent;
-  let removed = 0;
-  let updated = 0;
 
   // First, remove all existing playground links
   const withoutLinks = content.replace(LINK_BLOCK_REGEX, '');
@@ -842,9 +842,8 @@ async function processMarkdownFile(
   if (mode === 'clean') {
     if (existingLinkCount > 0) {
       writeFileSync(filePath, withoutLinks);
-      removed = existingLinkCount;
     }
-    return { file: filePath, added: 0, removed, updated: 0 };
+    return { file: filePath, added: 0, removed: existingLinkCount, updated: 0 };
   }
 
   // Work with content without existing links
@@ -853,26 +852,17 @@ async function processMarkdownFile(
   const candidates = collectLinkCandidates(content, unlinkableFences);
   const linked = await insertPlaygroundLinks(content, candidates);
   const newContent = linked.content;
-  let added = linked.added;
 
-  if (mode === 'check') {
-    // In check mode, compare and report differences
-    return {
-      ...buildCheckResult(filePath, newContent, originalContent, added, existingLinkCount),
-      problems: linked.problems,
-    };
-  }
-
-  // Write the updated content
-  if (newContent !== originalContent) {
+  // In check mode, only report the differences
+  if (mode === 'add' && newContent !== originalContent) {
     writeFileSync(filePath, newContent);
-    if (existingLinkCount > 0) {
-      updated = added;
-      added = 0;
-    }
   }
 
-  return { file: filePath, added, removed: 0, updated, problems: linked.problems };
+  return {
+    file: filePath,
+    ...countLinkChanges(originalContent, newContent),
+    problems: linked.problems,
+  };
 }
 
 /**
