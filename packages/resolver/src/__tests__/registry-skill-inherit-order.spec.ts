@@ -60,7 +60,16 @@ async function resolve(options: Options = {}): Promise<{ result: ResolvedAST; ro
 }
 
 function normalized(skills: unknown, root: string): unknown {
-  return JSON.parse(JSON.stringify(skills).split(root).join('<root>'));
+  const normalize = (value: string): string => value.split(root).join('<root>');
+  return JSON.parse(
+    JSON.stringify(skills, (_key, value: unknown) =>
+      typeof value === 'string' ? normalize(value) : value
+    ),
+    (_key, value: unknown) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [normalize(key), entry]))
+        : value
+  );
 }
 
 async function reviewSkill(options: Options): Promise<{ text: string; value: unknown }> {
@@ -113,8 +122,9 @@ describe('a skill imported before inheriting a declaration of the same skill', (
           '@meta { id: "project" syntax: "1.7.0" }\n@inherit ./base\n@override skills.review.inputs { query: { description: "Changed" type: string } }\n',
       },
     });
-    expect(skill.value).toMatchObject({ inputs: { query: expect.anything() } });
-    expect(skill.text).toContain('REGISTRY body');
+    expect(skill.value).toMatchObject({
+      inputs: { query: { description: 'Changed', type: { kind: 'string' } } },
+    });
   });
 
   it.each([false, true])(
@@ -133,6 +143,87 @@ describe('a skill imported before inheriting a declaration of the same skill', (
       expect(withRegistry.text).toContain('IMPORTED body');
       expect(withRegistry.text).not.toMatch(/REGISTRY|query/);
       expect(withRegistry.value).toEqual(without.value);
+    }
+  );
+
+  it.each([
+    [
+      'a license equal to the registry license',
+      {
+        'middle.prs':
+          '@meta { id: "middle" syntax: "1.7.0" }\n@inherit ./base\n@extend skills.review { license: "MIT" }\n',
+        'project.prs':
+          '@meta { id: "project" syntax: "1.7.0" }\n@use ./ext/review/SKILL.md\n@inherit ./middle\n',
+      },
+      '"license":"MIT"',
+    ],
+    [
+      'nested metadata changed in the middle file',
+      {
+        'middle.prs':
+          '@meta { id: "middle" syntax: "1.7.0" }\n@inherit ./base\n@extend skills.review.metadata { team: "local" }\n',
+        'project.prs':
+          '@meta { id: "project" syntax: "1.7.0" }\n@use ./ext/review/SKILL.md\n@inherit ./middle\n',
+      },
+      '"team":"local"',
+    ],
+    [
+      'a parameterized middle file',
+      {
+        'middle.prs':
+          '@meta { id: "middle" syntax: "1.7.0" params: { who: string } }\n@inherit ./base\n',
+        'project.prs':
+          '@meta { id: "project" syntax: "1.7.0" }\n@use ./ext/review/SKILL.md\n@inherit ./middle(who: "bob")\n',
+      },
+      'IMPORTED body',
+    ],
+    [
+      'a base file which gets the skill from @use',
+      {
+        'base.prs': '@meta { id: "base" syntax: "1.7.0" }\n@use ./shared\n',
+        'shared.prs':
+          '@meta { id: "shared" syntax: "1.7.0" }\n@skills { review: { description: "from shared" } }\n',
+      },
+      'IMPORTED body',
+    ],
+  ] as const)('should keep the imported skill for %s', async (_name, extra, expected) => {
+    const registry =
+      '---\nname: review\ndescription: Registry\nlicense: MIT\nmetadata: { owner: registry-owner }\n---\nREGISTRY body\n';
+    const without = await reviewSkill({ files: { ...extra }, registry: false });
+    const withRegistry = await reviewSkill({
+      files: { ...extra, 'registry/@skills/review/SKILL.md': registry },
+      registry: true,
+    });
+    expect(withRegistry.text).toContain(expected);
+    expect(withRegistry.text).not.toMatch(/REGISTRY|registry-owner/);
+    expect(withRegistry.value).toEqual(without.value);
+  });
+
+  it.each([false, true])(
+    'should cache inherited files separately with and without earlier imports, imported first: %s',
+    async (importedFirst) => {
+      const { root } = await resolve({
+        files: {
+          'plain.prs': '@meta { id: "plain" syntax: "1.7.0" }\n@inherit ./base\n',
+        },
+      });
+      const resolver = new Resolver({
+        registryPath: join(root, 'registry'),
+        projectRoot: root,
+        localPath: join(root, '.promptscript'),
+      });
+      const order = importedFirst ? ['project.prs', 'plain.prs'] : ['plain.prs', 'project.prs'];
+      for (const file of order) {
+        const result = await resolver.resolve(join(root, file));
+        expect(result.errors).toEqual([]);
+        const text = JSON.stringify(result.canonicalAst!.blocks);
+        if (file === 'project.prs') {
+          expect(text).toContain('IMPORTED body');
+          expect(text).not.toContain('REGISTRY body');
+        } else {
+          expect(text).toContain('REGISTRY body');
+        }
+      }
     }
   );
 

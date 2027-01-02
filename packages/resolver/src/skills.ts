@@ -2362,6 +2362,8 @@ export interface NativeSkillOptions {
   deferSealErrors?: boolean;
   /** Another file imports this one, and reads the SKILL.md files of the project again. */
   isReadAgain?: boolean;
+  /** Skills a child imported before inheriting; the registry must not supply these. */
+  importedBeforeInherit?: readonly string[];
   /** Tells whether the project or someone else seals a skill. */
   owners?: SkillOwners;
   /** A file which uses this one reads its skills again, so that one warns about replaced values. */
@@ -4541,7 +4543,11 @@ async function fallbackSkillFile(
   // Nor does it outrank another file which the project imports.
   const imported = recordedFile(skill);
   if (!native && imported && imported.path !== registryCandidate) return undefined;
+  const skipRegistry = !native && pass.options.importedBeforeInherit?.includes(skillName) === true;
   const other = native ?? registryCandidate;
+  if (skipRegistry) {
+    return isUnwritten(skill) ? pass.folders.copies.get(skillName) : undefined;
+  }
   // The copy is the last source left, unless the file writes the skill itself.
   const copy = isUnwritten(skill) ? pass.folders.copies.get(skillName) : undefined;
   return copy && !(await hasSkillFileOf(other, pass)) ? copy : other;
