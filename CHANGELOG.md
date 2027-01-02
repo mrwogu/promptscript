@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.2](https://github.com/mrwogu/promptscript/compare/v2.1.1...v2.1.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **cli:** keep code blocks in the output as they are written ([#1561](https://github.com/mrwogu/promptscript/issues/1561)) ([2f486cc](https://github.com/mrwogu/promptscript/commit/2f486cc40c937ee7b1261dd1655078604d37cc53))
+* **cli:** know a hook in a program folder with @ or + ([#1560](https://github.com/mrwogu/promptscript/issues/1560)) ([1dc37a2](https://github.com/mrwogu/promptscript/commit/1dc37a25e3cb4a73defe9052f5079f4e3d5d5334))
+
 ## [2.1.1](https://github.com/mrwogu/promptscript/compare/v2.1.0...v2.1.1) (2027-01-02)
 
 
