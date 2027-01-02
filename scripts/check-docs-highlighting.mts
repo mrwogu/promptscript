@@ -23,6 +23,7 @@ import {
   languagesWithoutColours,
   promptscriptLanguage,
 } from '../apps/docs/src/plugins/promptscript-language.mjs';
+import { isPseudoCode } from './docs-pseudo-code.mjs';
 
 interface Snippet {
   readonly file: string;
@@ -64,31 +65,6 @@ function collectSnippets(): Snippet[] {
     }
   }
   return snippets;
-}
-
-/** The lines of a snippet which are not in a code fence inside of it. */
-function withoutFencedCode(code: string): string {
-  const kept: string[] = [];
-  let fence = '';
-  for (const line of code.split('\n')) {
-    const text = line.trim();
-    const ticks = /^`*/.exec(text)![0];
-    if (fence !== '') {
-      // Only a line of at least as many quotes and nothing else ends the code
-      if (ticks === text && ticks.startsWith(fence)) fence = '';
-    } else if (ticks.length >= 3) fence = ticks;
-    else kept.push(line);
-  }
-  return kept.join('\n');
-}
-
-/**
- * Snippets that spell out the shape of the language rather than real code. In code of another
- * language three dots can be real syntax, such as a spread.
- */
-function isPseudoCode(code: string): boolean {
-  const own = withoutFencedCode(code);
-  return own.includes('...') || own.includes('[as alias]');
 }
 
 const grammar = JSON.parse(
