@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { CliServices } from '../services.js';
 import { writesScopedRules } from '../utils/scoped-rules.js';
@@ -21,6 +22,7 @@ import {
   type ForeignProject,
   type ForeignSource,
   type RulePlan,
+  type SharedOutput,
   refuseLinks,
   RULES_FOR_ALL,
   unreadNotes,
@@ -29,6 +31,7 @@ import {
   type McpServer,
   type Table,
 } from './foreign-project.js';
+import { copiesOfRules } from './old-files.js';
 import { hookSwitches, readRulesyncHooks, type JsonSource } from './rulesync-hooks.js';
 import { writesKind } from './foreign-targets.js';
 import { NO_FACTS, type ProjectFacts } from './project-facts.js';
@@ -101,11 +104,31 @@ export async function readRulesyncProject(
     },
     read: async (names, facts = NO_FACTS) => {
       const own = tools.toolsFor(names);
-      const project = await readParts({ files, links }, tools.targets, own, facts, watching);
+      const parts = await readParts({ files, links }, tools.targets, own, facts, watching);
+      const project: ForeignProject = {
+        ...parts,
+        oldFiles: await copiesOfRules(
+          [...rules.sources].map(([file, { name, body, fields }]) => ({
+            file,
+            name,
+            body,
+            description: fields['description'],
+          })),
+          tools.writesFor,
+          services
+        ),
+        sharedOutputs: tools.sharedOutputs.filter((output) => isUsed(output, rules, files)),
+      };
       project.notes.push(...unreadNotes(all, read, [...notes, ...project.notes]));
       return project;
     },
   };
+}
+
+/** Whether the project has something which rulesync writes there. */
+function isUsed(output: SharedOutput, rules: Rules, files: readonly string[]): boolean {
+  if (output === 'AGENTS.md') return rules.files.length > 0;
+  return files.some((file) => file.startsWith(`${SKILLS_DIR}/`) && file.endsWith('/SKILL.md'));
 }
 
 /** What makes a rule reach only the targets which rulesync gives it to. */
@@ -121,7 +144,10 @@ function planRules(
   const limited: string[] = [];
   for (const file of files.filter((it) => wanted.has(it))) {
     const { fields, ...rule } = sources.get(file)!;
-    const off = new Set([...tools.withoutRule(rule), ...targetsWithoutRule(fields, tools.targets)]);
+    const off = new Set([
+      ...tools.withoutRule(rule),
+      ...targetsWithoutRule(fields, tools.targets, tools.readersOf('agentsmd')),
+    ]);
     const isWriter = (name: string): boolean => writers.has(name);
     const list = targetList({ kind: 'guards', targets: tools.targets, off, isWriter });
     if (list === undefined) continue;
@@ -170,6 +196,7 @@ async function readParts(
     const without = tools.without(feature);
     return {
       targets,
+      readers: tools.readersOf(feature === 'skills' ? 'agentsskills' : undefined),
       listFor: (file, more) => {
         const off = targets.filter((name) => without.includes(name) || more.includes(name));
         const list = targetList({ kind, targets: tools.targets, off, isWriter });
@@ -200,12 +227,15 @@ async function readParts(
   notes.push(...lists.texts('rulesync'));
   return {
     toolName: 'rulesync',
+    folder: RULESYNC_DIR,
     targets: ownTargets,
     ...(permissions ? { permissions } : {}),
     files: [...skills, ...commands, ...agents],
     agentLimits: {},
     hasTargetLists: lists.hasLists,
     blocks: [...mcpServersBlock(servers), ...hooks],
+    oldFiles: [],
+    sharedOutputs: [],
     notes,
     nextSteps: await stepsAfter(hooks.length > 0, services),
   };
@@ -230,9 +260,9 @@ function noteFeaturesOff(
     ['hooks', isFile('hooks')],
     ['permissions', isFile('permissions')],
   ];
-  // Servers of other tools come with a switch, and permissions have a warning of their own
+  // Servers of other tools come with a switch. The others have a warning of their own.
   const isTaken = (name: RulesyncFeature): boolean =>
-    name === 'mcp' || name === 'permissions' ? tools.isOnForAny(name) : tools.isOn(name);
+    ['rules', 'mcp', 'permissions'].includes(name) ? tools.isOnForAny(name) : tools.isOn(name);
   const off = parts.filter(([name, exists]) => exists && !isTaken(name)).map(([name]) => name);
   if (off.length > 0) {
     notes.push(
@@ -284,8 +314,8 @@ async function readPermissions(
 
 async function stepsAfter(hasHooks: boolean, services: CliServices): Promise<string[]> {
   const steps = [
-    'Files of rulesync stay as they are. Import your own text from the files which rulesync wrote ' +
-      'first. Then run prs compile --force to replace them, and delete .rulesync/ and ' +
+    'Files of rulesync stay as they are. First import your own text from the files which rulesync ' +
+      'wrote, and move what you still need out of .rulesync/. Then run prs compile --force to replace them, and delete .rulesync/ and ' +
       'rulesync.jsonc when the compiled files are right.',
   ];
   if (hasHooks) {
@@ -352,7 +382,7 @@ function markdownFiles(files: string[], dir: string, notes: string[]): string[] 
 interface Rules {
   files: string[];
   /** What decides which tools get a rule, by its file */
-  sources: Map<string, RuleName & { fields: Table }>;
+  sources: Map<string, RuleName & { fields: Table; body: string }>;
 }
 
 /** Rules for the project. Git ignores personal ones, and `.promptscript/` is in Git. */
@@ -367,12 +397,13 @@ async function readRules(files: string[], services: CliServices, notes: string[]
       personal.push(file);
       continue;
     }
-    const fields = readHeader(raw, file, notes)?.fields;
-    if (!fields) continue;
+    const source = readHeader(raw, file, notes);
+    if (!source) continue;
+    const { fields, body } = source;
     const isRoot = fields['root'] === true;
     (isRoot ? first : others).push(file);
     const name = file.slice(RULES_DIR.length, -'.md'.length).replace(CURATED, '');
-    sources.set(file, { name, isRoot, fields });
+    sources.set(file, { name, isRoot, fields, body });
   }
   if (personal.length > 0) {
     notes.push(
@@ -545,10 +576,25 @@ const READ_SETTINGS = new Set([
   'gitignoreTargetsOnly',
 ]);
 
+/** Settings which say the same as no setting at all. */
+const DEFAULT_SETTINGS: Record<string, string[]> = {
+  inputRoot: ['.'],
+  inputRoots: [RULESYNC_DIR],
+  outputRoots: ['.'],
+  flattenedCommandNaming: ['basename'],
+  gitignoreDestination: ['gitignore'],
+  sources: [],
+};
+
+function isDefault(key: string, value: unknown): boolean {
+  if (value === false) return true;
+  const values = [value].flat().map((it) => posix.normalize(`${String(it)}/`).slice(0, -1));
+  return isDeepStrictEqual(values, DEFAULT_SETTINGS[key]);
+}
+
 function noteSettings(config: Table, notes: string[]): void {
   const left = Object.entries(config)
-    .filter(([key, value]) => !READ_SETTINGS.has(key) && value !== false)
-    .filter(([key, value]) => key !== 'outputRoots' || String(value) !== '.')
+    .filter(([key, value]) => !READ_SETTINGS.has(key) && !isDefault(key, value))
     .map(([key]) => key);
   const { targets } = config;
   const options = Object.values(tableOf(targets)).flatMap((value) => Object.values(tableOf(value)));

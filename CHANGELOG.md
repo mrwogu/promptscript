@@ -5,6 +5,65 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0](https://github.com/mrwogu/promptscript/compare/v2.0.2...v2.1.0) (2027-01-01)
+
+
+### Features
+
+* **cli:** migrate Ruler and rulesync projects ([#1516](https://github.com/mrwogu/promptscript/issues/1516)) ([ecc3aca](https://github.com/mrwogu/promptscript/commit/ecc3acaec9188a67e56ef488de7d12ff4f6ebca9))
+* **core:** add a shared editor catalogue and completion context ([#1490](https://github.com/mrwogu/promptscript/issues/1490)) ([c69b12d](https://github.com/mrwogu/promptscript/commit/c69b12dca9d0d57b73f75f9ce857f8fdc5dbce36))
+* **core:** limit an entry to some targets with onlyFor ([#1480](https://github.com/mrwogu/promptscript/issues/1480)) ([2f84427](https://github.com/mrwogu/promptscript/commit/2f844278768869daf3d108c5101e5bfe32e9c215))
+* **parser:** parse broken files and give source ranges to editors ([#1498](https://github.com/mrwogu/promptscript/issues/1498)) ([25eeb59](https://github.com/mrwogu/promptscript/commit/25eeb595bbafc40d3a3c7b9586373d257979cee7))
+* **playground:** suggest like the VS Code extension ([#1518](https://github.com/mrwogu/promptscript/issues/1518)) ([9f45da5](https://github.com/mrwogu/promptscript/commit/9f45da5b08756ee6c59f638c88992d475b0d9371))
+* **resolver:** read registry copies without Git for an editor ([#1530](https://github.com/mrwogu/promptscript/issues/1530)) ([7616887](https://github.com/mrwogu/promptscript/commit/761688763be3f21fbd9c1d6f75dafb2272805c88))
+* **resolver:** read the unsaved text of an editor ([#1519](https://github.com/mrwogu/promptscript/issues/1519)) ([e04732e](https://github.com/mrwogu/promptscript/commit/e04732e3c8273f554012106047cdd8d65cc64d3c))
+* **resolver:** tell the place of a missing import ([#1527](https://github.com/mrwogu/promptscript/issues/1527)) ([1fcd643](https://github.com/mrwogu/promptscript/commit/1fcd643946ccdc47b941e66b748e9b46cbda3e05))
+* **resolver:** tell which file an import leads to ([#1523](https://github.com/mrwogu/promptscript/issues/1523)) ([9476fd1](https://github.com/mrwogu/promptscript/commit/9476fd119b56d60e50a661b1d084a3e9cf3ca2c0))
+* **validator:** scan the reference files and scripts of a skill ([#1511](https://github.com/mrwogu/promptscript/issues/1511)) ([09b6f60](https://github.com/mrwogu/promptscript/commit/09b6f603dc5c9b1e31b41798ca73d791e4dbf148))
+* **vscode:** check the project of the open file ([#1532](https://github.com/mrwogu/promptscript/issues/1532)) ([4b1babe](https://github.com/mrwogu/promptscript/commit/4b1babe3a2f29828f09f51e9df0299b86e5fda70))
+* **vscode:** check, format and outline .prs files while you type ([#1501](https://github.com/mrwogu/promptscript/issues/1501)) ([64d9863](https://github.com/mrwogu/promptscript/commit/64d9863a338cbabae0733926eed5dc069336b7f7))
+* **vscode:** completion for .prs files ([#1515](https://github.com/mrwogu/promptscript/issues/1515)) ([4c65da5](https://github.com/mrwogu/promptscript/commit/4c65da52a7e0e10505f59d06ecc04b64ea405af4))
+* **vscode:** go to definition, references and hover ([#1517](https://github.com/mrwogu/promptscript/issues/1517)) ([924facd](https://github.com/mrwogu/promptscript/commit/924facdafd856b48280bfbd876453b46a01d27af))
+* **vscode:** show in the hover which file sets a value ([#1534](https://github.com/mrwogu/promptscript/issues/1534)) ([3c2f3b8](https://github.com/mrwogu/promptscript/commit/3c2f3b84fab6152f66abc86632a6ef3e68192b87))
+
+
+### Bug Fixes
+
+* **cli:** accept only texts in the trusted hosts ([#1520](https://github.com/mrwogu/promptscript/issues/1520)) ([198b776](https://github.com/mrwogu/promptscript/commit/198b7767323b63ad0799e74a3130a52d26e293c2))
+* **cli:** ask before removing the copy of a deleted skill ([#1455](https://github.com/mrwogu/promptscript/issues/1455)) ([caa44d1](https://github.com/mrwogu/promptscript/commit/caa44d145c1c964808d641ac7ec8039c72af94ad)), refs [#1404](https://github.com/mrwogu/promptscript/issues/1404)
+* **cli:** compare file numbers without rounding ([#1503](https://github.com/mrwogu/promptscript/issues/1503)) ([700b397](https://github.com/mrwogu/promptscript/commit/700b39728ebfebad0a10c6690a9d0999cfbf626d))
+* **cli:** do not call files up to date when the mode differs ([#1509](https://github.com/mrwogu/promptscript/issues/1509)) ([4c70966](https://github.com/mrwogu/promptscript/commit/4c70966875491f22ac38a2042654dad13ded0cc0))
+* **cli:** leave linked skill folders as they are ([#1500](https://github.com/mrwogu/promptscript/issues/1500)) ([a626430](https://github.com/mrwogu/promptscript/commit/a6264300c261a7aa69b9c3a2384fec467d635f83))
+* **cli:** name what still needs the old folder after a migration ([#1540](https://github.com/mrwogu/promptscript/issues/1540)) ([de3ba06](https://github.com/mrwogu/promptscript/commit/de3ba0668cabb2fbcfc3f2989982e3fc3f8c7591))
+* **cli:** read an argument with a separator as one word in a migration ([#1545](https://github.com/mrwogu/promptscript/issues/1545)) ([4b7eec1](https://github.com/mrwogu/promptscript/commit/4b7eec1981761ce4c35339d2ea5ab35e190d8353))
+* **cli:** recognise generated files by their header only ([#1524](https://github.com/mrwogu/promptscript/issues/1524)) ([3778742](https://github.com/mrwogu/promptscript/commit/3778742d296df414b5fe2c0f505c196b99c0818c))
+* **cli:** write nothing into the folder of an installed skill ([#1525](https://github.com/mrwogu/promptscript/issues/1525)) ([fddc0df](https://github.com/mrwogu/promptscript/commit/fddc0df4c1c7b545dcb8994d6daad2405bb7a78f))
+* **codex:** warn with the uncut size when AGENTS.md is truncated ([#1479](https://github.com/mrwogu/promptscript/issues/1479)) ([c08268e](https://github.com/mrwogu/promptscript/commit/c08268ec22ecfcacfbe91d580a53403d61e7cbee))
+* **core:** do not warn about the short AGENTS.md of github ([#1494](https://github.com/mrwogu/promptscript/issues/1494)) ([81aac3b](https://github.com/mrwogu/promptscript/commit/81aac3b603260f4e53d90750cb9b77ef39c4c11b)), refs [#1464](https://github.com/mrwogu/promptscript/issues/1464)
+* **core:** do not warn when another target keeps the same main file ([#1528](https://github.com/mrwogu/promptscript/issues/1528)) ([d87a62a](https://github.com/mrwogu/promptscript/commit/d87a62a434afb964d138117f74c8b172e6af446a))
+* **core:** keep files with the old quote line as sources ([#1543](https://github.com/mrwogu/promptscript/issues/1543)) ([1e0e48b](https://github.com/mrwogu/promptscript/commit/1e0e48b6e78b6bfad28c9b24ce298e62db6cdce2))
+* **core:** leave out only files with a generated header as sources ([#1537](https://github.com/mrwogu/promptscript/issues/1537)) ([65ae117](https://github.com/mrwogu/promptscript/commit/65ae117617eb98e563fd46b8ecc812785680eaaa))
+* **core:** limit the text which templates can make ([#1510](https://github.com/mrwogu/promptscript/issues/1510)) ([0da7cfe](https://github.com/mrwogu/promptscript/commit/0da7cfea3a1f5c90458dcbc14f0e4030d7183cf4))
+* **core:** name the file whose value is used in the history ([#1533](https://github.com/mrwogu/promptscript/issues/1533)) ([50de650](https://github.com/mrwogu/promptscript/commit/50de6503348409c4d516e77154cd68aafa77f202))
+* **core:** tell the right history in prs explain ([#1504](https://github.com/mrwogu/promptscript/issues/1504)) ([8879c65](https://github.com/mrwogu/promptscript/commit/8879c65882cb8632a83cd6b7744eab72bcfdc7aa))
+* **formatters:** keep both architecture parts of the context ([#1531](https://github.com/mrwogu/promptscript/issues/1531)) ([47b1981](https://github.com/mrwogu/promptscript/commit/47b1981fa170fbcabc727e85ac1794aeb68bc93a)), refs [#1499](https://github.com/mrwogu/promptscript/issues/1499)
+* **formatters:** keep skill references out of project.mdc ([#1495](https://github.com/mrwogu/promptscript/issues/1495)) ([1417576](https://github.com/mrwogu/promptscript/commit/1417576355e6694e100afb243c9a1cdbb7687d17))
+* **formatters:** match the Cursor Shell tool in terminal hooks ([#1526](https://github.com/mrwogu/promptscript/issues/1526)) ([dc6cdb5](https://github.com/mrwogu/promptscript/commit/dc6cdb571d88419b2c7149d5d02f756369c1f2f2))
+* **parser:** point to the field which has no colon ([#1512](https://github.com/mrwogu/promptscript/issues/1512)) ([ca1e1bf](https://github.com/mrwogu/promptscript/commit/ca1e1bf36b9c0903136dfeb1a0a2c1e27923b9ee))
+* **playground:** do not double a colon or brace on the next line ([#1505](https://github.com/mrwogu/promptscript/issues/1505)) ([a7b38d5](https://github.com/mrwogu/promptscript/commit/a7b38d5bb44f3b2a8737f9676a26ae36c21b0c0c))
+* **playground:** keep text typed while connecting to a server ([#1489](https://github.com/mrwogu/promptscript/issues/1489)) ([f9ae61b](https://github.com/mrwogu/promptscript/commit/f9ae61b8132d9d26d24b1cf8e0e249672c511797))
+* **resolver:** give a nested repository its own vendor folder ([#1456](https://github.com/mrwogu/promptscript/issues/1456)) ([ae4ffe2](https://github.com/mrwogu/promptscript/commit/ae4ffe2f2084411a5b44a5920c235111cc4d053f))
+* **resolver:** match skill ignore patterns in linear time ([#1507](https://github.com/mrwogu/promptscript/issues/1507)) ([0452db9](https://github.com/mrwogu/promptscript/commit/0452db9a6656cea4b0a40e9e034701956b2b6c3d))
+* **resolver:** name the field and not its value in messages ([#1514](https://github.com/mrwogu/promptscript/issues/1514)) ([c2ef958](https://github.com/mrwogu/promptscript/commit/c2ef958af2ad0d3ca594b0c48c9eeffb76952ede))
+* **resolver:** read small skill and vendor files as regular files ([#1502](https://github.com/mrwogu/promptscript/issues/1502)) ([7f8d070](https://github.com/mrwogu/promptscript/commit/7f8d070478943dbf48b2c6d50ddbbb2fe67e42ad))
+* **resolver:** warn when a quoted imported skill flag is not kept ([#1478](https://github.com/mrwogu/promptscript/issues/1478)) ([1864ba2](https://github.com/mrwogu/promptscript/commit/1864ba2503274f92ea0bd11e12f5d389cc937f7b))
+
+
+### Performance Improvements
+
+* **core:** copy the children of a value once ([#1506](https://github.com/mrwogu/promptscript/issues/1506)) ([5c69d4b](https://github.com/mrwogu/promptscript/commit/5c69d4be4cf9bf243ecebe626475d7d9af6101f0))
+* **core:** match patterns in linear time ([#1521](https://github.com/mrwogu/promptscript/issues/1521)) ([f3b02e4](https://github.com/mrwogu/promptscript/commit/f3b02e49ff361501c7d608b83d940526788c8428))
+
 ## [2.0.2](https://github.com/mrwogu/promptscript/compare/v2.0.1...v2.0.2) (2026-12-31)
 
 

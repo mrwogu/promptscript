@@ -42,6 +42,8 @@ import {
 import {
   printForeignNotes,
   printForeignSteps,
+  printWarnings,
+  printWarningsWithLines,
   printRulesOnly,
   targetNames,
   type ForeignProject,
@@ -53,9 +55,12 @@ import {
 import { TARGET_LIST_SYNTAX } from '../utils/needed-syntax.js';
 import { migratedProject, onCurrentFiles, staleNotes } from '../migrate-sources/entry-file.js';
 import { filesOfBlocks } from '../migrate-sources/foreign-blocks.js';
+import { folderMentions, oldFileSteps, rulesInMainFile } from '../migrate-sources/old-files.js';
 import {
   folderNotes,
   agentLimitNotes,
+  installedSkillNotes,
+  sharedOutputNotes,
   unwrittenNotes,
   withForeignSettings,
 } from '../migrate-sources/foreign-targets.js';
@@ -63,6 +68,7 @@ import { permissionWarnings, withPermissions } from '../migrate-sources/foreign-
 import { FormatterRegistry } from '@promptscript/formatters';
 import { findPrettierConfig } from '../prettier/loader.js';
 import { hooksCommand } from './hooks.js';
+import { stripControlCharacters } from './release/git.js';
 import { getToolConfig } from '../hooks/tool-configs/index.js';
 
 /**
@@ -280,7 +286,23 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       printForeignNotes({
         notes: await folderNotes(parseTargetEntries(config.targets), services),
       });
-      if (project) planned.push(...project.files, ...filesOfBlocks(project.blocks));
+      if (project) {
+        planned.push(...project.files, ...filesOfBlocks(project.blocks));
+        const rules = rulesInMainFile(
+          aiToolsDetection.migrationCandidates
+            .map(({ path }) => path)
+            .filter((path) => imported.sources.has(resolve(services.cwd, path))),
+          imported.scopedRules,
+          services.cwd
+        );
+        project.nextSteps.push(
+          ...oldFileSteps(
+            project,
+            parseTargetEntries(withForeignSettings(config.targets, project)),
+            rules
+          )
+        );
+      }
       for (const fileName of importedFiles.keys()) {
         if (
           fileName.includes('/') ||
@@ -292,6 +314,15 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
         }
       }
       planned.push(...(await programWrites(imported, aiToolsDetection, project, config, services)));
+      if (project) {
+        const targets = parseTargetEntries(withForeignSettings(config.targets, project));
+        printForeignNotes({
+          notes: [
+            ...folderMentions(project, planned),
+            ...(await installedSkillNotes(project, targets, services)),
+          ],
+        });
+      }
     } else {
       planned.push({
         path: '.promptscript/project.prs',
@@ -398,10 +429,10 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     ConsoleOutput.newline();
     ConsoleOutput.stats('Created:');
     for (const path of writeResult.created) {
-      ConsoleOutput.success(path);
+      ConsoleOutput.success(stripControlCharacters(path));
     }
     for (const path of writeResult.updated) {
-      ConsoleOutput.success(`${path} (updated)`);
+      ConsoleOutput.success(`${stripControlCharacters(path)} (updated)`);
     }
     ConsoleOutput.newline();
     ConsoleOutput.stats('Configuration:');
@@ -459,8 +490,9 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     } else if (migrationMode === 'static') {
       ConsoleOutput.muted('1. Review imported .promptscript/ files');
       ConsoleOutput.muted('2. Run: prs validate --strict');
-      ConsoleOutput.muted('3. Run: prs compile');
+      // These come before a compile, which replaces files
       if (project) printForeignSteps(project);
+      ConsoleOutput.muted('3. Run: prs compile');
     } else {
       ConsoleOutput.muted('1. Edit .promptscript/project.prs to customize your AI instructions');
       ConsoleOutput.muted('2. Run: prs compile');
@@ -520,7 +552,8 @@ async function showGatewayPrompt(
   ConsoleOutput.newline();
   ConsoleOutput.stats('Found existing instruction files:');
   for (const c of detection.migrationCandidates) {
-    ConsoleOutput.muted(`  ${c.path} (${c.sizeHuman}, ${c.toolName})`);
+    const path = stripControlCharacters(c.path);
+    ConsoleOutput.muted(`  ${path} (${c.sizeHuman}, ${c.toolName})`);
   }
   ConsoleOutput.newline();
 
@@ -575,7 +608,13 @@ async function importProject(
   options: InitOptions,
   services: CliServices,
   onlyFor: RulePlan['onlyFor']
-): Promise<Pick<MultiImportResult, 'files' | 'scopedRules'> & { hasRules: boolean }> {
+): Promise<
+  Pick<MultiImportResult, 'files' | 'scopedRules'> & {
+    hasRules: boolean;
+    /** The full paths of the files which the user has selected */
+    sources: ReadonlySet<string>;
+  }
+> {
   if (detection.migrationCandidates.length > 0) {
     const result = await handleStaticMigration(
       detection.migrationCandidates,
@@ -584,10 +623,16 @@ async function importProject(
       services,
       onlyFor
     );
-    return { ...result, hasRules: true };
+    const sources = new Set(result.perFileReports.map(({ file }) => file));
+    return { ...result, hasRules: true, sources };
   }
   const project = generateProjectPs(config, projectInfo);
-  return { files: new Map([['project.prs', project]]), scopedRules: [], hasRules: false };
+  return {
+    files: new Map([['project.prs', project]]),
+    scopedRules: [],
+    hasRules: false,
+    sources: new Set(),
+  };
 }
 
 /**
@@ -645,25 +690,25 @@ async function handleStaticMigration(
   ConsoleOutput.newline();
   ConsoleOutput.stats('Import Summary:');
   for (const report of result.perFileReports) {
+    const name = stripControlCharacters(basename(report.file));
     if (report.pointsTo) {
-      const targets = report.pointsTo.map((file) => basename(file)).join(', ');
-      ConsoleOutput.muted(`  ${basename(report.file)} -> only references ${targets}, skipped`);
+      const files = report.pointsTo.map((file) => basename(file)).join(', ');
+      const targets = stripControlCharacters(files);
+      ConsoleOutput.muted(`  ${name} -> only references ${targets}, skipped`);
       continue;
     }
     if (report.empty) {
-      ConsoleOutput.muted(`  ${basename(report.file)} -> no text, skipped`);
+      ConsoleOutput.muted(`  ${name} -> no text, skipped`);
       continue;
     }
     const pct = Math.round(report.confidence * 100);
-    ConsoleOutput.muted(`  ${basename(report.file)} -> ${report.sectionCount} sections (${pct}%)`);
+    ConsoleOutput.muted(`  ${name} -> ${report.sectionCount} sections (${pct}%)`);
   }
   ConsoleOutput.muted(`  Overall confidence: ${Math.round(result.overallConfidence * 100)}%`);
   if (result.deduplicatedCount > 0) {
     ConsoleOutput.muted(`  Deduplicated: ${result.deduplicatedCount} lines`);
   }
-  for (const w of result.warnings) {
-    ConsoleOutput.warn(w);
-  }
+  printWarnings(result.warnings);
 
   return result;
 }
@@ -1193,10 +1238,11 @@ function configForImport(
     ...scopedRuleWarning(rules, cwd, parsed),
     ...(foreign ? agentLimitNotes(foreign, parsed) : []),
     ...(foreign ? unwrittenNotes(foreign, parsed) : []),
-    ...(foreign ? permissionWarnings(foreign.toolName, foreign.permissions, parsed) : []),
+    ...(foreign ? sharedOutputNotes(foreign, parsed) : []),
   ];
-  for (const warning of warnings) {
-    ConsoleOutput.warn(warning);
+  printWarnings(warnings);
+  if (foreign) {
+    printWarningsWithLines(permissionWarnings(foreign.toolName, foreign.permissions, parsed));
   }
   return generateConfig(config, targets);
 }

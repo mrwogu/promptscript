@@ -2,7 +2,7 @@
   "name": "promptscript-language",
   "displayName": "PromptScript",
   "description": "Syntax highlighting, diagnostics, completion, navigation, formatting and outline for PromptScript (.prs) files",
-  "version": "2.0.2",
+  "version": "2.1.0",
   "publisher": "promptscript",
   "license": "MIT",
   "repository": "https://github.com/mrwogu/promptscript",

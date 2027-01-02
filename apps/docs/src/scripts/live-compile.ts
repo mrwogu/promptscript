@@ -9,6 +9,21 @@ export const LIVE_TARGETS = [
   { name: 'cursor', label: 'Cursor' },
 ] as const;
 
+// These rules judge how the source is written, not what the result has or lacks.
+const HIDDEN_WARNINGS: ReadonlySet<string> = new Set([
+  'PS010', // http:// address, in the docs mostly localhost
+  'PS018', // syntax version of the example is too low
+  'PS038', // older shape of a block
+]);
+
+/** More warnings than this start folded. */
+const OPEN_WARNINGS = 3;
+
+export interface CompileWarning {
+  ruleId: string;
+  message: string;
+}
+
 export interface SharedFile {
   path: string;
   content: string;
@@ -58,10 +73,17 @@ export function filesForTarget(outputs: readonly OutputFile[], target: string): 
     );
 }
 
+/** Texts of the warnings which explain the result, each one once. */
+export function warningTexts(warnings: readonly CompileWarning[]): string[] {
+  const useful = warnings.filter(({ ruleId }) => !HIDDEN_WARNINGS.has(ruleId));
+  return [...new Set(useful.map(({ message }) => message))];
+}
+
 interface CompileSummary {
   success: boolean;
   outputs: OutputFile[];
   errors: string[];
+  warnings: string[];
 }
 
 async function compileState(state: SharedState): Promise<CompileSummary> {
@@ -77,7 +99,12 @@ async function compileState(state: SharedState): Promise<CompileSummary> {
     content: output.content,
     target: result.outputOwners?.get(path) ?? output.target,
   }));
-  return { success: result.success, outputs, errors: result.errors.map((error) => error.message) };
+  return {
+    success: result.success,
+    outputs,
+    errors: result.errors.map((error) => error.message),
+    warnings: warningTexts(result.warnings),
+  };
 }
 
 function element<K extends keyof HTMLElementTagNameMap>(
@@ -109,6 +136,15 @@ function renderFiles(files: readonly OutputFile[]): HTMLElement {
   return list;
 }
 
+function renderWarnings(warnings: readonly string[]): HTMLElement {
+  const box = element('details', 'ps-compile-warnings');
+  box.open = warnings.length <= OPEN_WARNINGS;
+  const list = element('ul', '');
+  list.append(...warnings.map((warning) => element('li', '', warning)));
+  box.append(element('summary', '', `Warnings (${warnings.length})`), list);
+  return box;
+}
+
 function renderResult(panel: HTMLElement, summary: CompileSummary): void {
   panel.replaceChildren();
   if (!summary.success) {
@@ -134,6 +170,7 @@ function renderResult(panel: HTMLElement, summary: CompileSummary): void {
   tabs.append(...buttons);
   body.append(renderFiles(filesForTarget(summary.outputs, LIVE_TARGETS[0].name)));
   panel.append(tabs, body);
+  if (summary.warnings.length > 0) panel.append(renderWarnings(summary.warnings));
 }
 
 export function enhanceSnippets(root: ParentNode): void {

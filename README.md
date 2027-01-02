@@ -23,6 +23,10 @@ GitHub Copilot, Cursor, and 47 more tools._
 [**Explore all features**](https://getpromptscript.dev/features/) ·
 [**View target matrix**](https://getpromptscript.dev/reference/formatters/)
 
+**Coming from Ruler or rulesync?** `prs migrate --static` moves the whole project:
+[Ruler](https://getpromptscript.dev/guides/migrate-from-ruler/) ·
+[rulesync](https://getpromptscript.dev/guides/migrate-from-rulesync/)
+
 </div>
 
 ---
@@ -40,6 +44,9 @@ What you get:
 
 - **Rules and skills you reuse** - inherit a shared base, extend a skill without a fork, and send an
   entry [only to the tools you name](https://getpromptscript.dev/reference/language/#entries-for-some-targets).
+- **A start from the files you have** - `prs migrate` reads `CLAUDE.md`, `AGENTS.md`, Copilot and Cursor
+  rules, or the rules, skills, subagents, and MCP servers of Ruler and rulesync. Your old files stay, and a
+  warning names what was left out.
 - **Checks before an agent reads them** - a scan for prompt injection, policies, and one strict
   command for CI.
 - **Prompts for your applications** - typed inputs, evals, approvals, and
@@ -413,6 +420,11 @@ prs skills update
 PromptScript validates Agent Skills metadata, resolves dependencies and resources, then emits the
 native skill path for each selected platform. Agents can reference those skills and receive
 target-native model, reasoning, sandbox, tool, permission, and MCP settings.
+
+With `markers: none`, a copy whose original is gone can be your own skill, so compile does not change
+it on its own. [Skill overlays](docs/guides/skill-overlays.md#skills-found-on-disk) reach the other targets.
+When a copy may be the only remaining files of a skill, compile asks before removing it
+in a terminal. Non-interactive runs keep it unless you pass `--force`.
 
 ## Name a Model Once
 

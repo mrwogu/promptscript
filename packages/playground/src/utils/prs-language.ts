@@ -9,6 +9,7 @@ import {
   CONTEXTUAL_OPERATION_DIRECTIVES,
 } from '@promptscript/core';
 import { getCompletions, type CompletionEntry } from '@promptscript/parser/editor';
+import { FENCE_LANGUAGES, diffThemeRules, registerDiffLanguage } from './fence-languages';
 
 export const PRS_LANGUAGE_ID = 'promptscript';
 const CONTROL_DIRECTIVES = ['@meta', '@inherit', '@extend', '@use', ...CONTEXTUAL_DIRECTIVES];
@@ -29,14 +30,43 @@ interface NestedStates {
   slot: string;
 }
 
-/** Rules shared by both text block forms. */
-function textBodyRules({ plain, code, slot }: NestedStates): Rules {
+/**
+ * A whole run of backticks, and a whole name. They give nothing back, because a rule which
+ * tries every shorter run is slow on a long line.
+ */
+const TICKS = '(`{3,})(?!`)';
+const NAME_END = String.raw`(?![\w+#.-])`;
+
+/** Fenced code hands its body to a language of Monaco. `info` is the rest of the line. */
+function codeFenceRules(code: string, info: string): Rules {
+  const named = Object.entries(FENCE_LANGUAGES).map(
+    ([id, names]): Monaco.languages.IMonarchLanguageRule => [
+      new RegExp(`${TICKS}(${names.join('|')})${NAME_END}${info}`),
+      { token: 'string.fence', next: code, nextEmbedded: id },
+    ]
+  );
+  // Monaco knows more languages by their own name, an unknown one has no colours
   return [
-    // Fenced code hands its body to the language named by the info string.
-    // Monaco colours it only when that language is registered; the plain
-    // fence rule keeps the delimiters styled either way.
-    [/(```)([\w+#.-]+)/, { token: 'string.fence', next: code, nextEmbedded: '$2' }],
-    [/```/, 'string.fence', plain],
+    ...named,
+    [
+      new RegExp(String.raw`${TICKS}([\w+#.-]+)${NAME_END}${info}`),
+      { token: 'string.fence', next: code, nextEmbedded: '$2' },
+    ],
+  ];
+}
+
+/**
+ * Rules shared by both text block forms. `character` is one of the text beside backticks,
+ * the closing quotes of the text are none.
+ */
+function textBodyRules({ plain, code, slot }: NestedStates, character: string): Rules {
+  const info = `${character}*$`;
+  return [
+    // Backticks around code in one line open no fence
+    [new RegExp(`${TICKS}${character}+\`{3,}`), 'string'],
+    ...codeFenceRules(code, info),
+    [new RegExp(TICKS + info), 'string.fence', plain],
+    [/`+/, 'string'],
     // \{{ is an escaped brace pair, not the start of a template or slot
     [/\\\{\{/, 'string.escape'],
     [/\{\{/, 'variable.template', slot],
@@ -46,7 +76,6 @@ function textBodyRules({ plain, code, slot }: NestedStates): Rules {
     [/\\/, 'string'],
     [/\$(?!\{)/, 'string'],
     [/\{(?!\{)/, 'string'],
-    [/`/, 'string'],
   ];
 }
 
@@ -68,24 +97,29 @@ const SLOT_REST_RULES: Rules = [
 
 /**
  * Code and slots left open inside a text block still end at its closing quotes.
- * `closer` consumes those quotes, `ahead` stops in front of them.
+ * `closer` consumes those quotes, `ahead` stops in front of them. `ticks` is the opening
+ * code fence, only a line of at least as many backticks ends the code. Monaco takes one `^`
+ * away when it looks for the end of embedded code, the second one keeps it from trying
+ * every place of the line.
  */
 function nestedStates(
   names: NestedStates & { rest: string },
   closer: RegExp,
-  ahead: RegExp
+  ahead: RegExp,
+  ticks: string
 ): Record<string, Rules> {
   const close: Monaco.languages.IMonarchLanguageRule = [closer, 'string', '@popall'];
+  const codeEnd = new RegExp(String.raw`^^[ \t]*${ticks}\`*[ \t]*(?:$|${ahead.source})`);
   return {
     [names.plain]: [
       close,
-      [/```/, 'string.fence', '@pop'],
+      [codeEnd, 'string.fence', '@pop'],
       [/[^`"]+/, 'string'],
       [/[`"]/, 'string'],
     ],
     [names.code]: [
+      [codeEnd, { token: 'string.fence', next: '@pop', nextEmbedded: '@pop' }],
       [ahead, { token: '', next: '@pop', nextEmbedded: '@pop' }],
-      [/```/, { token: 'string.fence', next: '@pop', nextEmbedded: '@pop' }],
     ],
     [names.slot]: [close, ...slotRules(`@${names.rest}`)],
     [names.rest.split('.')[0]!]: [close, ...SLOT_REST_RULES],
@@ -231,38 +265,46 @@ export const prsLanguageDefinition: Monaco.languages.IMonarchLanguage = {
     ],
 
     multilineString: [
-      ...textBodyRules({
-        plain: '@plainFence',
-        code: '@embeddedCode.$2',
-        slot: '@templateInBlock',
-      }),
+      ...textBodyRules(
+        {
+          plain: '@plainFence.$1',
+          code: '@embeddedCode.$1',
+          slot: '@templateInBlock',
+        },
+        '(?:(?!""")[^`])'
+      ),
       [/"""/, 'string', '@pop'],
       [/"/, 'string'],
     ],
     ...nestedStates(
       { plain: 'plainFence', code: 'embeddedCode', slot: 'templateInBlock', rest: 'templateRest' },
       /"""/,
-      /(?=""")/
+      /(?=""")/,
+      '$S2'
     ),
 
     // A long fence closes on a line that starts with the same number of quotes.
     fencedString: [
       [
-        /^\s*("{4,})(?!")/,
+        /^[ \t]*("{4,})(?!")/,
         { cases: { '$1==$S2': { token: 'string', next: '@pop' }, '@default': 'string' } },
       ],
       // $S2 is the opening fence, the nested states keep it.
-      ...textBodyRules({
-        plain: '@fencedPlain.$S2',
-        code: '@fencedCode.$S2.$2',
-        slot: '@fencedSlot.$S2',
-      }),
+      ...textBodyRules(
+        {
+          plain: '@fencedPlain.$S2.$1',
+          code: '@fencedCode.$S2.$1',
+          slot: '@fencedSlot.$S2',
+        },
+        '[^`]'
+      ),
       [/"/, 'string'],
     ],
     ...nestedStates(
       { plain: 'fencedPlain', code: 'fencedCode', slot: 'fencedSlot', rest: 'fencedSlotRest.$S2' },
-      /^\s*$S2(?!")/,
-      /^(?=\s*$S2(?!"))/
+      /^[ \t]*$S2(?!")/,
+      /^^(?=[ \t]*$S2(?!"))/,
+      '$S3'
     ),
 
     templateExpressionInString: slotRules('@templateExpressionRest'),
@@ -328,6 +370,7 @@ export const prsThemeRules: Monaco.editor.ITokenThemeRule[] = [
   { token: 'variable.env', foreground: 'fbbf24' },
   { token: 'string.url', foreground: '67e8f9' },
   { token: 'string.fence', foreground: '64748b' },
+  ...diffThemeRules,
 ];
 
 /**
@@ -347,6 +390,8 @@ export function registerPrsLanguage(monaco: typeof Monaco): void {
     aliases: ['PromptScript', 'prs'],
     mimetypes: ['text/x-promptscript'],
   });
+
+  registerDiffLanguage(monaco);
 
   // Set language tokens
   monaco.languages.setMonarchTokensProvider(PRS_LANGUAGE_ID, prsLanguageDefinition);

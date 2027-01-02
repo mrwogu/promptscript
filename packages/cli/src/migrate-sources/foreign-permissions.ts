@@ -1,5 +1,6 @@
 import { stringify as stringifyYaml } from 'yaml';
 import type { TargetEntry } from '@promptscript/core';
+import { stripControlCharacters } from '../commands/release/git.js';
 import { parseTargetEntries, type ParsedTarget } from '../utils/target-config.js';
 import { tableOf } from './foreign-project.js';
 
@@ -71,7 +72,7 @@ export function permissionWarnings(
   }
   if (texts.length === 0 && permissions.allow) {
     warnings.push(
-      `Claude Code will do this without asking, as in ${toolName}: ${permissions.allow.join(', ')}. ` +
+      `Claude Code will do this without asking, as in ${toolName}: ${stripControlCharacters(permissions.allow.join(', '))}. ` +
         'Check settings.permissions of the claude target in promptscript.yaml.'
     );
   }

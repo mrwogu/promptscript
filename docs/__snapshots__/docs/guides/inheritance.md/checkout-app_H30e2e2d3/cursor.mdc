@@ -1,0 +1,15 @@
+---
+description: "Project-specific rules"
+alwaysApply: true
+---
+
+You are a React developer working on Checkout App.
+
+You specialize in e-commerce checkout flows.
+
+Context:
+- Dev Server: http://localhost:8080
+- Strict Mode
+
+Code style:
+- TypeScript strict mode enabled

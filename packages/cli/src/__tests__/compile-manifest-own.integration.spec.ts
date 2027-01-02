@@ -226,7 +226,7 @@ describe('a file that equals the output', () => {
     expect(process.exitCode).toBeUndefined();
 
     await rm(LOCAL, { recursive: true });
-    expect(await compile()).toBeUndefined();
+    expect(await compile({ force: mode === 'none' && state === 'listed' })).toBeUndefined();
 
     expect(existsSync(path)).toBe(stays);
   });
@@ -340,7 +340,7 @@ describe.skipIf(process.platform === 'win32')('a script with another mode than t
       expect(await read(GENERATED_MANIFEST_FILE)).toContain(`${CLAUDE}/${SCRIPT}`);
 
       await rm(LOCAL, { recursive: true });
-      expect(await compile()).toBeUndefined();
+      expect(await compile({ force: mode === 'none' })).toBeUndefined();
 
       expect(existsSync(`${CLAUDE}/${SCRIPT}`)).toBe(false);
     }

@@ -7,6 +7,12 @@
  * the formatters a first-time visitor has enabled. Anything that would open on
  * an error gets no badge.
  *
+ * An example which needs a second file of the same page takes it from the fence
+ * marked with `<!-- playground-link-file: base.prs -->`, and also the marked files
+ * which that file imports. A marked file with `params` gets no badge, because only
+ * the file which uses it has the values. Neither does one in a folder with a
+ * relative import, because a badge opens its example without the folder.
+ *
  * Usage:
  *   pnpm playground:links          # Add links to all docs
  *   pnpm playground:links --check  # Check if links are up to date (CI mode)
@@ -23,6 +29,17 @@ import {
 } from '../packages/core/src/index.js';
 import { splitImportVersion } from '../packages/core/src/index.js';
 import { BUNDLED_REGISTRY, compile } from '../packages/browser-compiler/src/index.js';
+import {
+  PLAYGROUND_ENTRY,
+  exampleFileName,
+  fileForImport,
+  findUnboundNames,
+  isTemplateFile,
+  needsItsFolder,
+  readExampleFiles,
+  unusedTemplates,
+  withNestedFiles,
+} from './docs-example-files.mjs';
 import { CODE_BLOCK_REGEX } from './docs-fences.mjs';
 
 const PLAYGROUND_BASE_URL = 'https://getpromptscript.dev/playground/';
@@ -34,9 +51,6 @@ const EXCLUDED_DOC_DIRS = new Set(['design', 'plans', 'superpowers']);
 
 // Use production playground by default
 const PLAYGROUND_URL = PLAYGROUND_BASE_URL;
-
-// Virtual file name the playground state uses for the single encoded example.
-const PLAYGROUND_ENTRY = 'example.prs';
 
 // Marker to identify auto-generated playground links
 const LINK_MARKER_START = '<!-- playground-link-start -->';
@@ -368,7 +382,10 @@ function stubContent(fileName: string, target: ImportTarget, skills: readonly st
  * either a broken badge or a demonstration of nothing. The playground state can
  * carry several files, so the imports stay live and travel with a placeholder.
  */
-function supplyUnresolvedImports(code: string): { code: string; stubs: Map<string, string> } {
+function supplyUnresolvedImports(
+  code: string,
+  pageFiles: ReadonlyMap<string, string>
+): { code: string; stubs: Map<string, string> } {
   const stubs = new Map<string, string>();
   const skillBlocks = [...code.matchAll(SKILLS_BLOCK_REGEX)].map(([block]) => block).join('\n');
   const named = [...skillBlocks.matchAll(EMPTY_ENTRY_REGEX)].map((match) => match[1]!);
@@ -389,7 +406,11 @@ function supplyUnresolvedImports(code: string): { code: string; stubs: Map<strin
     if (fileName.startsWith('..') || fileName === PLAYGROUND_ENTRY) {
       return `${match[1]}# ${line.trim()}  # (${kind} - disabled for playground)`;
     }
-    stubs.set(fileName, stubContent(fileName, target, INHERIT_LINE_REGEX.test(line) ? named : []));
+    stubs.set(
+      fileName,
+      fileForImport(pageFiles, fileName, target.args.length > 0) ??
+        stubContent(fileName, target, INHERIT_LINE_REGEX.test(line) ? named : [])
+    );
     return line;
   });
   return { code: lines.join('\n'), stubs };
@@ -400,14 +421,18 @@ function supplyUnresolvedImports(code: string): { code: string; stubs: Map<strin
  *
  * The playground resolves against a small bundled registry and whatever files
  * the state carries, so anything needing a network fetch has to be supplied.
- * Imports get a placeholder file each; only what no placeholder fits, such as a
+ * An import of a marked file of the page gets that file, any other import a
+ * placeholder; only what no placeholder fits, such as a
  * path traversing out of the project, is commented out. The `@meta` header is
  * added when the fragment has none.
  */
-function prepareCodeForPlayground(code: string): PreparedSnippet {
-  const supplied = supplyUnresolvedImports(code);
+function prepareCodeForPlayground(
+  code: string,
+  pageFiles: ReadonlyMap<string, string>
+): PreparedSnippet {
+  const supplied = supplyUnresolvedImports(code, pageFiles);
   const files = new Map<string, string>([[PLAYGROUND_ENTRY, withPlaygroundMeta(supplied.code)]]);
-  for (const [path, content] of supplied.stubs) {
+  for (const [path, content] of withNestedFiles(supplied.stubs, pageFiles)) {
     files.set(path, content);
   }
   return {
@@ -419,7 +444,7 @@ function prepareCodeForPlayground(code: string): PreparedSnippet {
 
 /** A snippet rewritten for the playground, plus whether it is still worth linking. */
 interface PreparedSnippet {
-  /** Entry file first, then any placeholder it imports. */
+  /** Entry file first, then the files it imports. */
   files: Map<string, string>;
   /**
    * False when nothing of the example is left to demonstrate.
@@ -494,6 +519,12 @@ function withPlaygroundMeta(code: string): string {
   ].join('\n');
 }
 
+interface PlaygroundRun {
+  compiles: boolean;
+  /** Names printed as `{{name}}`, because nothing gave them a value. */
+  unboundNames: string[];
+}
+
 /**
  * Compile a prepared snippet the way the playground would.
  *
@@ -502,16 +533,17 @@ function withPlaygroundMeta(code: string): string {
  * badges that opened on `@meta block is required` or on a failed clone. Running
  * the playground's own compiler answers it exactly.
  */
-async function compilesInPlayground(files: Map<string, string>): Promise<boolean> {
+async function runInPlayground(files: Map<string, string>): Promise<PlaygroundRun> {
   try {
     const result = await compile(files, PLAYGROUND_ENTRY, {
       formatters: PLAYGROUND_FORMATTERS,
       bundledRegistry: true,
     });
-    return result.success;
+    const outputs = [...result.outputs.values()].map((output) => output.content);
+    return { compiles: result.success, unboundNames: findUnboundNames(outputs) };
   } catch {
     // A snippet that makes the compiler throw cannot carry a working badge.
-    return false;
+    return { compiles: false, unboundNames: [] };
   }
 }
 
@@ -519,7 +551,7 @@ async function compilesInPlayground(files: Map<string, string>): Promise<boolean
  * Generate the playground URL for an already prepared snippet.
  *
  * Takes the prepared file set rather than raw code so the encoded state is
- * byte-for-byte what `compilesInPlayground` validated.
+ * byte-for-byte what `runInPlayground` validated.
  */
 function playgroundUrlFor(files: Map<string, string>): string {
   return `${PLAYGROUND_URL}?s=${encodeState(files)}`;
@@ -661,7 +693,7 @@ function findUnlinkableFenceLines(content: string): Array<[number, number]> {
  * Return the playground-ready code for a matched block, or null when the block
  * must not carry a link: skip marker, unsafe fence, or an empty example.
  *
- * Whether the snippet actually runs is decided by `compilesInPlayground`, not
+ * Whether the snippet actually runs is decided by `runInPlayground`, not
  * here. The shape-guessing this function used to do ("looks complete", "longer
  * than 30 characters") let 169 snippets without an `@meta` block through.
  */
@@ -722,13 +754,14 @@ interface LinkCandidate {
  */
 function prepareCandidate(
   linkableCode: string | null,
-  expectsError: boolean
+  expectsError: boolean,
+  pageFiles: ReadonlyMap<string, string>
 ): PreparedSnippet | null {
   if (linkableCode === null) {
     return null;
   }
   if (!expectsError) {
-    return prepareCodeForPlayground(linkableCode);
+    return prepareCodeForPlayground(linkableCode, pageFiles);
   }
   return { files: new Map([[PLAYGROUND_ENTRY, linkableCode]]), demonstratesExample: true };
 }
@@ -738,12 +771,18 @@ function collectLinkCandidates(
   unlinkableFences: Array<[number, number]>
 ): LinkCandidate[] {
   const candidates: LinkCandidate[] = [];
+  const pageFiles = readExampleFiles(content);
   CODE_BLOCK_REGEX.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = CODE_BLOCK_REGEX.exec(content)) !== null) {
-    const linkableCode = extractLinkableCode(content, match[2]!, match.index, unlinkableFences);
+    const name = exampleFileName(content, match.index);
+    const opensOnlyWithOthers =
+      name !== undefined && (isTemplateFile(match[2]!) || needsItsFolder(name, match[2]!));
+    const linkableCode = opensOnlyWithOthers
+      ? null
+      : extractLinkableCode(content, match[2]!, match.index, unlinkableFences);
     const expectsError = expectsPlaygroundError(content, match.index);
-    const prepared = prepareCandidate(linkableCode, expectsError);
+    const prepared = prepareCandidate(linkableCode, expectsError, pageFiles);
     candidates.push({
       block: match[0],
       offset: match.index,
@@ -767,25 +806,36 @@ async function insertPlaygroundLinks(
   content: string,
   candidates: LinkCandidate[]
 ): Promise<{ content: string; added: number; problems: string[] }> {
-  const compiles = await Promise.all(
+  const runs = await Promise.all(
     candidates.map(async (candidate) =>
-      candidate.preparedFiles === null ? false : compilesInPlayground(candidate.preparedFiles)
+      candidate.preparedFiles === null
+        ? { compiles: false, unboundNames: [] }
+        : runInPlayground(candidate.preparedFiles)
     )
   );
 
   let result = '';
   let cursor = 0;
   let added = 0;
+  const opened: ReadonlyMap<string, string>[] = [];
   const problems: string[] = [];
   for (const [index, candidate] of candidates.entries()) {
     if (candidate.preparedFiles === null) continue;
-    if (candidate.expectsError && compiles[index]) {
+    const { compiles, unboundNames } = runs[index]!;
+    if (candidate.expectsError && compiles) {
       problems.push(
         `line ${candidate.line}: marked ${EXPECT_ERROR_MARKER} but the snippet compiles`
       );
       continue;
     }
-    if (!candidate.expectsError && !compiles[index]) continue;
+    if (!candidate.expectsError && !compiles) continue;
+    if (unboundNames.length > 0) {
+      const slots = unboundNames.map((name) => `{{${name}}}`).join(', ');
+      problems.push(
+        `line ${candidate.line}: the result prints ${slots}. ` +
+          `Mark the file with \`<!-- playground-link-file: NAME.prs -->\` and show the file which gives the value, or use ${SKIP_LINK_MARKER}`
+      );
+    }
     const blockEnd = candidate.offset + candidate.block.length;
     result +=
       content.slice(cursor, blockEnd) +
@@ -795,32 +845,45 @@ async function insertPlaygroundLinks(
       );
     cursor = blockEnd;
     added++;
+    opened.push(candidate.preparedFiles);
+  }
+  // A snippet which does not compile has no badge, so it does not open its files
+  for (const name of unusedTemplates(readExampleFiles(content), opened)) {
+    problems.push(`${name}: no example of the page with a badge imports this file`);
   }
   return { content: result + content.slice(cursor), added, problems };
 }
 
+type LinkChanges = Pick<ProcessResult, 'added' | 'removed' | 'updated'>;
+
 /**
- * Compare regenerated content with the original file and describe the drift.
- * Any difference counts, including stale URLs when the link count is unchanged.
+ * The badges of a page by their place, which is the length of the text before them. Other
+ * badges and white space do not count, so an example has the same place in both versions.
  */
-function buildCheckResult(
-  filePath: string,
-  newContent: string,
-  originalContent: string,
-  added: number,
-  existingLinkCount: number
-): ProcessResult {
-  if (newContent === originalContent) {
-    return { file: filePath, added: 0, removed: 0, updated: 0 };
+function linksByPlace(content: string): Map<number, string> {
+  const links = new Map<number, string>();
+  let place = 0;
+  let cursor = 0;
+  for (const match of content.matchAll(LINK_BLOCK_REGEX)) {
+    place += content.slice(cursor, match.index).replace(/\s+/g, '').length;
+    cursor = match.index + match[0].length;
+    links.set(place, match[0].trim());
   }
-  if (existingLinkCount === 0 && added > 0) {
-    return { file: filePath, added, removed: 0, updated: 0 };
-  }
-  if (added !== existingLinkCount) {
-    return { file: filePath, added: 0, removed: 0, updated: Math.abs(added - existingLinkCount) };
-  }
-  // Equal link counts but different content: stale URLs after example edits.
-  return { file: filePath, added: 0, removed: 0, updated: added };
+  return links;
+}
+
+/** Count the badges which differ. The text of both versions is the same. */
+function countLinkChanges(original: string, next: string): LinkChanges {
+  const before = linksByPlace(original);
+  const after = linksByPlace(next);
+  const added = [...after.keys()].filter((place) => !before.has(place)).length;
+  const removed = [...before.keys()].filter((place) => !after.has(place)).length;
+  const updated = [...after].filter(
+    ([place, link]) => before.has(place) && before.get(place) !== link
+  ).length;
+  // A page where only the white space at a badge differs is out of date too
+  const onlySpace = next !== original && added + removed + updated === 0;
+  return { added, removed, updated: onlySpace ? 1 : updated };
 }
 
 /**
@@ -832,8 +895,6 @@ async function processMarkdownFile(
 ): Promise<ProcessResult> {
   const originalContent = readFileSync(filePath, 'utf-8');
   let content = originalContent;
-  let removed = 0;
-  let updated = 0;
 
   // First, remove all existing playground links
   const withoutLinks = content.replace(LINK_BLOCK_REGEX, '');
@@ -842,9 +903,8 @@ async function processMarkdownFile(
   if (mode === 'clean') {
     if (existingLinkCount > 0) {
       writeFileSync(filePath, withoutLinks);
-      removed = existingLinkCount;
     }
-    return { file: filePath, added: 0, removed, updated: 0 };
+    return { file: filePath, added: 0, removed: existingLinkCount, updated: 0 };
   }
 
   // Work with content without existing links
@@ -853,26 +913,17 @@ async function processMarkdownFile(
   const candidates = collectLinkCandidates(content, unlinkableFences);
   const linked = await insertPlaygroundLinks(content, candidates);
   const newContent = linked.content;
-  let added = linked.added;
 
-  if (mode === 'check') {
-    // In check mode, compare and report differences
-    return {
-      ...buildCheckResult(filePath, newContent, originalContent, added, existingLinkCount),
-      problems: linked.problems,
-    };
-  }
-
-  // Write the updated content
-  if (newContent !== originalContent) {
+  // In check mode, only report the differences
+  if (mode === 'add' && newContent !== originalContent) {
     writeFileSync(filePath, newContent);
-    if (existingLinkCount > 0) {
-      updated = added;
-      added = 0;
-    }
   }
 
-  return { file: filePath, added, removed: 0, updated, problems: linked.problems };
+  return {
+    file: filePath,
+    ...countLinkChanges(originalContent, newContent),
+    problems: linked.problems,
+  };
 }
 
 /**
@@ -912,12 +963,17 @@ function collectDocFiles(rootDir: string): string[] {
   return [...published, join(rootDir, 'README.md')];
 }
 
+interface RunResult {
+  /** Files which changed or have a problem. */
+  results: ProcessResult[];
+  /** Number of files which could not be processed. */
+  failed: number;
+}
+
 /** Per-file changes, keeping files that ended up unchanged out of the report. */
-async function processAll(
-  files: string[],
-  mode: 'add' | 'check' | 'clean'
-): Promise<ProcessResult[]> {
+async function processAll(files: string[], mode: 'add' | 'check' | 'clean'): Promise<RunResult> {
   const results: ProcessResult[] = [];
+  let failed = 0;
   for (const file of files) {
     try {
       const result = await processMarkdownFile(file, mode);
@@ -927,9 +983,10 @@ async function processAll(
       }
     } catch (error) {
       console.error(`Error processing ${file}:`, error);
+      failed++;
     }
   }
-  return results;
+  return { results, failed };
 }
 
 function describeChanges(result: ProcessResult): string {
@@ -947,7 +1004,7 @@ function reportProblems(results: ProcessResult[], rootDir: string): number {
     return 0;
   }
   let count = 0;
-  console.error('Mismatched error badges:');
+  console.error('Badges which do not show what the page says:');
   for (const result of flagged) {
     for (const problem of result.problems ?? []) {
       console.error(`  ${relative(rootDir, result.file)}:${problem}`);
@@ -955,7 +1012,7 @@ function reportProblems(results: ProcessResult[], rootDir: string): number {
     }
   }
   console.error(
-    '\nEither the snippet is not actually wrong, or the marker belongs on a different fence.\n'
+    '\nAn error badge needs a snippet which fails, any other badge a result with all values.\n'
   );
   return count;
 }
@@ -994,23 +1051,22 @@ async function main(): Promise<void> {
   console.log(`\n🎮 Playground Links - Mode: ${mode.toUpperCase()}\n`);
 
   const files = collectDocFiles(rootDir);
-  const results = await processAll(files, mode);
+  const { results, failed } = await processAll(files, mode);
   const changed = results.filter(
     (result) => result.added > 0 || result.removed > 0 || result.updated > 0
   );
-
-  if (results.length === 0) {
-    console.log('✅ No changes needed.\n');
-    return;
-  }
 
   if (changed.length > 0) {
     reportResults(changed, files.length, rootDir);
   }
 
-  // A mismatched error badge is wrong in every mode, so it fails the run even
-  // when the committed links are otherwise up to date.
-  if (reportProblems(results, rootDir) > 0) {
+  // A badge which does not keep its promise is wrong in every mode, so it fails the run even
+  // when the committed links are otherwise up to date. So does a page which was not processed.
+  const problems = reportProblems(results, rootDir);
+  if (failed > 0) {
+    console.error(`❌ Pages which could not be processed: ${failed}. See the errors above.\n`);
+  }
+  if (problems > 0 || failed > 0) {
     process.exit(1);
   }
 
