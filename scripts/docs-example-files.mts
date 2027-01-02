@@ -1,5 +1,7 @@
 // Examples which need a second file, shared by the playground links and the docs check.
 
+import { posix } from 'node:path';
+import { getInlineUses, splitImportVersion } from '../packages/core/src/index.js';
 import { parse } from '../packages/parser/src/index.js';
 import { CODE_BLOCK_REGEX } from './docs-fences.mjs';
 
@@ -50,6 +52,53 @@ export function fileForImport(
   const params = parse(code).ast?.meta?.params ?? [];
   const needsValue = params.some((param) => !param.optional && param.defaultValue === undefined);
   return needsValue ? undefined : code;
+}
+
+interface FileImport {
+  name: string;
+  givesValues: boolean;
+}
+
+/** The files which a file imports. A relative path starts at the folder of the file. */
+function importsOf(name: string, code: string): FileImport[] {
+  const ast = parse(code).ast;
+  if (!ast) return [];
+  const declarations = [
+    ...(ast.inherit ? [ast.inherit] : []),
+    ...ast.uses,
+    ...ast.blocks.flatMap((block) => getInlineUses(block)),
+  ];
+  return declarations.map(({ path, params }) => {
+    const target = path.isRelative
+      ? posix.join(posix.dirname(name), path.raw)
+      : splitImportVersion(path.raw).path;
+    return {
+      name: /\.(?:prs|md)$/.test(target) ? target : `${target}.prs`,
+      givesValues: (params?.length ?? 0) > 0,
+    };
+  });
+}
+
+/**
+ * Add the marked files which the marked files import, over any number of levels.
+ * A file is read once, so files which import each other are no problem.
+ */
+export function withNestedFiles(
+  imported: ReadonlyMap<string, string>,
+  pageFiles: ReadonlyMap<string, string>
+): Map<string, string> {
+  const files = new Map(imported);
+  // A placeholder has the name of a marked file, but not its text
+  const open = [...files].filter(([name, code]) => pageFiles.get(name) === code);
+  for (const [name, code] of open) {
+    for (const nested of importsOf(name, code)) {
+      const text = fileForImport(pageFiles, nested.name, nested.givesValues);
+      if (text === undefined || files.get(nested.name) === text) continue;
+      files.set(nested.name, text);
+      open.push([nested.name, text]);
+    }
+  }
+  return files;
 }
 
 /**

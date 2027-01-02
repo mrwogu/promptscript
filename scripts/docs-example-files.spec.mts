@@ -6,6 +6,7 @@ import {
   isTemplateFile,
   readExampleFiles,
   unusedTemplates,
+  withNestedFiles,
 } from './docs-example-files.mjs';
 
 const FENCE = '```';
@@ -77,6 +78,82 @@ describe('files with params', () => {
       'required.prs',
     ]);
     expect(unusedTemplates(page, [new Map([['required.prs', required]])])).toEqual([]);
+  });
+});
+
+describe('withNestedFiles', () => {
+  const rules = `${META}  params: {\n    port: number\n  }\n}`;
+
+  /** All files of the page with the files which its entry imports. */
+  function nested(page: Record<string, string>, imported: string[]): string[] {
+    const pageFiles = new Map(Object.entries(page));
+    const start = new Map(imported.map((name) => [name, pageFiles.get(name)!]));
+    return [...withNestedFiles(start, pageFiles).keys()];
+  }
+
+  it.each([
+    ['@inherit ./rules(port: 1)'],
+    ['@use ./rules.prs(port: 1)'],
+    ['@skills {\n  a: { description: "a" }\n  @use ./rules(port: 1)\n}'],
+  ])('adds the file of %j', (line) => {
+    const page = { 'base.prs': `${META}}\n${line}`, 'rules.prs': rules, 'other.prs': META };
+
+    expect(nested(page, ['base.prs'])).toEqual(['base.prs', 'rules.prs']);
+  });
+
+  it('follows more levels and stops at a cycle', () => {
+    const page = {
+      'a.prs': `${META}}\n@use ./b`,
+      'b.prs': `${META}}\n@use ./c`,
+      'c.prs': `${META}}\n@use ./a\n@use ./c`,
+    };
+
+    expect(nested(page, ['a.prs'])).toEqual(['a.prs', 'b.prs', 'c.prs']);
+  });
+
+  it('starts a relative path at the folder of the file and drops a version', () => {
+    const page = {
+      'phases/a.prs': `${META}}\n@use ./b\n@use ../c\n@use @stacks/app@1.0.0`,
+      'phases/b.prs': META,
+      'c.prs': META,
+      '@stacks/app.prs': META,
+      'b.prs': META,
+    };
+
+    expect(nested(page, ['phases/a.prs'])).toEqual([
+      'phases/a.prs',
+      'phases/b.prs',
+      'c.prs',
+      '@stacks/app.prs',
+    ]);
+  });
+
+  it('leaves out a file which misses a value', () => {
+    const page = { 'base.prs': `${META}}\n@use ./rules`, 'rules.prs': rules };
+
+    expect(nested(page, ['base.prs'])).toEqual(['base.prs']);
+  });
+
+  it('takes the real file in place of a placeholder, but does not read a placeholder', () => {
+    const base = `${META}}\n@use ./rules(port: 1)`;
+    const pageFiles = new Map([
+      ['base.prs', base],
+      ['rules.prs', rules],
+    ]);
+
+    const replaced = new Map([
+      ['rules.prs', 'placeholder'],
+      ['base.prs', base],
+    ]);
+
+    expect(withNestedFiles(replaced, pageFiles).get('rules.prs')).toBe(rules);
+    expect([...withNestedFiles(new Map([['base.prs', 'placeholder']]), pageFiles)]).toEqual([
+      ['base.prs', 'placeholder'],
+    ]);
+  });
+
+  it('adds nothing for a file which does not parse', () => {
+    expect(nested({ 'base.prs': '@meta {' }, ['base.prs'])).toEqual(['base.prs']);
   });
 });
 

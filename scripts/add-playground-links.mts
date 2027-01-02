@@ -8,8 +8,9 @@
  * an error gets no badge.
  *
  * An example which needs a second file of the same page takes it from the fence
- * marked with `<!-- playground-link-file: base.prs -->`. A marked file with
- * `params` gets no badge, because only the file which uses it has the values.
+ * marked with `<!-- playground-link-file: base.prs -->`, and also the marked files
+ * which that file imports. A marked file with `params` gets no badge, because only
+ * the file which uses it has the values.
  *
  * Usage:
  *   pnpm playground:links          # Add links to all docs
@@ -34,6 +35,7 @@ import {
   isTemplateFile,
   readExampleFiles,
   unusedTemplates,
+  withNestedFiles,
 } from './docs-example-files.mjs';
 import { CODE_BLOCK_REGEX } from './docs-fences.mjs';
 
@@ -430,8 +432,9 @@ function prepareCodeForPlayground(
 ): PreparedSnippet {
   const supplied = supplyUnresolvedImports(code, pageFiles);
   const files = new Map<string, string>([[PLAYGROUND_ENTRY, withPlaygroundMeta(supplied.code)]]);
-  for (const [path, content] of supplied.stubs) {
-    files.set(path, content);
+  for (const [path, content] of withNestedFiles(supplied.stubs, pageFiles)) {
+    // A marked file with the name of the entry must not take its place
+    if (!files.has(path)) files.set(path, content);
   }
   return {
     files,
@@ -964,12 +967,17 @@ function collectDocFiles(rootDir: string): string[] {
   return [...published, join(rootDir, 'README.md')];
 }
 
+interface RunResult {
+  /** Files which changed or have a problem. */
+  results: ProcessResult[];
+  /** Number of files which could not be processed. */
+  failed: number;
+}
+
 /** Per-file changes, keeping files that ended up unchanged out of the report. */
-async function processAll(
-  files: string[],
-  mode: 'add' | 'check' | 'clean'
-): Promise<ProcessResult[]> {
+async function processAll(files: string[], mode: 'add' | 'check' | 'clean'): Promise<RunResult> {
   const results: ProcessResult[] = [];
+  let failed = 0;
   for (const file of files) {
     try {
       const result = await processMarkdownFile(file, mode);
@@ -979,9 +987,10 @@ async function processAll(
       }
     } catch (error) {
       console.error(`Error processing ${file}:`, error);
+      failed++;
     }
   }
-  return results;
+  return { results, failed };
 }
 
 function describeChanges(result: ProcessResult): string {
@@ -1046,23 +1055,22 @@ async function main(): Promise<void> {
   console.log(`\n🎮 Playground Links - Mode: ${mode.toUpperCase()}\n`);
 
   const files = collectDocFiles(rootDir);
-  const results = await processAll(files, mode);
+  const { results, failed } = await processAll(files, mode);
   const changed = results.filter(
     (result) => result.added > 0 || result.removed > 0 || result.updated > 0
   );
-
-  if (results.length === 0) {
-    console.log('✅ No changes needed.\n');
-    return;
-  }
 
   if (changed.length > 0) {
     reportResults(changed, files.length, rootDir);
   }
 
   // A badge which does not keep its promise is wrong in every mode, so it fails the run even
-  // when the committed links are otherwise up to date.
-  if (reportProblems(results, rootDir) > 0) {
+  // when the committed links are otherwise up to date. So does a page which was not processed.
+  const problems = reportProblems(results, rootDir);
+  if (failed > 0) {
+    console.error(`❌ Pages which could not be processed: ${failed}. See the errors above.\n`);
+  }
+  if (problems > 0 || failed > 0) {
     process.exit(1);
   }
 
