@@ -62,7 +62,7 @@ describe('blockTextParts', () => {
       ]),
       [
         ['- a:', 4],
-        ['{"b":1}', 4],
+        ['b: 1', 4],
       ],
     ],
     [
@@ -73,10 +73,8 @@ describe('blockTextParts', () => {
       ]),
       [
         ['- a:', 2],
-        ['["x"', 3],
-        [',"y"', 4],
-        ['- b:', 5],
-        ['[]', 5],
+        ['x', 3],
+        ['y', 4],
       ],
     ],
     [
@@ -86,18 +84,34 @@ describe('blockTextParts', () => {
         field('items', scalar(2)),
       ]),
       [
-        ['- items:', 2],
-        ['["D"', 3],
-        [',"I"', 2],
+        ['-', 3],
+        ['D', 3],
+        ['-', 2],
+        ['I', 2],
       ],
     ],
     [
       'only dash entries',
       block({ type: 'ObjectContent', properties: { items: ['D', 'E'] } }, [dash(3), dash(4)]),
       [
-        ['- items:', 3],
-        ['["D"', 3],
-        [',"E"', 4],
+        ['-', 3],
+        ['D', 3],
+        ['-', 4],
+        ['E', 4],
+      ],
+    ],
+    [
+      'an entry of two lines and a list with one',
+      block({ type: 'ObjectContent', properties: { a: ['x\ny', 'z'], items: ['D\nE'] } }, [
+        field('a', list(2, 3, 4)),
+        dash(5),
+      ]),
+      [
+        ['- a:', 2],
+        [String.raw`"x\ny"`, 3],
+        ['"z"', 4],
+        ['-', 5],
+        ['D\n  E', 5],
       ],
     ],
     [
@@ -115,8 +129,8 @@ describe('blockTextParts', () => {
       block({ type: 'ObjectContent', properties: { a: ['x', 'y'] } }),
       [
         ['- a:', 1],
-        ['["x"', 1],
-        [',"y"', 1],
+        ['x', 1],
+        ['y', 1],
       ],
     ],
     ['a text without fields', block({ type: 'MixedContent', properties: {} }), []],

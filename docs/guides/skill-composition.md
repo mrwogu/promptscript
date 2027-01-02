@@ -124,6 +124,7 @@ A sub-skill is a standard `.prs` file with a `@skills` block. It can also includ
 <!-- playground-link-end -->
 
 When this sub-skill is composed, its `@knowledge` and `@restrictions` appear under the phase's section header in the flattened output.
+Each entry of a list is a line of its own, and a list or a map in a field is one line, for example `- cpu: 80, 90`.
 
 ## `@use` Syntax Inside Skills
 

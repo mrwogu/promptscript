@@ -52,9 +52,9 @@ describe('blockContentText', () => {
     [
       'fields',
       block({ type: 'ObjectContent', properties: { a: 'A', b: text('B'), c: { d: text('D') } } }),
-      '- a: A\n- b: B\n- c: {"d":"D"}',
+      '- a: A\n- b: B\n- c: d: D',
     ],
-    ['a list', block({ type: 'ArrayContent', elements: ['a', { b: 1 }] }), '- a\n- {"b":1}'],
+    ['a list', block({ type: 'ArrayContent', elements: ['a', { b: 1 }] }), '- a\n- b: 1'],
     [
       'a text with fields',
       block({ type: 'MixedContent', text: text('T\n'), properties: { a: 'A' } }),
@@ -68,7 +68,48 @@ describe('blockContentText', () => {
     [
       'dash entries next to a field "items"',
       block({ type: 'ObjectContent', properties: { items: ['I'] }, listItems: [text('D')] }),
-      '- items: ["D","I"]',
+      '- D\n- I',
+    ],
+    [
+      'lists and maps in each other',
+      block({
+        type: 'ObjectContent',
+        properties: {
+          a: ['x', text('y')],
+          b: [['x', 'y'], ['z']],
+          c: [{ d: 'D', e: ['x', 'y'] }, { d: null }],
+          f: { g: { h: true, i: 2 } },
+        },
+      }),
+      '- a: x, y\n- b: x, y, z\n- c: d: D, e: x, y, d: \n- f: g: h: true, i: 2',
+    ],
+    [
+      'maps and lists as entries',
+      block({ type: 'ObjectContent', properties: { items: [{ a: 1, b: 'B' }, ['x', 'y']] } }),
+      '- a: 1, b: B\n- x, y',
+    ],
+    [
+      'an entry of two lines',
+      block({ type: 'ObjectContent', properties: { items: [text('T\nU'), 'V'] } }),
+      '- T\n  U\n- V',
+    ],
+    [
+      'a list with a text of two lines',
+      block({ type: 'ObjectContent', properties: { a: ['T\nU', 'V'], b: { c: 'T\nU' } } }),
+      '- a: ["T\\nU","V"]\n- b: {"c":"T\\nU"}',
+    ],
+    [
+      'single values',
+      block({
+        type: 'ObjectContent',
+        properties: { a: true, b: false, c: 1, d: null, items: 'I' },
+      }),
+      '- a: true\n- b: false\n- c: 1\n- d: null\n- items: I',
+    ],
+    [
+      'no line for an empty list or map',
+      block({ type: 'ObjectContent', properties: { items: [], a: [], b: {}, c: 'C' } }),
+      '- c: C',
     ],
     ['a text alone', block({ type: 'MixedContent', text: text('T'), properties: {} }), 'T'],
     ['fields without a text', block({ type: 'MixedContent', properties: {} }), undefined],
