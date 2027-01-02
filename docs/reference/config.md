@@ -1676,6 +1676,23 @@ escaped). With `postFormat: false` neither happens, so skill, agent, command and
 resource files such as templates, references and scripts are never reformatted,
 with or without this option.
 
+#### Code blocks
+
+The code inside of a code block is not reformatted. A Helm line such as
+`image: {{ .Values.image }}` in a yaml block, or a wrong example which is there
+on purpose, stays as you typed it. The front matter and the text around the code
+are still formatted.
+
+Prettier formats code inside of Markdown by default. So if you run
+`prettier --check` or a pre-commit `prettier --write` over generated files, put
+them into `.prettierignore`, or set
+[`embeddedLanguageFormatting`](https://prettier.io/docs/options#embedded-language-formatting)
+in your Prettier config. A value in your config wins: with `"auto"` the code is
+formatted, and with `"off"` the front matter is not formatted either.
+
+After an update from an older version, files with code blocks can change once,
+and `prs compile --check` fails until you run `prs compile` again.
+
 ### universalDir
 
 Configures the universal directory for auto-discovering skills and commands. Skills are discovered from `<universalDir>/skills/` and commands from `<universalDir>/commands/`.

@@ -1,5 +1,5 @@
 ---
-# promptscript-generated: 2026-11-03T08:28:12.313Z | source: .promptscript/project.prs | target: github
+# promptscript-generated: 2027-01-02T15:49:16.543Z | source: .promptscript/project.prs | target: github
 name: skill-creator
 description: Create new skills, modify and improve existing skills, and measure skill performance. Use when users want to create a skill from scratch, edit, or optimize an existing skill, run evals to test a skill, benchmark skill performance with variance analysis, or optimize a skill's description for better triggering accuracy.
 ---
@@ -125,15 +125,10 @@ Prefer using the imperative form in instructions.
 
 ```markdown
 ## Report structure
-
 ALWAYS use this exact template:
-
 # [Title]
-
 ## Executive summary
-
 ## Key findings
-
 ## Recommendations
 ```
 
@@ -141,7 +136,6 @@ ALWAYS use this exact template:
 
 ```markdown
 ## Commit message format
-
 **Example 1:**
 Input: Added user authentication with JWT tokens
 Output: feat(auth): implement JWT-based authentication
@@ -290,13 +284,9 @@ When the user tells you they're done, read `feedback.json`:
 ```json
 {
   "reviews": [
-    {
-      "run_id": "eval-0-with_skill",
-      "feedback": "the chart is missing axis labels",
-      "timestamp": "..."
-    },
-    { "run_id": "eval-1-with_skill", "feedback": "", "timestamp": "..." },
-    { "run_id": "eval-2-with_skill", "feedback": "perfect, love this", "timestamp": "..." }
+    {"run_id": "eval-0-with_skill", "feedback": "the chart is missing axis labels", "timestamp": "..."},
+    {"run_id": "eval-1-with_skill", "feedback": "", "timestamp": "..."},
+    {"run_id": "eval-2-with_skill", "feedback": "perfect, love this", "timestamp": "..."}
   ],
   "status": "complete"
 }
@@ -364,8 +354,8 @@ Create 20 eval queries — a mix of should-trigger and should-not-trigger. Save 
 
 ```json
 [
-  { "query": "the user prompt", "should_trigger": true },
-  { "query": "another prompt", "should_trigger": false }
+  {"query": "the user prompt", "should_trigger": true},
+  {"query": "another prompt", "should_trigger": false}
 ]
 ```
 

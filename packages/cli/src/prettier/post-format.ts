@@ -91,7 +91,7 @@ async function formatOutput(
   }
 
   try {
-    const formatted = await prettier.format(protectGlobAsterisks(output.content), {
+    const formatted = await formatMarkdown(prettier, protectGlobAsterisks(output.content), {
       ...(config ?? {}),
       filepath: absPath,
       parser: 'markdown',
@@ -105,6 +105,29 @@ async function formatOutput(
     logger.verbose(warning);
   }
   return warnings;
+}
+
+/**
+ * Code in the body stays as the author wrote it: Prettier reads `{{ x }}` of a template as a YAML
+ * mapping, and it rewrites a script which shows a mistake on purpose. The formatters write the
+ * front matter, so it is still formatted. `embeddedLanguageFormatting` of the project wins.
+ */
+async function formatMarkdown(
+  prettier: typeof import('prettier'),
+  content: string,
+  options: import('prettier').Options
+): Promise<string> {
+  const close = '\n---\n';
+  const end = content.startsWith('---\n') ? content.indexOf(close, 3) : -1;
+  const frontMatter = end === -1 ? '' : content.slice(0, end + close.length);
+  const body = content.slice(frontMatter.length);
+
+  const parts: string[] = [];
+  if (frontMatter) parts.push(await prettier.format(frontMatter, options));
+  if (body.trim()) {
+    parts.push(await prettier.format(body, { embeddedLanguageFormatting: 'off', ...options }));
+  }
+  return parts.join('\n');
 }
 
 /**
