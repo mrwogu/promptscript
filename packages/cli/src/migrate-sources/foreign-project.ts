@@ -80,8 +80,20 @@ export interface ForeignProject {
   sharedOutputs: SharedOutput[];
   /** What is changed or left out, for the user to read */
   notes: string[];
-  /** What to do after the first compile */
-  nextSteps: string[];
+  steps: ForeignSteps;
+}
+
+/** What to do after the migration, beside the checks and the first compile. */
+export interface ForeignSteps {
+  /** Files to look at before something replaces them */
+  ownText: string[];
+  /** What else has to happen before the first compile */
+  beforeCompile: string[];
+  /** Whether only a compile with `--force` replaces the files of the tool */
+  needsForce: boolean;
+  afterCompile: string[];
+  /** What to delete at the very end, none when nothing was read */
+  sources?: string;
 }
 
 export type SharedOutput = 'AGENTS.md' | '.agents/skills';
@@ -158,7 +170,7 @@ export function linkedProject(toolName: string, dir: string): ForeignSource {
         oldFiles: [],
         sharedOutputs: [],
         notes: [],
-        nextSteps: [],
+        steps: { ownText: [], beforeCompile: [], needsForce: false, afterCompile: [] },
       }),
   };
 }
@@ -469,7 +481,37 @@ export function printForeignNotes({ notes }: { notes: string[] }): void {
   printWarnings(notes);
 }
 
-export function printForeignSteps(project: ForeignProject): void {
-  ConsoleOutput.newline();
-  for (const step of project.nextSteps) ConsoleOutput.info(stripControlCharacters(step));
+/**
+ * The steps from the migration to the first compile and after it. Own text comes first, because a
+ * revert and a compile can replace it, and the sources go last.
+ *
+ * @param hasOldFiles - Whether files of the tool are there which can have own text
+ * @param compile - The command which compiles the project
+ */
+export function compileSteps(
+  project: ForeignProject | undefined,
+  hasOldFiles: boolean,
+  compile = 'prs compile'
+): string[] {
+  if (!project) return [`Run: ${compile}`];
+  const { toolName, folder, steps } = project;
+  const question =
+    `Did you add own text to a file which ${toolName} wrote? Import it first: ` +
+    'prs import <file>';
+  return [
+    ...(hasOldFiles ? [question] : []),
+    ...steps.ownText,
+    ...(steps.sources ? [`Move what you still need out of ${folder}/`] : []),
+    ...steps.beforeCompile,
+    // Without the flag a compile stops at a file which nobody has looked at
+    `Run: ${compile}${steps.needsForce && hasOldFiles ? ' --force' : ''}`,
+    ...steps.afterCompile,
+    ...(steps.sources ? [`Delete ${steps.sources} when the compiled files are right`] : []),
+  ];
+}
+
+export function printSteps(steps: readonly string[]): void {
+  for (const [index, step] of steps.entries()) {
+    ConsoleOutput.muted(`${index + 1}. ${stripControlCharacters(step)}`);
+  }
 }

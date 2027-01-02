@@ -158,15 +158,48 @@ export async function onCurrentFiles(
   return planned;
 }
 
+async function migratedFiles(services: CliServices): Promise<string[]> {
+  return services.fs.existsSync(MIGRATED_DIR)
+    ? (await listFiles(MIGRATED_DIR, services)).files
+    : [];
+}
+
+/** Say what an earlier migration wrote, when there is nothing new. Most of it is still in use. */
+export async function earlierNotes(
+  entryPaths: () => Promise<readonly string[]>,
+  services: CliServices
+): Promise<string[]> {
+  const files = await migratedFiles(services);
+  if (files.length === 0) return [];
+  const reached = new Set(await entryPaths());
+  for (const from of reached) {
+    if (!services.fs.existsSync(from)) continue;
+    const { uses } = readImports(await services.fs.readFile(from, 'utf-8'), from);
+    const paths = new Set(uses.map(({ path }) => path.replace(/\.prs$/, '')));
+    for (const file of files) if (paths.has(toUsePath(from, file))) reached.add(file);
+  }
+  const used = files.filter((file) => reached.has(file));
+  const unused = files.filter((file) => !reached.has(file));
+  return [
+    ...(used.length > 0
+      ? [`An earlier migration wrote these files, and your project uses them: ${used.join(', ')}.`]
+      : []),
+    ...(unused.length > 0
+      ? [
+          `An earlier migration wrote these files, and no entry file uses them: ${unused.join(', ')}. ` +
+            'Delete them when you do not need them.',
+        ]
+      : []),
+  ];
+}
+
 /** Name the files in the folder of a migration which this run did not write. */
 export async function staleNotes(
   writes: readonly { path: string }[],
   services: CliServices
 ): Promise<string[]> {
-  if (!services.fs.existsSync(MIGRATED_DIR)) return [];
   const written = new Set(writes.map(({ path }) => path));
-  const { files } = await listFiles(MIGRATED_DIR, services);
-  const stale = files.filter((file) => !written.has(file));
+  const stale = (await migratedFiles(services)).filter((file) => !written.has(file));
   if (stale.length === 0) return [];
   return [
     `This run did not write these files, so they stay as they are: ${stale.join(', ')}. ` +

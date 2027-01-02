@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { resolve } from 'node:path';
-import { importFile } from '../importer.js';
+import { importContent, importFile } from '../importer.js';
 
 const fixturesDir = resolve(__dirname, 'fixtures');
 
@@ -59,6 +59,18 @@ describe('importFile', () => {
       const { rmdirSync } = await import('fs');
       rmdirSync(tmpdir);
     }
+  });
+
+  it('names the sections with a low score, each with its warning', () => {
+    const { lowConfidence, warnings } = importContent(
+      'You are a dev.\n\n## Style\n\nUse tabs.\n',
+      'CLAUDE.md'
+    );
+
+    expect(lowConfidence).toEqual([
+      { heading: 'Style', warning: expect.stringContaining('"Style" (30%)') },
+    ]);
+    expect(warnings).toEqual(lowConfidence.map(({ warning }) => warning));
   });
 
   it('generates yaml config string', async () => {

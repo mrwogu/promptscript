@@ -20,6 +20,13 @@ export interface ImportResult {
   sections: ScoredSection[];
   totalConfidence: number;
   warnings: string[];
+  /** The sections under 50%, each with its text in `warnings`. */
+  lowConfidence: LowConfidence[];
+}
+
+export interface LowConfidence {
+  heading: string;
+  warning: string;
 }
 
 export async function importFile(
@@ -60,14 +67,15 @@ export function importContent(
   const yamlConfig = generateYamlConfig(projectName, format);
 
   const warnings: string[] = [];
+  const lowConfidence: LowConfidence[] = [];
   for (const section of sections) {
     const dropped = (section.metadata?.['warnings'] as string[] | undefined) ?? [];
     warnings.push(...dropped.map((warning) => `${filepath}: ${warning}`));
 
     if (section.confidence < 0.5) {
-      warnings.push(
-        `Low confidence for "${section.heading}" (${Math.round(section.confidence * 100)}%) — review suggested`
-      );
+      const warning = `Low confidence for "${section.heading}" (${Math.round(section.confidence * 100)}%) — review suggested`;
+      warnings.push(warning);
+      lowConfidence.push({ heading: section.heading, warning });
     }
   }
 
@@ -77,6 +85,7 @@ export function importContent(
     sections,
     totalConfidence,
     warnings,
+    lowConfidence,
   };
 }
 

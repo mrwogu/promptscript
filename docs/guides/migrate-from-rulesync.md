@@ -22,6 +22,8 @@ prs validate --strict
 prs compile --force
 ```
 
+The command ends with these steps as a numbered list, and leaves out those which your project does not need.
+
 Look for [own text in the files which rulesync wrote](#files-which-rulesync-wrote) before you use
 `--force`, because it replaces them. Commit your work too, so that `git diff` shows what is different.
 Git has no copy of a file which it ignores or does not track, and the block of rulesync in `.gitignore`
@@ -280,6 +282,9 @@ replaces keeps its own `@use` lines. A warning names an `@use` inside a block wh
 A last warning names the files in `.promptscript/migrated/` which this run did not write, for example
 because their rule is gone. They stay as they are. Delete them and their `@use` line when you do not
 need them. With `--files` there is no such warning.
+
+When there is nothing new, for example after you have deleted `.rulesync/`, the command says so and names
+the files of the earlier migration. Keep those which your project uses, because they have your rules now.
 
 When a rule file is gone, or with `--files`, a kept `@use` line can move to the end of its file, so the
 next run can ask for `--force` once although no text has changed.

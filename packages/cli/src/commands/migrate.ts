@@ -31,7 +31,8 @@ import {
 } from '../utils/write-plan.js';
 import {
   printForeignNotes,
-  printForeignSteps,
+  compileSteps,
+  printSteps,
   printWarnings,
   printWarningsWithLines,
   printRulesOnly,
@@ -46,6 +47,7 @@ import {
 import { filesOfBlocks, withoutOwnEntries } from '../migrate-sources/foreign-blocks.js';
 import {
   blockFiles,
+  earlierNotes,
   markedMigration,
   newEntry,
   onCurrentFiles,
@@ -71,7 +73,12 @@ import {
   withoutOffKinds,
   withoutUnlimitedAgents,
 } from '../migrate-sources/foreign-targets.js';
-import { folderMentions, oldFileSteps, rulesInMainFile } from '../migrate-sources/old-files.js';
+import {
+  addOldFileSteps,
+  folderMentions,
+  hasOldFiles,
+  rulesInMainFile,
+} from '../migrate-sources/old-files.js';
 import { permissionWarnings } from '../migrate-sources/foreign-permissions.js';
 import { defaultTargets, getSkillWrites, initCommand, selectMigrationStrategy } from './init.js';
 import { stripControlCharacters } from './release/git.js';
@@ -79,6 +86,7 @@ import { CONFIG_FILES } from '../config/loader.js';
 import { loadUserAndSystemConfig } from '../config/user-config.js';
 import { parseConfigYaml } from '../config/env-yaml.js';
 import { assertCompleteImport } from '../utils/import-result.js';
+import { fileWithBlock, otherWarnings, printTextSections } from '../utils/import-report.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
 import { isTargetConfig, parseTargetEntries, type ParsedTarget } from '../utils/target-config.js';
 import { scopedRuleWarning } from '../utils/scoped-rules.js';
@@ -140,8 +148,15 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
       );
       if (!foreign || !project || !hasExtras(project)) {
         if (foreign && project) [foreign, project].forEach(printForeignNotes);
-        if (isWhole && !options.llm) printWarnings(await staleNotes([], services));
-        ConsoleOutput.info('No migration candidates found. No files changed.');
+        const entries = async (): Promise<string[]> =>
+          configPath
+            ? getMigrationEntryPaths(await readProjectConfig(configPath, services))
+            : ['.promptscript/project.prs'];
+        const notes = isWhole && !options.llm ? await earlierNotes(entries, services) : [];
+        ConsoleOutput.info(
+          `${notes.length > 0 ? 'Nothing new to migrate' : 'No migration candidates found'}. No files changed.`
+        );
+        for (const note of notes) ConsoleOutput.info(stripControlCharacters(note));
         return;
       }
     }
@@ -283,11 +298,13 @@ async function runMigrateCommand(options: MigrateOptions, services: CliServices)
 
     ConsoleOutput.newline();
     const { validate, compile } = nextCommands(config, entryPaths);
-    ConsoleOutput.muted(`Run: ${validate} --strict`);
-    ConsoleOutput.muted(`Run: ${compile} --dry-run`);
+    const checks = [`Run: ${validate} --strict`, `Run: ${compile} --dry-run`];
     if (project) {
-      const nextSteps = project.nextSteps.map((step) => step.replaceAll('prs compile', compile));
-      printForeignSteps({ ...project, nextSteps });
+      const isOld = hasOldFiles(project, detection.outputs, services);
+      ConsoleOutput.stats('Next steps:');
+      printSteps([...checks, ...compileSteps(project, isOld, compile)]);
+    } else {
+      for (const check of checks) ConsoleOutput.muted(check);
     }
   } catch (error) {
     if (error instanceof Error && error.name === 'ExitPromptError') {
@@ -521,7 +538,7 @@ async function createStaticMigrationWrites(
     candidates.length > 0
       ? await importedRules(candidates, config, targets, context, services)
       : { rules: [], inMainFile: [] };
-  foreign?.nextSteps.push(...oldFileSteps(foreign, targets, inMainFile));
+  if (foreign) addOldFileSteps(foreign, targets, inMainFile);
   const files = [...rules, ...blocks];
   const hasTargetLists = foreign?.hasTargetLists === true && copies.length > 0;
   const copiesSyntax = syntaxOfCopies(copies.map(({ path }) => path));
@@ -665,9 +682,12 @@ async function importedRules(
   assertCompleteImport(result, candidates.length);
   printWarnings([
     ...movedNotes(blockFor, facts),
-    ...result.warnings,
+    ...otherWarnings(result.warnings, result.perFileReports),
     ...scopedRuleWarning(result.scopedRules, services.cwd, targets),
   ]);
+  const block = blockFor['context'] ?? 'context';
+  const path = `${MIGRATED_DIR}/${fileWithBlock(result.files, block)}`;
+  printTextSections(result.perFileReports, { block, path });
   if (!result.files.get('project.prs')) {
     throw new Error('Importer did not produce a project entry file');
   }

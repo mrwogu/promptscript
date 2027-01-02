@@ -1,7 +1,7 @@
 import { basename, resolve } from 'node:path';
 import type { ScoredSection } from './confidence.js';
 import { stripImportedReferences } from './file-references.js';
-import { importContent, readInstructionFile } from './importer.js';
+import { importContent, readInstructionFile, type LowConfidence } from './importer.js';
 import { mergeSections, type SourcedSection } from './merger.js';
 import { emitModularFiles, type ModularEmitOptions } from './emitter.js';
 
@@ -21,6 +21,8 @@ export interface FileReport {
   pointsTo?: string[];
   /** Set when the file has frontmatter and no text, so there is nothing to import. */
   empty?: boolean;
+  /** The sections under 50%, each with its text in the warnings of the result. */
+  lowConfidence?: LowConfidence[];
 }
 
 export interface MultiImportResult {
@@ -124,6 +126,7 @@ function importSource(
       sectionCount: sections.length,
       confidence: result.totalConfidence,
       ...(result.sections.length === 0 && { empty: true }),
+      ...(result.lowConfidence.length > 0 && { lowConfidence: result.lowConfidence }),
     },
     warnings: [...lostHeadingWarnings(filePath, emptied), ...result.warnings],
   };

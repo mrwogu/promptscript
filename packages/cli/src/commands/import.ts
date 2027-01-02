@@ -1,4 +1,4 @@
-import { resolve, join } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { writeFileSync, mkdirSync, existsSync, lstatSync } from 'node:fs';
 import { stat, readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
 import {
@@ -11,8 +11,9 @@ import { emitPrs, importFile, validateRoundtrip } from '@promptscript/importer';
 import type { DetectedFormat, ScoredSection } from '@promptscript/importer';
 import { assertWriteStaysInProject } from '@promptscript/resolver';
 import { findConfigFile, loadConfig } from '../config/loader.js';
-import { createSpinner, ConsoleOutput } from '../output/console.js';
+import { createSpinner, ConsoleOutput, isVerbose } from '../output/console.js';
 import { getEffectiveEntryPaths } from '../utils/build-profile.js';
+import { counted, otherWarnings, printTextSections } from '../utils/import-report.js';
 import { readDeclaredSyntax } from '../utils/declared-syntax.js';
 import { scopedRuleWarning, scopedRulesOf, type ScopedRule } from '../utils/scoped-rules.js';
 
@@ -41,6 +42,12 @@ export async function importDirectory(
   }
 
   return emitPrs(sections, { projectName: 'instructions' });
+}
+
+/** Where the text goes, as the user would type it. */
+function shownPath(options: ImportCommandOptions): string {
+  const path = resolve(options.output ?? '.promptscript', 'imported.prs');
+  return relative(process.cwd(), path).replaceAll('\\', '/');
 }
 
 export interface ImportCommandOptions {
@@ -157,17 +164,19 @@ export async function importCommand(file: string, options: ImportCommandOptions)
       dryRun: options.dryRun,
     });
 
-    spinner.succeed(`Imported ${result.sections.length} sections`);
+    spinner.succeed(`Imported ${counted(result.sections.length, 'section')}`);
 
-    // Show confidence summary
-    const pct = Math.round(result.totalConfidence * 100);
-    ConsoleOutput.info(`Overall confidence: ${pct}%`);
+    if (isVerbose()) {
+      ConsoleOutput.info(`Overall confidence: ${Math.round(result.totalConfidence * 100)}%`);
+    }
 
-    // Show warnings
+    const { sections, lowConfidence } = result;
+    const report = { file: filepath, sectionCount: sections.length, lowConfidence };
     printWarnings([
-      ...result.warnings,
+      ...otherWarnings(result.warnings, [report]),
       ...scopedRuleWarning(scopedRulesOf(result.sections, filepath), process.cwd()),
     ]);
+    printTextSections([report], { block: 'context', path: shownPath(options) });
 
     if (options.dryRun) {
       ConsoleOutput.newline();

@@ -164,6 +164,10 @@ Each section receives a confidence score:
 - **MEDIUM (50-80%)** - Ambiguous patterns requiring review
 - **LOW (<50%)** - No clear match, classified as `@context`
 
+The command prints one line with the number of LOW sections and the file to look at. No text of them is
+lost. Move a list of rules to `@standards` if you like. With `prs --verbose import` you also see their
+headings and the scores.
+
 Sections below HIGH confidence include `# REVIEW:` comments in the generated output. Always review the imported file before using it in production.
 
 ## CLI Options

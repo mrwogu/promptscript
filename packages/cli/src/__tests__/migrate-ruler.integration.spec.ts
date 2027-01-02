@@ -63,6 +63,7 @@ describe('migrate a Ruler project', () => {
   let projectDir: string;
   let warnings: string[];
   let infos: string[];
+  let steps: string[];
 
   beforeEach(async () => {
     process.exitCode = undefined;
@@ -71,11 +72,15 @@ describe('migrate a Ruler project', () => {
     process.env['HOME'] = projectDir;
     warnings = [];
     infos = [];
+    steps = [];
     vi.spyOn(ConsoleOutput, 'warn').mockImplementation((text) => {
       warnings.push(text);
     });
     vi.spyOn(ConsoleOutput, 'info').mockImplementation((text) => {
       infos.push(text);
+    });
+    vi.spyOn(ConsoleOutput, 'muted').mockImplementation((text) => {
+      steps.push(text);
     });
   });
 
@@ -283,10 +288,7 @@ describe('migrate a Ruler project', () => {
       Not a git repository. Changes are not version-controlled.
       Skill .ruler/skills/test was left out: .ruler/skills/.curated/test has the same name.
       Subagents are not turned on in ruler.toml, so these were not copied: .ruler/agents/tester.md. To take them, set "enabled = true" in [agents] and run the command again.
-      MCP server "files": the literal value of env "TOKEN" was not copied. Set the variable FILES_TOKEN to it.
-      Low confidence for "Project" (30%) — review suggested
-      Low confidence for "Style" (30%) — review suggested
-      Low confidence for "Own" (30%) — review suggested"
+      MCP server "files": the literal value of env "TOKEN" was not copied. Set the variable FILES_TOKEN to it."
     `);
     expect((await config()).targets).toEqual(['claude', 'codex']);
   });
@@ -550,7 +552,7 @@ describe('migrate a Ruler project', () => {
     expectWarning('Set the variable KEY_2ND_TOKEN');
     expectWarning('packages/api', '--targets claude cline');
     expect(warnings.join('\n')).not.toContain('node_modules');
-    expect(infos.join('\n')).toContain('Ruler block in .gitignore');
+    expect(steps.join('\n')).toContain('Ruler block in .gitignore');
   });
 
   it.each([
@@ -605,7 +607,7 @@ describe('migrate a Ruler project', () => {
 
     const project = await program();
     expect(process.exitCode).toBeUndefined();
-    expect(project + warnings.join('\n') + infos.join('\n')).not.toContain('s3cret');
+    expect(project + [...warnings, ...infos, ...steps].join('\n')).not.toContain('s3cret');
     expect(project.match(/^ {2}"\w+": \{/gm)).toEqual(['  "safe": {', '  "shell": {']);
     expect(project).toContain('"DATABASE_URL": "${SAFE_DATABASE_URL}"');
     expect(project).toContain('"LOG": "debug"');
@@ -1108,7 +1110,7 @@ describe('migrate a Ruler project', () => {
 
     await migrateCommand({ static: true, targets: ['claude'] });
 
-    expect(infos.join('\n')).not.toContain('Ruler block in .gitignore');
+    expect(steps.join('\n')).not.toContain('Ruler block in .gitignore');
     expectWarning('.ruler/skills/review', '.skillignore is a symbolic link');
     expect(warnings.join('\n')).not.toContain('guide.md');
     await rm(outside, { recursive: true });
@@ -1386,7 +1388,7 @@ describe('migrate a Ruler project', () => {
 
     expect(process.exitCode).toBeUndefined();
     expect(emitted).not.toHaveBeenCalled();
-    expect([...warnings, ...infos].join('\n')).not.toContain('Kite9');
+    expect([...warnings, ...infos, ...steps].join('\n')).not.toContain('Kite9');
   });
 
   it('takes an own text from an output path between the rules', async () => {
@@ -1693,7 +1695,11 @@ describe('migrate a Ruler project', () => {
         await migrateCommand({ static: true });
 
         expect(process.exitCode).toBeUndefined();
-        expectWarning('did not write', TEXT, SERVERS, PROJECT);
+        expect(warnings.join('\n')).not.toContain('did not write');
+        expect(infos).toContain(
+          'An earlier migration wrote these files, and your project uses them: ' +
+            `${TEXT}, ${SERVERS}, ${PROJECT}.`
+        );
         expect(await program()).toBe(before);
       }
     );

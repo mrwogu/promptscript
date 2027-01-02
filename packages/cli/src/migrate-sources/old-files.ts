@@ -3,7 +3,7 @@ import { DEFAULT_OUTPUT_PATHS } from '@promptscript/core';
 import type { CliServices } from '../services.js';
 import { isBelowLink } from '../utils/linked-skills.js';
 import type { ScopedRule } from '../utils/scoped-rules.js';
-import type { ParsedTarget } from '../utils/target-config.js';
+import { parseTargetEntries, type ParsedTarget } from '../utils/target-config.js';
 import type { PlannedFile } from '../utils/write-plan.js';
 import { listFiles, plainPath, type ForeignProject } from './foreign-project.js';
 import { parseFrontmatter, plainText } from './frontmatter.js';
@@ -234,13 +234,13 @@ export function rulesInMainFile(
   return files.filter((file) => !others.has(resolve(cwd, file)));
 }
 
-/** Name the files of the other tool whose text a target has in its main file too, or has not. */
-export function oldFileSteps(
-  { toolName, oldFiles }: ForeignProject,
+/** Add steps for the files of the other tool whose text a target has in its main file too, or not. */
+export function addOldFileSteps(
+  { toolName, oldFiles, steps }: ForeignProject,
   targets: readonly ParsedTarget[],
   rules: readonly string[]
-): string[] {
-  if (rules.length === 0) return [];
+): void {
+  if (rules.length === 0) return;
   const names = new Set(targets.map(({ name }) => name));
   // A compile replaces these
   const outputs = new Set(targets.map(outputOf));
@@ -252,20 +252,34 @@ export function oldFileSteps(
     (file) => file.rules.length > 0 && file.rules.every((rule) => imported.has(rule))
   );
   const others = pathsOf((file) => file.rules.length === 0);
-  const steps: string[] = [];
   if (copies !== '') {
-    steps.push(
+    steps.afterCompile.push(
       `These files of ${toolName} stay next to the new ones: ${copies}. ` +
         'Their text is there twice until you delete them.'
     );
   }
   if (others !== '') {
-    steps.push(
+    steps.ownText.push(
       `These files of ${toolName} have another text than your rules: ${others}. Look at them, and ` +
         'import your own text before you delete them.'
     );
   }
-  return steps;
+}
+
+/** Whether the other tool has left files in which the user can have written own text. */
+export function hasOldFiles(
+  project: ForeignProject | undefined,
+  outputs: readonly unknown[] = [],
+  services: CliServices
+): boolean {
+  if (!project) return false;
+  // Only its config knows an output in a place of its own
+  const isThere = ({ config }: ParsedTarget): boolean =>
+    config?.output !== undefined && services.fs.existsSync(config.output);
+  return (
+    outputs.length + project.oldFiles.length > 0 ||
+    parseTargetEntries(project.targets).some(isThere)
+  );
 }
 
 function outputOf({ name, config }: ParsedTarget): string | undefined {
