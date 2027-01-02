@@ -39,6 +39,20 @@ const CASES: [string, Record<string, string>, string, number][] = [
     'ph.prs',
     5,
   ],
+  ...[
+    ['null at the start of a list', '[null, "x"]'],
+    ['null in a list', '["x", null, "y"]'],
+    ['null at the end of a list', '["x", null]'],
+    ['null in a list in a list', '[["x", null], [null]]'],
+    ['null in a map in a list', '[{ a: null }, null]'],
+  ].map(([name, value]): [string, Record<string, string>, string, number] => [
+    `a field between ${name} and the word "null"`,
+    {
+      'ph.prs': `${META}${SKILL}@knowledge {\n  a: ${value}\n  b: "${BAD}"\n  c: "never null"\n}`,
+    },
+    'ph.prs',
+    5,
+  ]),
   [
     'a phase of a phase',
     {

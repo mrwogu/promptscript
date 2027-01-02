@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { blockTextParts, composedLocation, skillContentParts } from '../skill-phase.js';
+import {
+  blockContentText,
+  blockTextParts,
+  composedLocation,
+  skillContentParts,
+} from '../skill-phase.js';
 import { TEXT_PARTS } from '../types/source.js';
 import type { Block, BlockContent, BlockEntry, SourceLocation, TextPart } from '../types/index.js';
 import type { Value } from '../types/index.js';
+import { textPartSpans } from '../utils/source-location.js';
 
 const at = (line: number): SourceLocation => ({ file: 'ph.prs', line, column: 1 });
 const text = (value: string, line: number): Value =>
@@ -136,6 +142,63 @@ describe('blockTextParts', () => {
     ['a text without fields', block({ type: 'MixedContent', properties: {} }), []],
   ])('should place %s', (_name, source, expected) => {
     expect(places(blockTextParts(source))).toEqual(expected);
+  });
+
+  const values: [string, Value][] = [
+    ['a text', 'x'],
+    ['a text with spaces around it', ' x '],
+    ['a text block', text('x\n', 2)],
+    ['a text of two lines', 'x\ny'],
+    ['a text block of two lines', text('x\n  y\n', 2)],
+    ['a text with \\r', 'x\ry'],
+    ['an empty text', ''],
+    ['null', null],
+    ['a number', 0],
+    ['a switch', false],
+    ['an empty list', []],
+    ['an empty map', {}],
+    ['null at the start', [null, 'x']],
+    ['null in the middle', ['x', null, 'y']],
+    ['null at the end', ['x', null]],
+    ['only null', [null]],
+    ['null in a list in a list', [['x', null], [null, 'y'], [null]]],
+    ['null in a map', { a: null, b: 'x' }],
+    ['null in a map in a list', [{ a: null }, null, { b: 'x', c: null }]],
+    ['empty texts in a list', ['', 'x', '']],
+    ['empty values in a list', [[], {}, 'x', { a: [], b: {} }]],
+    ['a list with each type', ['x', text('y', 2), 1, true, { a: ['z'] }]],
+    ['null next to a text of two lines', [null, 'x\ny', null]],
+    ['a map with a text of two lines', { a: null, b: 'x\ny' }],
+    ['a type name', [{ type: 'TypeExpression', kind: 'number', loc: at(2) } as unknown as Value]],
+  ];
+
+  /** What no part of the text covers. */
+  function rest(source: Block): string {
+    const printed = blockContentText(source.content) ?? '';
+    const parts = blockTextParts(source);
+    const spans = [...textPartSpans(parts, printed)];
+    expect(spans).toHaveLength(parts.filter((part) => part.text.trim() !== '').length);
+    const gaps = spans.map(({ from, start }) => printed.slice(from, start));
+    return [...gaps, printed.slice(spans.at(-1)?.end ?? 0)].join('');
+  }
+
+  it.each(values)('should cover the printed text, also with a later word: %s', (_name, value) => {
+    const later = { z: 'never return null, false, 0, x or y' };
+    for (const properties of [
+      { a: value, ...later },
+      { items: [value, 'x', value], ...later },
+      { a: [value], b: { c: value }, ...later },
+      { a: [[value, 'x'], value], items: [[value], { d: value }], ...later },
+    ]) {
+      // Only the marks between the items of a list are in no part
+      expect(rest(block({ type: 'ObjectContent', properties }))).toMatch(/^[\s,[\]]*$/);
+      expect(rest(block({ type: 'MixedContent', text: text('T', 2), properties }))).toMatch(
+        /^[\s,[\]]*$/
+      );
+    }
+    expect(rest(block({ type: 'ArrayContent', elements: [value, 'x', value] }))).toMatch(
+      /^[\s,[\]]*$/
+    );
   });
 });
 

@@ -292,7 +292,9 @@ function valueParts(
   if (!Array.isArray(value)) return [reshapedPart(printedValue(value), loc)];
   const isJoined = joinedText(plainValue(value)) !== undefined;
   return value.map((item, index) => {
-    const text = isJoined ? printedValue(item) : JSON.stringify(plainValue(item));
+    const plain = plainValue(item);
+    // The same text as in the line, where `null` is empty. Else a part is found at another place
+    const text = isJoined ? joinedText(plain)! : JSON.stringify(plain);
     return reshapedPart(text, itemLocs[index] ?? loc);
   });
 }
