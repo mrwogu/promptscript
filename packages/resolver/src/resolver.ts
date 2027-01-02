@@ -54,6 +54,12 @@ import {
   ProvenanceHistory,
   emptyProvenance,
   findReplacedSkillFiles,
+  findSkills,
+  reconcileBlockBody,
+  FILE_PATH_KEY,
+  FILE_VALUES_KEY,
+  isPlainObject,
+  isTextContent,
   toLegacyBlock,
   type ProvenanceEvent,
   type ProvenanceTrace,
@@ -106,6 +112,7 @@ import {
   resolveNativeCommands,
   resolveNativeAgents,
   parseSkillMd,
+  suppressedRegistryInputs,
   placeImportedSkills,
   recordFileValues,
   rememberSkillSource,
@@ -419,11 +426,13 @@ type PreflightRegistryImport =
   | {
       readonly type: 'result';
       readonly result: ResolvedAST;
+      readonly importedBeforeInherit?: readonly string[];
       readonly unverified: readonly string[];
     }
   | {
       readonly type: 'error';
       readonly error: unknown;
+      readonly importedBeforeInherit?: readonly string[];
       readonly unverified: readonly string[];
     };
 
@@ -447,6 +456,8 @@ interface ResolutionContext {
   readonly limited: Map<string, ResolvedAST>;
   /** The files of the imports of the file which is resolved now */
   readonly imports: ImportTargets;
+  /** Skills which a child file imported before inheriting this file; registry fallbacks skip them. */
+  readonly importedBeforeInherit?: readonly string[];
   readonly preflightRegistryImports: Map<string, PreflightRegistryImport>;
   readonly operationModeCache: Map<string, boolean>;
   readonly parsedFiles: Map<string, ParsedFile>;
@@ -562,6 +573,34 @@ function createResolutionContext(changes: number): ResolutionContext {
 /** The context for the statements of one file. Only the files of its imports are its own. */
 function contextOfFile(context: ResolutionContext): ResolutionContext {
   return { ...context, imports: new ImportTargets() };
+}
+
+/** Cache keys distinguish resolutions which skip registry fallbacks for different imported skills. */
+function importedSkillsCacheKey(key: string, context: ResolutionContext): string {
+  const names = context.importedBeforeInherit;
+  if (!names || names.length === 0) return key;
+  return '\0imported:' + JSON.stringify(names) + '\0' + key;
+}
+
+/** The skills of a file which come from an imported skill file outside the registry. */
+function importedSkillNames(
+  ast: Program,
+  context: ResolutionContext,
+  registryPath: string
+): string[] {
+  const names = new Set(context.importedBeforeInherit ?? []);
+  const skills = findSkills(ast)?.content.properties ?? {};
+  for (const [name, skill] of Object.entries(skills)) {
+    if (!isPlainObject(skill)) continue;
+    const known = skill[FILE_VALUES_KEY];
+    let file: unknown = isPlainObject(known) ? known[FILE_PATH_KEY] : undefined;
+    const content = skill['content'];
+    if (typeof file !== 'string' && isTextContent(content)) file = content.loc.file;
+    if (typeof file !== 'string' || !file.endsWith('.md')) continue;
+    const registry = join(registryPath, '@skills', name);
+    if (resolve(dirname(file)) !== resolve(registry)) names.add(name);
+  }
+  return [...names].sort((left, right) => left.localeCompare(right));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1308,6 +1347,8 @@ export class Resolver {
       cacheKey = `${INHERIT_CACHE_PREFIX}${absPath}`;
     }
 
+    cacheKey = importedSkillsCacheKey(cacheKey, context);
+
     // Check cache
     const cached = context.limited.get(cacheKey) ?? this.cache.get(cacheKey);
     if (!compositionContext && this.cacheEnabled && cached) {
@@ -1505,6 +1546,7 @@ export class Resolver {
         // An inherited project has its own SKILL.md files, which the entry does not read
         deferSealErrors: errors.length > 0 || isReadAgain,
         isReadAgain,
+        importedBeforeInherit: context.importedBeforeInherit,
         filled: context.filled,
         owners: this.skillOwners(discovery),
       }
@@ -1935,6 +1977,7 @@ export class Resolver {
           );
           dependencyAst = dependency.ast;
           context.preflightRegistryImports.set(dependencyPath, {
+            importedBeforeInherit: context.importedBeforeInherit,
             type: 'result',
             result:
               preflightErrors.length > 0 && dependency.errors.length === 0
@@ -1950,6 +1993,7 @@ export class Resolver {
       } catch (error) {
         if (dependencyPath.startsWith(REGISTRY_MARKER_PREFIX)) {
           context.preflightRegistryImports.set(dependencyPath, {
+            importedBeforeInherit: context.importedBeforeInherit,
             type: 'error',
             error,
             unverified: context.unverified.slice(firstUnverified),
@@ -1988,6 +2032,52 @@ export class Resolver {
     } finally {
       if (added) context.resolving.delete(importer);
     }
+  }
+
+  /** Make only the skipped registry inputs available to an override in an inherited file. */
+  private async withSuppressedRegistryInputs(
+    ast: Program,
+    targetPath: string,
+    context: ResolutionContext
+  ): Promise<Program> {
+    const [blockName, skillName, field] = targetPath.split('.');
+    if (
+      blockName !== 'skills' ||
+      !skillName ||
+      field !== 'inputs' ||
+      context.importedBeforeInherit?.includes(skillName) !== true
+    ) {
+      return ast;
+    }
+    const found = findSkills(ast);
+    const skill = found?.content.properties[skillName];
+    if (!found || !isPlainObject(skill)) return ast;
+    const inputs = await suppressedRegistryInputs(
+      skillName,
+      skill as Record<string, Value>,
+      this.loader.getRegistryPath(),
+      this.loader.getProjectRoot(),
+      this.logger,
+      this.options.skills
+    );
+    if (inputs === undefined) return ast;
+    const block: Block = {
+      ...found.block,
+      content: {
+        ...found.content,
+        properties: {
+          ...found.content.properties,
+          [skillName]: { ...skill, inputs } as Record<string, Value>,
+        },
+      },
+    };
+    if (block.canonicalBody) {
+      block.canonicalBody = reconcileBlockBody(block.canonicalBody, block.content);
+    }
+    return {
+      ...ast,
+      blocks: ast.blocks.map((candidate) => (candidate === found.block ? block : candidate)),
+    };
   }
 
   private async resolveSequentialOperations(
@@ -2174,7 +2264,12 @@ export class Resolver {
             loc: deepClone(operation.override.loc),
           };
           try {
-            const replaced = applyOverride(result, override, {
+            const overrideTarget = await this.withSuppressedRegistryInputs(
+              result,
+              effectiveCompositionPath(result.blocks, override.targetPath),
+              context
+            );
+            const replaced = applyOverride(overrideTarget, override, {
               importMarkerPrefix: IMPORT_MARKER_PREFIX,
               logger: this.logger,
             });
@@ -2548,11 +2643,16 @@ export class Resolver {
     this.logger.verbose(`Resolving inherit: ${ast.inherit.path.raw}`);
     this.logger.verbose(`  → ${redactRef(parentPath)}`);
 
+    const imported = parentWins
+      ? importedSkillNames(ast, context, this.loader.getRegistryPath())
+      : [];
+    const parentContext: ResolutionContext =
+      imported.length > 0 ? { ...context, importedBeforeInherit: imported } : context;
     try {
       const parent = await this.withImportPlace(ast.inherit.loc, errors, () =>
         parentPath.startsWith(REGISTRY_MARKER_PREFIX)
-          ? this.importFromRegistry(parentPath, errors, context)
-          : this.resolveWithContext(parentPath, context, undefined, true)
+          ? this.importFromRegistry(parentPath, errors, parentContext)
+          : this.resolveWithContext(parentPath, parentContext, undefined, true)
       );
       this.recordImport(ast.inherit.path, parentPath, parent, context);
       sources.push(...parent.sources);
@@ -2878,10 +2978,14 @@ export class Resolver {
           const written = inlineUses
             .map(({ declaration }) => declaration)
             .filter(({ path }) => path.raw === writtenPaths.get(subPath));
+          // A composed phase is independent of the skills which the outer project imported.
+          const phaseContext: ResolutionContext = context.importedBeforeInherit?.length
+            ? { ...context, importedBeforeInherit: undefined }
+            : context;
           const subResult = await this.withImportPlace(written[0]?.loc, errors, () =>
             marker
-              ? this.importFromRegistry(marker, errors, context, childContext)
-              : this.resolveWithContext(subPath, context, childContext)
+              ? this.importFromRegistry(marker, errors, phaseContext, childContext)
+              : this.resolveWithContext(subPath, phaseContext, childContext)
           );
           context.imports.include(subResult.imports);
           for (const { path } of written)
@@ -3084,7 +3188,14 @@ export class Resolver {
   ): Promise<ResolvedAST> {
     // A stored result was resolved at another depth, which matters when the file composes.
     const isReusable = (): boolean => !compositionContext || !this.composingImports.has(marker);
-    const preflightResult = context.preflightRegistryImports.get(marker);
+    const storedPreflight = context.preflightRegistryImports.get(marker);
+    const registryCacheKey = importedSkillsCacheKey(marker, context);
+    const preflightResult =
+      storedPreflight &&
+      JSON.stringify(storedPreflight.importedBeforeInherit ?? []) ===
+        JSON.stringify(context.importedBeforeInherit ?? [])
+        ? storedPreflight
+        : undefined;
     if (preflightResult) {
       context.preflightRegistryImports.delete(marker);
       context.unverified.push(...preflightResult.unverified);
@@ -3110,7 +3221,7 @@ export class Resolver {
     const dependencies = new Set<string>();
 
     // Check internal AST cache
-    const cached = context.limited.get(marker) ?? this.cache.get(marker);
+    const cached = context.limited.get(registryCacheKey) ?? this.cache.get(registryCacheKey);
     if (this.cacheEnabled && isReusable() && cached) {
       this.logger.debug(`Cache hit (AST): ${redactRef(marker)}`);
       this.noteReuse(cached, context);
@@ -3488,7 +3599,7 @@ export class Resolver {
       if (this.cacheEnabled && isReusable()) {
         const stored = { ...result, errors: errors.slice(firstDiagnostic) };
         this.keepWork(stored, context, firstUnverified, costOf());
-        this.cacheFor(context).set(marker, stored);
+        this.cacheFor(context).set(registryCacheKey, stored);
       }
 
       return result;

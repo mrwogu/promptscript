@@ -190,8 +190,7 @@ imported or composed skill file with any name, including one from a third party,
 and to a skill with its own `content`. The `SKILL.md` of a local skill replaces
 that content. To keep it, remove or rename the `SKILL.md`. When an imported file
 seals `content` of the skill, such a `SKILL.md` is an error. The `content` of an
-imported skill stays, also when the registry has a skill with the same name, with
-[one exception](../guides/local-skills.md#how-resolution-works).
+imported skill stays, also when the registry has a skill with the same name.
 A composed file gets its values from itself and from the arguments of its
 `@use`.
 
