@@ -23,10 +23,14 @@ export function resolveUniversalDir(
   universalDir: string | boolean | undefined,
   hooks: Pick<
     NativeSkillOptions,
-    'isGeneratedCopy' | 'isCopyOfSource' | 'onSkillSource' | 'onInlineSkill'
+    'isGeneratedCopy' | 'isCopyOfSource' | 'isUneditedCopy' | 'onSkillSource' | 'onInlineSkill'
   > = {}
 ): NativeSkillOptions | undefined {
-  if (universalDir === false) return undefined;
+  if (universalDir === false) {
+    const { onSkillSource, onInlineSkill } = hooks;
+    // Local and inline skills still supply provenance when universal discovery is off.
+    return onSkillSource || onInlineSkill ? { onSkillSource, onInlineSkill } : undefined;
+  }
   return {
     universalDir: typeof universalDir === 'string' ? universalDir : '.agents',
     ...hooks,

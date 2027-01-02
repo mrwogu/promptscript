@@ -125,6 +125,14 @@ describe('a sequence of compiles', () => {
     let forced = 0;
     if (action === 'remove') {
       await source.remove();
+      if (mode === 'none' && origin !== 'inline') {
+        // Without the yes of the user both copies stay
+        await expectSettled();
+        for (const directory of [UNIVERSAL, CLAUDE]) {
+          expect(existsSync(`${directory}/SKILL.md`), directory).toBe(true);
+        }
+        expect(await compile({ force: true })).toBeUndefined();
+      }
     } else if (action === 'move') {
       edit = await source.move();
     } else {
@@ -140,11 +148,6 @@ describe('a sequence of compiles', () => {
     expect(forced).toBeLessThanOrEqual(action === 'manifest deleted' ? 1 : 0);
     await expectSettled();
 
-    // Without a marker a copy of another file is kept and becomes the source.
-    if (action === 'remove' && mode === 'none' && origin !== 'inline') {
-      expect(await read(`${UNIVERSAL}/SKILL.md`)).toContain('First.');
-      return;
-    }
     if (action === 'remove') {
       for (const directory of [UNIVERSAL, CLAUDE]) {
         expect(existsSync(`${directory}/SKILL.md`), directory).toBe(false);
@@ -161,6 +164,32 @@ describe('a sequence of compiles', () => {
       expect(await read(`${CLAUDE}/SKILL.md`)).toContain(text);
     }
   });
+});
+
+it('relinks an unchanged native copy when its registry source moves onto the universal copy', async () => {
+  await createProject(MARKERS.none);
+  await SOURCES.registry.set('First.');
+  await expectSettled();
+  const path = `${CLAUDE}/SKILL.md`;
+  const record = async (): Promise<{ sha256: string; source?: string }> => {
+    const { files } = JSON.parse(await read(GENERATED_MANIFEST_FILE)) as {
+      files: Record<string, { sha256: string; source?: string }>;
+    };
+    return files[path]!;
+  };
+  const bytes = await read(path);
+  const original = await record();
+  expect(original.source).toBe(`${REGISTRY}/SKILL.md`);
+
+  const edit = await SOURCES.registry.move();
+  expect(await compile()).toBeUndefined();
+
+  expect(await read(path)).toBe(bytes);
+  expect(await record()).toEqual({ ...original, source: `${UNIVERSAL}/SKILL.md` });
+  await edit('Edited after moving.');
+
+  await expectSettled();
+  expect(await read(path)).toContain('Edited after moving.');
 });
 
 describe('files left by a forced overwrite', () => {
@@ -184,10 +213,10 @@ describe('files left by a forced overwrite', () => {
       }
 
       await SOURCES[origin].remove();
+      if (origin === 'registry') expect(await compile({ force: true })).toBeUndefined();
       await expectSettled();
-      // The inline copy goes with its source, the registry copy is kept.
-      expect(existsSync(`${UNIVERSAL}/SKILL.md`)).toBe(origin === 'registry');
-      expect(await read(`${UNIVERSAL}/references/r.md`)).toBe('Reference.\n');
+      expect(existsSync(`${UNIVERSAL}/SKILL.md`)).toBe(false);
+      expect(existsSync(`${UNIVERSAL}/references/r.md`)).toBe(origin === 'inline');
     }
   );
 });
@@ -273,13 +302,17 @@ describe('a deleted manifest', () => {
     await rm(LOCAL, { recursive: true });
     const warn = vi.mocked(console.warn);
     warn.mockClear();
+    vi.mocked(console.log).mockClear();
+    if (!targets.includes('codex')) expect(await compile({ force: true })).toBeUndefined();
     await expectSettled();
+    const output = [...warn.mock.calls, ...vi.mocked(console.log).mock.calls].join('\n');
+    expect(output.includes('it is in a skill which was changed')).toBe(!targets.includes('codex'));
     // With codex the universal copy stays as the source, so claude keeps its files.
     // Without it, no run wrote the resource since the manifest was deleted, so the
-    // manifest does not list it and it stays with a warning.
+    // manifest does not list it. With a file more than listed the skill counts as
+    // changed, so all of it stays.
     expect(existsSync(`${CLAUDE}/references/r.md`)).toBe(true);
-    const output = [...warn.mock.calls, ...vi.mocked(console.log).mock.calls].join('\n');
-    expect(output.includes('the manifest does not list them')).toBe(!targets.includes('codex'));
+    expect(existsSync(`${CLAUDE}/SKILL.md`)).toBe(true);
   });
 });
 

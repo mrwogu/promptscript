@@ -104,9 +104,17 @@ function writeOptions(write: PlannedFile): { encoding?: 'utf-8'; mode?: number }
   };
 }
 
-async function writeInPlace(write: PlannedFile, services: CliServices): Promise<void> {
-  const isText = typeof write.content === 'string' && write.mode === undefined;
-  await services.fs.writeFile(write.path, write.content, isText ? 'utf-8' : writeOptions(write));
+async function writeInPlace(
+  write: PlannedFile,
+  oldMode: number | undefined,
+  services: CliServices
+): Promise<void> {
+  const { path, content } = write;
+  const isText = typeof content === 'string' && write.mode === undefined;
+  await services.fs.writeFile(path, content, isText ? 'utf-8' : writeOptions(write));
+  // The mode of a write counts only for a new file
+  const mode = nextMode(write, oldMode);
+  if (oldMode !== undefined && mode !== oldMode) await services.fs.chmod?.(path, mode!);
 }
 
 type FileContent = string | Buffer | undefined;
@@ -155,15 +163,24 @@ function lacksRunMode(write: PlannedFile, current: number | undefined): boolean 
   return ((write.mode ?? 0) & CAN_RUN) !== 0 && (current & CAN_RUN) === 0;
 }
 
+/** A file which is replaced keeps its rights. Who can read a program can also run it. */
+function nextMode({ mode }: PlannedFile, oldMode: number | undefined): number | undefined {
+  if (oldMode === undefined) return mode;
+  const readers = (oldMode >> 2) & 0o111;
+  return oldMode | ((mode ?? 0) & (readers | CAN_RUN));
+}
+
 /** A file as it was. The bytes, because a text in another encoding would come back broken. */
 interface SavedFile {
   bytes: string | Buffer;
   mode: number | undefined;
 }
 
+const CAN_WRITE = 0o200;
+
 /**
- * Put a file back as it was. The new one can have come with other rights, so these go back too,
- * unless somebody else has changed them since then.
+ * Put a file back as it was. The new one can have come with other rights, so these go back too.
+ * When somebody else has changed them since then, only what both had stays.
  */
 async function restore(
   path: string,
@@ -171,9 +188,45 @@ async function restore(
   writtenMode: number | undefined,
   services: CliServices
 ): Promise<void> {
-  await services.fs.writeFile(path, bytes, 'utf-8');
-  if (mode === undefined || writtenMode === undefined) return;
-  if ((await modeOf(path, services)) === writtenMode) await services.fs.chmod?.(path, mode);
+  // Somebody can have removed it, and then it is written again
+  const current = await modeOf(path, services).catch(() => undefined);
+  if (mode === undefined) {
+    await services.fs.writeFile(path, bytes, 'utf-8');
+    return;
+  }
+  if (current === undefined) {
+    await services.fs.writeFile(path, bytes, { mode });
+    // The umask of the user can have taken rights away
+    await services.fs.chmod?.(path, mode);
+    return;
+  }
+  const shared = current & mode;
+  const last = current === writtenMode ? mode : shared;
+  // Nobody new can read the old text while it is written, and we can write also a read-only file
+  const during = shared | CAN_WRITE;
+  if (during !== current) await services.fs.chmod?.(path, during);
+  try {
+    await services.fs.writeFile(path, bytes, 'utf-8');
+  } finally {
+    if (last !== during) await services.fs.chmod?.(path, last);
+  }
+}
+
+/** Write the new file beside the old one. */
+async function writeTemp(
+  tempPath: string,
+  write: PlannedFile,
+  oldMode: number | undefined,
+  services: CliServices
+): Promise<void> {
+  const mode = nextMode(write, oldMode);
+  await services.fs.writeFile(tempPath, write.content, {
+    ...writeOptions({ ...write, ...(mode === undefined ? {} : { mode }) }),
+    flag: 'wx',
+  });
+  if (oldMode === undefined) return;
+  // The umask of the user can have taken rights away
+  if ((await modeOf(tempPath, services)) !== mode) await services.fs.chmod?.(tempPath, mode!);
 }
 
 /** Stops when somebody else has written to the file, so that this text is not lost. */
@@ -250,13 +303,11 @@ export async function executeWritePlan(
       if (services.fs.rename) {
         const tempPath = `${write.path}.tmp-${process.pid}-${index}-${randomUUID()}`;
         tempPaths.push(tempPath);
-        await services.fs.writeFile(tempPath, write.content, {
-          ...writeOptions(write),
-          flag: 'wx',
-        });
+        await writeTemp(tempPath, write, saved.get(write.path)?.mode, services);
       } else {
         committed.push(write);
-        await writeInPlace(write, services);
+        await writeInPlace(write, saved.get(write.path)?.mode, services);
+        writtenModes.set(write.path, await modeOf(write.path, services));
       }
     }
 

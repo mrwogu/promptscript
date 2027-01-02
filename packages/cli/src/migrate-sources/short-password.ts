@@ -1,7 +1,9 @@
 /** Commands in which `-p` is a folder, a file or a switch, wherever it stands */
 const FILE_COMMANDS = new Set(['mkdir', 'cp', 'tsc']);
 /** Commands in which `-p` is a package, as long as the name of the tool has not come */
-const PACKAGE_RUNNERS = new Set(['npx', 'npm', 'pnpm', 'pnpx', 'yarn', 'bunx', 'bun']);
+const PACKAGE_RUNNERS = new Set(['npx', 'npm', 'pnpm', 'pnpx', 'yarn', 'bunx', 'bun', 'uvx']);
+/** Commands in which the first `-p` after `run` is a package or a project */
+const PROJECT_RUNNERS = new Set(['cargo', 'dotnet']);
 const RUNNER_WORDS = new Set(['exec', 'dlx', 'x']);
 /** Words which stand before the real command */
 const WRAPPERS = new Set(['sudo', 'env', 'exec', 'time', 'nohup', 'command', 'cmd']);
@@ -23,10 +25,10 @@ const PERMISSION = /^\w+\(/;
 const SEPARATOR = /^(?:&&?|\|\|?|;|[({!]|then|do|else)$/;
 
 /** The name of a command without its folder and the ending which it has on Windows. */
-function commandName(word: string): string {
+export function commandName(word: string): string {
   return word
     .replace(/^.*[/\\]/, '')
-    .replace(/\.(?:cmd|exe)$/i, '')
+    .replace(/\.(?:bat|cmd|exe)$/i, '')
     .toLowerCase();
 }
 
@@ -43,11 +45,13 @@ function commandIndex(words: readonly string[]): number {
 }
 
 /** The tool between a package runner and a `-p`, when it has come before it. */
-function toolOf(words: readonly string[]): string | undefined {
+function toolOf(runner: string, words: readonly string[]): string | undefined {
+  // For `uvx` the same words are names of tools
+  const skipped = runner === 'uvx' ? new Set<string>() : RUNNER_WORDS;
   return words.find(
     (word, index) =>
-      !RUNNER_WORDS.has(word) &&
-      !/^(?:-p|--package)$/.test(words[index - 1] ?? '') &&
+      !skipped.has(word) &&
+      !/^(?:-p|--package|--python|--from|--with)$/.test(words[index - 1] ?? '') &&
       (!word.startsWith('-') || word === '--')
   );
 }
@@ -58,8 +62,12 @@ function isOtherOption(words: readonly string[], place: number): boolean {
   if (start < 0 || start >= place) return false;
   const name = commandName(words[start]!);
   if (FILE_COMMANDS.has(name)) return true;
+  const before = words.slice(start + 1, place);
+  if (PROJECT_RUNNERS.has(name)) {
+    return before[0] === 'run' && !before.some((word) => word === '--' || OPTION.test(word));
+  }
   if (!PACKAGE_RUNNERS.has(name)) return false;
-  const tool = toolOf(words.slice(start + 1, place));
+  const tool = toolOf(name, before);
   return tool === undefined || FILE_COMMANDS.has(tool);
 }
 
@@ -75,7 +83,9 @@ function hasPassword(words: readonly string[]): boolean {
   return words.some((word, index) => {
     if (!OPTION.test(word)) return false;
     const value = word === '-p' ? (words[index + 1] ?? '') : word.slice('-p='.length);
-    return !isPlain(value.trim()) && !isOtherOption(words, index);
+    // In the same word it is a value also with a hyphen at its start
+    const isOwnValue = word !== '-p' && value.startsWith('-');
+    return (isOwnValue || !isPlain(value.trim())) && !isOtherOption(words, index);
   });
 }
 

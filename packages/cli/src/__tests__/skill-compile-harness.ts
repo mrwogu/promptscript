@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { compileCommand } from '../commands/compile.js';
+import { GENERATED_MANIFEST_FILE } from '../utils/generated-manifest.js';
 
 const directories: string[] = [];
 const originalCwd = process.cwd();
@@ -17,6 +18,15 @@ export async function write(path: string, content: string): Promise<void> {
 }
 
 export const read = (path: string): Promise<string> => readFile(path, 'utf-8');
+
+/** The manifest of a CLI that does not record where a skill came from. */
+export async function forgetOrigins(): Promise<void> {
+  const manifest = JSON.parse(await read(GENERATED_MANIFEST_FILE)) as {
+    files: Record<string, { origin?: string }>;
+  };
+  for (const entry of Object.values(manifest.files)) delete entry.origin;
+  await write(GENERATED_MANIFEST_FILE, `${JSON.stringify(manifest, null, 2)}\n`);
+}
 
 /** Go to a new empty directory, it is removed after the test. */
 export async function enterDirectory(): Promise<void> {

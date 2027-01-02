@@ -3,7 +3,7 @@ import { parse as parseYaml } from 'yaml';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { valueToText, type ObjectContent, type Value } from '@promptscript/core';
+import { createLogger, valueToText, type ObjectContent, type Value } from '@promptscript/core';
 import { Resolver, type ResolvedAST } from '../resolver.js';
 
 const directories: string[] = [];
@@ -724,6 +724,97 @@ describe('an imported skill file', () => {
       expect(textOf(skill)).toBe('REGISTRY');
       expect(JSON.stringify(skill['resources'])).toContain('Registry notes');
     });
+  });
+});
+
+describe.each(['1.0.0', '1.6.0'])('overlays of an unedited skill copy, syntax %s', (syntax) => {
+  const metadata = '@extend skills.review { description: "From the fragment" }';
+  const replacement = '@extend skills.review { content: "Replacement body." }';
+  const copy = '.agents/skills/review/SKILL.md';
+  const meta = (id: string): string => `@meta { id: "${id}" syntax: "${syntax}" }\n`;
+
+  async function resolveCopy(source: string) {
+    const reads: string[] = [];
+    const warnings: string[] = [];
+    const result = await resolve(
+      {
+        'p.prs': meta('p') + source,
+        'overlay.prs': meta('overlay') + metadata,
+        [copy]: '---\nname: review\ndescription: Original\n---\n\nCopied body.\n',
+      },
+      {
+        universalDir: '.agents',
+        isCopyOfSource: () => true,
+        isUneditedCopy: () => true,
+        onSkillSource: (_path, name) => {
+          reads.push(name);
+        },
+      },
+      createLogger({ warn: (message) => warnings.push(message) })
+    );
+    const block = result.canonicalAst?.blocks.find(({ name }) => name === 'skills');
+    const review = (block?.content as ObjectContent | undefined)?.properties['review'] as
+      Record<string, Value> | undefined;
+    return { review, reads, warnings, errors: result.errors };
+  }
+
+  it('does not read a skill copy excluded from an imported metadata overlay', async () => {
+    const { review, reads, errors } = await resolveCopy('@use ./overlay(excludes: ["review"])\n');
+
+    expect(errors).toEqual([]);
+    expect(review).toBeUndefined();
+    expect(reads).toEqual([]);
+  });
+
+  it('keeps the copied body when an imported overlay only declares metadata', async () => {
+    const { review, reads, warnings, errors } = await resolveCopy(
+      `@use ./overlay\n${replacement}\n`
+    );
+
+    expect(errors).toEqual([]);
+    expect(review?.['description']).toBe('From the fragment');
+    expect(valueToText(review?.['content'] ?? '')).toBe('Copied body.');
+    expect(reads).toEqual(['review']);
+    expect(warnings).toContainEqual(
+      expect.stringContaining('@extend target "skills.review" not found')
+    );
+  });
+
+  it('ignores a body overlay for a copy with no declaration', async () => {
+    const { review, reads, warnings, errors } = await resolveCopy(replacement);
+
+    expect(errors).toEqual([]);
+    expect(review).toBeUndefined();
+    expect(reads).toEqual([]);
+    expect(warnings).toContainEqual(
+      expect.stringContaining('@extend target "skills.review" not found')
+    );
+  });
+
+  it('lets an explicitly declared skill replace the copied body', async () => {
+    const { review, reads, warnings, errors } = await resolveCopy(
+      `@skills { review: { description: "Authored" } }\n${replacement}\n`
+    );
+
+    expect(errors).toEqual([]);
+    expect(valueToText(review?.['content'] ?? '')).toBe('Replacement body.');
+    expect(reads).toEqual([]);
+    expect(warnings).not.toContainEqual(
+      expect.stringContaining('@extend target "skills.review" not found')
+    );
+  });
+
+  it('validates a body field on an explicitly declared text skill', async () => {
+    const errors = await resolveCopy(
+      `@skills { review: """Authored body.""" }\n${replacement}\n`
+    ).then(
+      (result) => result.errors,
+      (error: Error) => [error]
+    );
+
+    expect(errors).toEqual([
+      expect.objectContaining({ message: expect.stringContaining('can only be text') }),
+    ]);
   });
 });
 

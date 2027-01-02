@@ -1,4 +1,4 @@
-import { isTable, tableOf, type Table } from './foreign-project.js';
+import { isTable, tableOf, type SharedOutput, type Table } from './foreign-project.js';
 
 /** Targets of rulesync with another name in PromptScript. */
 const RENAMED = new Map(
@@ -47,6 +47,20 @@ const SAME_NAME = new Set(
 export function targetOf(name: string): string | undefined {
   return SAME_NAME.has(name) ? name : RENAMED.get(name);
 }
+
+/** Names for everybody who reads a file or folder, so there is no single target for them. */
+const SHARED_OUTPUTS: Record<string, { output: SharedOutput; feature: RulesyncFeature }> = {
+  agentsmd: { output: 'AGENTS.md', feature: 'rules' },
+  agentsskills: { output: '.agents/skills', feature: 'skills' },
+};
+
+/** The targets which read what rulesync writes for a name such as `agentsmd` */
+export interface SharedReaders {
+  name: string;
+  targets: readonly string[];
+}
+
+export const NO_READERS: SharedReaders = { name: '', targets: [] };
 
 /** Instruction files with the tools of rulesync which write them */
 const OUTPUTS: readonly [RegExp, readonly string[]][] = [
@@ -100,8 +114,10 @@ export interface RulesyncTools {
   isOnForAny(feature: RulesyncFeature): boolean;
   /** The targets which do not get a feature */
   without(feature: RulesyncFeature): string[];
-  /** The targets which rulesync.jsonc names, and which do not get a rule */
+  /** The targets which do not get a rule. One without a name in the config is like `agentsmd` */
   withoutRule(rule: RuleName): string[];
+  /** The targets which get a file only through a shared name, when the config has it */
+  readersOf(name: string | undefined): SharedReaders;
   /** The targets which rulesync.jsonc does not name */
   unnamed: readonly string[];
 }
@@ -113,6 +129,9 @@ export interface RulesyncConfig {
   offTargets: string[];
   /** Whether rulesync writes an instruction file for one of the tools */
   writes(path: string): boolean;
+  /** Whether rulesync writes files for a target */
+  writesFor(target: string): boolean;
+  sharedOutputs: SharedOutput[];
   toolsFor(targets: readonly string[]): RulesyncTools;
 }
 
@@ -165,7 +184,10 @@ export function readTools(config: Table, notes: string[]): RulesyncConfig {
       features: isTable(raw) ? enabledFeatures(raw[name]) : shared,
       options: tableOf(tableOf(isTable(raw) ? raw[name] : all)['rules']),
     }));
-  const unknown = tools.filter(({ target }) => target === undefined).map(({ name }) => name);
+  const isShared = (name: string): boolean => Object.hasOwn(SHARED_OUTPUTS, name);
+  const unknown = tools
+    .filter(({ name, target }) => target === undefined && !isShared(name))
+    .map(({ name }) => name);
   if (unknown.length > 0) {
     notes.push(`PromptScript has no target for these tools of rulesync: ${unknown.join(', ')}.`);
   }
@@ -198,6 +220,21 @@ export function readTools(config: Table, notes: string[]): RulesyncConfig {
   // Without names rulesync writes for all its tools. What it does not write for gets nothing.
   const featuresOf = (name: string): Set<string> =>
     byTarget.get(name) ?? (isOpen && KNOWN_TARGETS.has(name) ? shared : new Set());
+  const sharedOutputs = tools.flatMap(({ name, features }) => {
+    if (!isShared(name)) return [];
+    const { output, feature } = SHARED_OUTPUTS[name]!;
+    return has(features, feature) ? [output] : [];
+  });
+  // Without names rulesync writes these too
+  const openOutputs = Object.entries(SHARED_OUTPUTS)
+    .filter(([name, { feature }]) => isOpen && !names.includes(name) && has(shared, feature))
+    .map(([, { output }]) => output);
+  // The rules of an AGENTS.md for everybody are rules of the project too
+  const hasSharedRules = sharedOutputs.includes('AGENTS.md');
+  const hasSharedSkills = sharedOutputs.includes('.agents/skills');
+  const sharedRules = tools.filter(
+    ({ name, features }) => name === 'agentsmd' && has(features, 'rules')
+  );
   const everyone = isOpen ? [shared, ...byTarget.values()] : [...byTarget.values()];
   const isUnnamed = (name: string): boolean =>
     !byTarget.has(name) && !(isOpen && KNOWN_TARGETS.has(name));
@@ -205,20 +242,33 @@ export function readTools(config: Table, notes: string[]): RulesyncConfig {
     targets,
     offTargets,
     writes: (path) => isWritten(path, names),
+    writesFor: (target) => isOpen || byTarget.has(target),
+    sharedOutputs: [...sharedOutputs, ...openOutputs],
     toolsFor: (names) => {
-      const isOff = (name: string, feature: string): boolean => !has(featuresOf(name), feature);
+      // A target which the config does not name gets what everybody can read
+      const isOff = (name: string, feature: string): boolean =>
+        !has(featuresOf(name), feature) &&
+        !(feature === 'skills' && hasSharedSkills && isUnnamed(name));
       return {
         targets: names,
         isOn: (feature) => names.some((name) => !isOff(name, feature)),
-        isOnForAny: (feature) => everyone.some((features) => has(features, feature)),
+        isOnForAny: (feature) =>
+          everyone.some((features) => has(features, feature)) ||
+          (feature === 'rules' && hasSharedRules),
         without: (feature) => names.filter((name) => isOff(name, feature)),
         withoutRule: (rule) =>
           names.filter((name) => {
-            if (isUnnamed(name)) return false;
-            const own = tools.filter(({ target }) => target === name);
+            if (isUnnamed(name) && !hasSharedRules) return false;
+            const own = isUnnamed(name)
+              ? sharedRules
+              : tools.filter(({ target }) => target === name);
             const readers = own.length > 0 ? own : [forOthers];
             return !readers.some(({ features, options }) => getsRule(features, options, rule));
           }),
+        readersOf: (name) => {
+          const isRead = name !== undefined && sharedOutputs.includes(SHARED_OUTPUTS[name]!.output);
+          return isRead ? { name, targets: names.filter(isUnnamed) } : NO_READERS;
+        },
         unnamed: names.filter(isUnnamed),
       };
     },

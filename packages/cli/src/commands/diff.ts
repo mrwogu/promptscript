@@ -21,8 +21,10 @@ import {
 } from '../utils/diff-report.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
 import {
+  ambiguousSkillRemovalWarning,
   cleanupRecords,
   withKeptFiles,
+  findRecoveredFiles,
   findStaleManifestFiles,
   isRecordedFor,
   keepsGeneratedManifest,
@@ -54,8 +56,9 @@ import {
   describeLinkedSkills,
   findChangedLinkedSkills,
   findLinkedSkills,
-  isBelowLink,
   isInLinkedSkill,
+  staleFilesBelowLinks,
+  withoutFilesBelowLinks,
 } from '../utils/linked-skills.js';
 import {
   assertNoGrownSkills,
@@ -160,6 +163,7 @@ async function compareOutput(
     overwrite,
     isShared,
     build,
+    keepsMode,
     ...comparison
   }: OutputComparison & {
     isOwnedContent: (content: string) => boolean;
@@ -167,6 +171,8 @@ async function compareOutput(
     overwrite?: boolean;
     isShared?: boolean;
     build?: string;
+    /** Compile keeps the mode of a recovered file */
+    keepsMode?: boolean;
   }
 ): Promise<boolean> {
   const outputPath = resolve(outputRoot, output.path);
@@ -192,7 +198,7 @@ async function compareOutput(
   ).content;
 
   const isOwned = (): boolean => isOwnedContent(existingContent);
-  const modeDrift = isExecutableBitDrift(output.mode, outputPath);
+  const modeDrift = !keepsMode && isExecutableBitDrift(output.mode, outputPath);
   if (isSameOutput(output, existingContent, plannedContent, { ...comparison, isOwned })) {
     if (modeDrift) {
       pager.write(chalk.yellow(`~ ${outputPath} (executable bit differs)`));
@@ -536,7 +542,9 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     // Compile of single resources keeps every record it does not write
     const covered = partial ? { ...scope, targets: new Set<string>() } : scope;
     const oldSkillFiles = describeOldSkillFiles(
-      Object.keys(manifest?.files ?? {}),
+      Object.entries(manifest?.files ?? {}).flatMap(([path, { recovered }]) =>
+        recovered ? [] : path
+      ),
       installedSkills,
       outputRoot
     );
@@ -545,7 +553,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       ...describeSkillsWithoutFiles(outputs, installedSkills, outputRoot),
       ...(oldSkillFiles === undefined ? [] : [oldSkillFiles]),
     ];
-    const stale = await findStaleManifestFiles(
+    const found = await findStaleManifestFiles(
       keepsManifest ? manifest : undefined,
       plannedPaths,
       outputRoot,
@@ -558,6 +566,10 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         written: new Set(),
       }
     );
+    const stale = withoutFilesBelowLinks(found, outputRoot);
+    const ambiguousSkillWarning = stale.ambiguous
+      ? ambiguousSkillRemovalWarning(stale.ambiguous.folders)
+      : undefined;
 
     // Compile keeps some of them, for example below a symlinked directory.
     const { removed } = await removeStaleGeneratedFiles(
@@ -571,7 +583,6 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const findKeptStale = (report: CompilationDiffReport): string[] => {
       const changed = new Set(report.changes.map((change) => resolve(outputRoot, change.path)));
       return stale.edited
-        .filter((path) => !isBelowLink(outputRoot, path))
         .map((path) => resolve(outputRoot, path))
         .filter((path) => !changed.has(path));
     };
@@ -616,9 +627,13 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       keepsManifest &&
       (leftOut.some(({ path }) => isRecordedFor(covered, manifest, path)) ||
         Object.keys(manifest?.files ?? {}).some(
-          (path) => installedSkills.includes(path) && isRecordedFor(covered, manifest, path)
+          (path) =>
+            installedSkills.includes(path) &&
+            // Compile keeps the record of a recovered copy
+            !manifest?.files[path]?.recovered &&
+            isRecordedFor(covered, manifest, path)
         ) ||
-        [...stale.edited, ...stale.unchanged].some((path) => isBelowLink(outputRoot, path)));
+        staleFilesBelowLinks(found, outputRoot).length > 0);
     const changedLinks = await findChangedLinkedSkills(leftOut, linkedSkills, {
       outputRoot,
       named: keptSkills,
@@ -629,6 +644,13 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const linkWarning =
       changedLinks.length > 0 ? describeChangedLinkedSkills(changedLinks) : undefined;
 
+    const recovered =
+      manifest &&
+      (await findRecoveredFiles(
+        manifest,
+        { read: skills.read, inline: skills.inline(), from: skills.from },
+        outputRoot
+      ));
     const check = options.check === true;
     const sharedSettings = getSharedSettings(config, options.build);
     const markerDrift = new Set<string>();
@@ -637,6 +659,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         skillSources: { read: skills.read, inline: skills.inline(), from: skills.from },
         staleFiles,
         linkedSkills,
+        recovered,
         keptFiles: installedSkills.files,
         dropsRecords,
         partial,
@@ -675,6 +698,16 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
             severity: 'warning' as const,
             message,
           })),
+          ...(ambiguousSkillWarning
+            ? [
+                {
+                  ruleId: 'DIFF0008',
+                  ruleName: 'unmarked-skill-copy',
+                  severity: 'warning' as const,
+                  message: ambiguousSkillWarning,
+                },
+              ]
+            : []),
         ],
         includeContent: options.includeContent,
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
@@ -699,6 +732,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     for (const line of describeLinkedSkills(linkedSkills)) ConsoleOutput.info(line);
     if (linkWarning) ConsoleOutput.warning(linkWarning);
     installedNotes.forEach((text) => ConsoleOutput.warning(text));
+    if (ambiguousSkillWarning) ConsoleOutput.warning(ambiguousSkillWarning);
     ConsoleOutput.newline();
     let hasDiff = false;
     const showFull = options.full ?? false;
@@ -728,6 +762,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         overwrite: config.output?.overwrite,
         isShared: sharedSettings.has(output.path),
         build: options.build,
+        keepsMode: recovered?.has(output.path),
       });
       if (hasChanges) {
         hasDiff = true;

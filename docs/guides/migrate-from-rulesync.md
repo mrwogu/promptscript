@@ -13,10 +13,12 @@ description: Turn a .rulesync folder with its rules, commands, subagents, skills
 prs migrate --static --dry-run
 
 prs migrate --static
-prs validate --strict
 
 # First import your own text from the files which rulesync wrote, see below
-# Then replace these files
+# Look at the warnings too, and move the hook scripts out of .rulesync/
+prs validate --strict
+
+# Then replace the files of rulesync
 prs compile --force
 ```
 
@@ -232,9 +234,11 @@ that is left out is printed as a warning. These are the common ones:
   secret in its command, its arguments or its `url` is left out as a whole, and the warning names its
   file. Read the secret from a variable there and run the command again, or write the server into
   `@mcpServers` yourself.
-- **Hooks and permissions with a literal secret or a webhook address.** They are not taken. For a hook
-  the warning has the file and line. Read the value from a variable first. `$(command)` is no literal
-  secret.
+- **Hooks and permissions which can have a literal secret or a webhook address.** They are not taken. For
+  a hook the warning has the file and line. Read the value from a variable first, or write the hook into
+  `@hooks` yourself. `$(command)` is no literal secret. A short `-p` counts only for programs which
+  take a password there, such as `mysql` or `docker login`. In the command of an MCP server it also counts
+  for a program which the command does not know.
 - **How a secret is found.** For a name such as `--token`, `password=` or `licenseKey` every literal value
   counts, also `true` or a number. Without such a name the command looks for the usual forms of keys and
   for long random words. A new variable never has a name which a file of your project already reads. No
@@ -247,6 +251,9 @@ that is left out is printed as a warning. These are the common ones:
 - **Symbolic links.** They are not followed, also not `.rulesync`, `.gitignore` or the `.skillignore` of a skill.
 - **Other files in `.rulesync/`.** Checks, models, workflows, ignore files and files with another ending
   are not read. One warning at the end names all of them.
+- **`agentsmd` and `agentsskills`.** They are for every tool which reads `AGENTS.md` or `.agents/skills`, so
+  they are no targets. A warning says when none of your targets writes the same, then add one which
+  does, for example `codex`.
 - **`sources` and `outputRoots`.** They were not taken. Skills which rulesync has installed from `sources` are copied as they are now.
 - **Rules without a heading.** The longest one can move before the others.
 
@@ -308,21 +315,51 @@ before you compile, because `prs compile --force` replaces the file:
 prs import CLAUDE.md
 ```
 
-Then add `@use ./imported` to your entry file. This is `.promptscript/project.prs`, unless
-`promptscript.yaml` has another one in `input.entry` or in the `entry` of a build. With more than one
-entry file add it to each one which needs the text, with a path relative to that file. For a second file
-use another folder, for example `prs import AGENTS.md --output .promptscript/agents-md`.
+Then add `@use ./imported` to `.promptscript/project.prs`. When `promptscript.yaml` has another entry
+file, in `input.entry` or in the `entry` of a build, add it there, with a path relative to that file. For
+an entry file in the project root it is `@use ./.promptscript/imported`. With more than one entry file add
+it to each one which needs the text.
+
+For a second file use another folder, and add a second line:
+
+```bash
+prs import AGENTS.md --output .promptscript/agents-md
+```
+
+```promptscript
+@use ./imported
+@use ./agents-md/imported
+```
+
+<!-- playground-link-start -->
+<a href="https://getpromptscript.dev/playground/?s=N4IgZglgNgpgziAXAbVABwIYBcAWSQwAeGAtmrAHRoBOCANCAMYD2AdljO-gMQAEAAiRhYMvDABNxMcbzjNeuCHF5hqGAOZD2vFmWjxebXhCzLmAd1bGruGL3IYAnuurMArq3EAdVoOGjgH15jcUReLwJiMlgIoNlHdgxCMIiARgoANgoABljWAF8fH343ODsKAHoIMmZqDm9fUvKKjU5TAFoScSqauukQfLp0bDxEEGq0WvqqWhAGFnY2nl4AZTc0cghpWXlbXiJScjtqD2UcGGoYCl4AOWYseww6wzAFc95xZkY3LREsCDYdDEnl4rHuYl4lwwUEejAA1q0KMUhCJeIErCEUuNevU8sE4AkRMlwiB0llciA4iQIIQIKwwlgTjAfIVfHARJ4nuJlOjgiwpGFkBEAApQDCMGA4ZhQKTUWQc8RciIAXTiHHZdPUgpFYolUplF3lGE51G8IFVBWKl3Z1AgjH+bB5cXaJNF4sl0tlkPgjLtDtYeXyAyGIEwuHwrXYcE63QmU2kM3oTDYHC4Yz4aw2UC2MjkbzsB2ix1OvHOl2udwemGezFee0+31+2ABrCBxpkYIeoihMMw8MRyP8aLiEFCJMjHS6PUmfTNcQJiWJaUyOTxvGptPpCiZLOK7PbXKdGP5MG1IDdes9hv3JrNFuC6v+rC1vCF591HoNcpvitNKt3vjWr69otkewQujq7r6l6QG2iBbCBgMyoMG01COPghZHImcwgAAbhccAtvgqQDEAA" target="_blank" rel="noopener noreferrer">
+  <img src="https://img.shields.io/badge/Try_in-Playground-blue?style=flat-square" alt="Try in Playground" />
+</a>
+<!-- playground-link-end -->
 
 The rules of rulesync in this file are there twice then, so remove them from the imported `.prs` file.
 `prs migrate --files <file>` takes the file as it is too.
 
-Some files need a look after `prs compile --force`:
+Two things come before `prs compile --force`:
+
+- **Hook scripts in `.rulesync/`.** Move them with the files they use, and change their path in
+  `.promptscript/scripts/`.
+- **Installed skills** in `.agents/skills/` with the name of one of yours. `--force` replaces their
+  `SKILL.md`. A warning of `prs migrate` names them, so rename one of the two when you need both.
+
+Some files need a look after it:
 
 - **Hooks run twice** until you remove those of rulesync. `prs compile` keeps hooks which it did not
   write in files such as `.claude/settings.json` and `.codex/hooks.json`. Also delete the plugin files
   with the name `rulesync-hooks`.
-- **Hook scripts in `.rulesync/`.** Move them before you delete the folder, and change their path in
-  `.promptscript/scripts/`.
+- **Texts which point into `.rulesync/`.** An agent or a skill can say "read `.rulesync/...`", and this
+  does not work any more without the folder. A warning names the new files with such a text. Look at
+  them first, and delete the folder after that.
+- **Old rule files**, for example `.claude/rules/<rule>.md` or `.opencode/memories/<rule>.md`. The text
+  of a rule for every file is now in the main file, such as `CLAUDE.md`, so it is there twice.
+  `prs migrate` names these files at its end, and you delete them. It names only files with the same
+  text as the rule. One with another text can be your own, so look at it before you delete it. When `instructions` in your
+  `opencode.json` or `opencode.jsonc` has such a file, remove the line too.
 - **Files which PromptScript does not write**, for example `.codex/rules/rulesync.rules`. They stay
   until you delete them.
 - **`.gitignore`.** The block between `# Generated by Rulesync` and `# End of Rulesync` also hides
