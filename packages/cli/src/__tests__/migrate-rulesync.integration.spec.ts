@@ -1399,13 +1399,17 @@ describe('migrate a rulesync project', () => {
   ])('imports no personal rule from an old output with %s', async (_name, features) => {
     await put('rulesync.jsonc', JSON.stringify({ targets: ['codexcli'], features }));
     await put('.rulesync/rules/mine.md', '---\nlocalRoot: true\n---\n\nMy own port is 3001.\n');
-    await put('.rulesync/rules/broken.md', '---\nlocalRoot: true\nx: [\n---\n\nMy key is 42.\n');
+    await put(
+      '.rulesync/rules/broken.md',
+      '---\nlocalRoot: true\nx: [\n---\n\nMy key is saffron.\n'
+    );
     await put('.rulesync/mcp.json', '{"mcpServers":{"x":{"command":"x"}}}');
-    await put('AGENTS.md', 'My own port is 3001\n\nMy key is 42.\n');
+    await put('AGENTS.md', 'My own port is 3001\n\nMy key is saffron.\n');
 
     await migrateCommand({ static: true });
 
-    expect(await program()).not.toMatch(/3001|42/);
+    // No short number here, the random name of the folder is in the text too
+    expect(await program()).not.toMatch(/port is 3001|saffron/);
     expectWarning('Not imported, because rulesync writes it: AGENTS.md.');
   });
 
