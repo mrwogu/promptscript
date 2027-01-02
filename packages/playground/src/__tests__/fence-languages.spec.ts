@@ -27,7 +27,9 @@ const isFenceRule = (rule: unknown): rule is FenceRule =>
 
 /** Language which the first matching rule of a text block gives to the code. */
 function embeddedLanguage(state: string, line: string): string | undefined {
-  for (const [pattern, action] of prsLanguageDefinition.tokenizer[state]!.filter(isFenceRule)) {
+  for (const [pattern, action] of prsLanguageDefinition.tokenizer[state]!.filter((rule) =>
+    isFenceRule(rule)
+  )) {
     const match = new RegExp(`^(?:${pattern.source})`).exec(line);
     if (match) return action.nextEmbedded!.replace('$2', match[2]!);
   }

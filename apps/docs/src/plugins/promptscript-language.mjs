@@ -24,3 +24,23 @@ export function promptscriptLanguage(grammar) {
     .flatMap(([, rule]) => fenceNames(rule).slice(0, 1));
   return { ...grammar, name: 'promptscript', aliases: ['prs'], embeddedLangsLazy: embedded };
 }
+
+/**
+ * Languages with a fence rule whose code is only text of the prompt. Shiki drops
+ * a rule when it does not know the language it includes.
+ *
+ * @param {ReadonlyArray<{ text: string, scopes: readonly string[] }>} parts
+ * @param {readonly string[]} languages
+ * @returns {string[]}
+ */
+export function languagesWithoutColours(parts, languages) {
+  const plain = new Set();
+  let name = '';
+  for (const { text, scopes } of parts) {
+    // A fence without a name must not keep the name of the fence before it
+    if (scopes.includes('punctuation.definition.fence.prs')) name = '';
+    if (scopes.includes('fenced_code.block.language.prs')) name = text;
+    if (scopes.includes('meta.embedded.block.prs') && languages.includes(name)) plain.add(name);
+  }
+  return [...plain];
+}

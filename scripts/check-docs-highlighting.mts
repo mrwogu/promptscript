@@ -20,6 +20,7 @@ import { createHighlighter, type BundledLanguage, type LanguageRegistration } fr
 import { tokenize } from '../packages/parser/src/lexer/index.js';
 import {
   fenceNames,
+  languagesWithoutColours,
   promptscriptLanguage,
 } from '../apps/docs/src/plugins/promptscript-language.mjs';
 
@@ -114,21 +115,7 @@ function highlightFailures(parts: readonly Part[]): string[] {
   return [...new Set(bad.map((part) => part.text))];
 }
 
-const fenceLanguages = new Set(Object.values(language.repository ?? {}).flatMap(fenceNames));
-
-/**
- * Languages with a fence rule whose code is only text of the prompt. The
- * highlighter drops a rule when it does not know the language it includes.
- */
-function languagesWithoutColours(parts: readonly Part[]): string[] {
-  const plain = new Set<string>();
-  let name = '';
-  for (const { text, scopes } of parts) {
-    if (scopes.includes('fenced_code.block.language.prs')) name = text;
-    if (scopes.includes('meta.embedded.block.prs') && fenceLanguages.has(name)) plain.add(name);
-  }
-  return [...plain];
-}
+const fenceLanguages = Object.values(language.repository ?? {}).flatMap((rule) => fenceNames(rule));
 
 const snippets = collectSnippets().filter((snippet) => !isPseudoCode(snippet.code));
 const errors: string[] = [];
@@ -146,7 +133,7 @@ for (const snippet of snippets) {
   if (tokens.length > 0) {
     errors.push(`${snippet.file}:${snippet.line} TextMate grammar rejects ${tokens.join(', ')}`);
   }
-  for (const name of languagesWithoutColours(parts)) {
+  for (const name of languagesWithoutColours(parts, fenceLanguages)) {
     errors.push(`${snippet.file}:${snippet.line} fenced ${name} code has no colours`);
   }
 }

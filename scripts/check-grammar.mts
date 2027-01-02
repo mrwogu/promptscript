@@ -356,7 +356,7 @@ function shikiKnows(language: string): boolean {
 
 // The same languages as on the docs site
 const docsLanguage = promptscriptLanguage(grammar as unknown as LanguageRegistration);
-const embeddedLanguages = docsLanguage.embeddedLangsLazy.filter(shikiKnows);
+const embeddedLanguages = docsLanguage.embeddedLangsLazy.filter((name) => shikiKnows(name));
 const slotHighlighter = await createHighlighter({
   langs: [docsLanguage, ...embeddedLanguages],
   themes: ['github-dark'],
