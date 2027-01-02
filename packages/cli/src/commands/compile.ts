@@ -138,6 +138,7 @@ import {
   getOutputFolders,
   getSharedHookFiles,
   getSharedSettings,
+  isSoleFactoryHookWriter,
 } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { validatorTargets } from '../utils/validator-config.js';
@@ -2098,13 +2099,10 @@ async function compileCommandWithResult(
         ? await prepareLegacyFactoryMigration(result.outputs, effectiveOptions.output, {
             hooksFile: factoryHooksFile,
             buildName: options.build,
-            soleWriter:
-              options.build !== undefined &&
-              !getSharedHookFiles(config, options.build, options.output).has(
-                factoryHooksFile === 'settings.json'
-                  ? '.factory/settings.json'
-                  : '.factory/hooks.json'
-              ),
+            soleWriter: isSoleFactoryHookWriter(
+              getSharedHookFiles(config, options.build, options.output, projectRoot),
+              options.build
+            ),
           })
         : undefined;
     const legacySettingsPath =
@@ -2295,7 +2293,7 @@ async function compileCommandWithResult(
         ),
         header: config.output?.header,
         buildName: options.build,
-        sharedHookFiles: getSharedHookFiles(config, options.build, options.output),
+        sharedHookFiles: getSharedHookFiles(config, options.build, options.output, projectRoot),
       });
       if (!useManifest) return cleanup.removed;
       const { sources } = manifestRun();
@@ -2341,8 +2339,8 @@ async function compileCommandWithResult(
       keepsManifest: useManifest,
       appendedSources: skills.appended(),
       grokWithoutVersion: isGrokWithoutVersion(targets),
-      sharedSettings: getSharedSettings(config, options.build, options.output),
-      sharedHookFiles: getSharedHookFiles(config, options.build, options.output),
+      sharedSettings: getSharedSettings(config, options.build, options.output, projectRoot),
+      sharedHookFiles: getSharedHookFiles(config, options.build, options.output, projectRoot),
       buildName: options.build,
       ...(previousManifest ? { recorded: previousManifest } : {}),
       ...(previousManifest
@@ -2425,7 +2423,7 @@ async function compileCommandWithResult(
         ...withKeptFiles(cleanupRecords(records, scope, useManifest), installedSkills.files),
         header: config.output?.header,
         buildName: options.build,
-        sharedHookFiles: getSharedHookFiles(config, options.build, options.output),
+        sharedHookFiles: getSharedHookFiles(config, options.build, options.output, projectRoot),
       });
       drift.push(...cleanupResult.removed, ...(cleanupResult.rewritten ?? []));
       for (const removedPath of cleanupResult.removed) {

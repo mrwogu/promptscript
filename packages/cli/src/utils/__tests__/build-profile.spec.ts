@@ -69,4 +69,21 @@ describe('getSharedHookFiles', () => {
     } as unknown as PromptScriptConfig;
     expect([...getSharedHookFiles(config, 'a')]).toEqual(['.cursor/hooks.json']);
   });
+
+  it('should classify relative and absolute output folders the same against a project root', () => {
+    const projectRoot = '/work/project';
+    const mixed = {
+      builds: {
+        a: { targets: ['claude'], output: '.' },
+        b: { targets: ['claude'], output: projectRoot },
+      },
+    } as unknown as PromptScriptConfig;
+
+    expect([...getSharedHookFiles(mixed, 'a', undefined, projectRoot)]).toEqual([
+      '.claude/settings.json',
+    ]);
+    expect([...getSharedSettings(mixed, 'a', undefined, projectRoot)]).toEqual([
+      '.claude/settings.json',
+    ]);
+  });
 });

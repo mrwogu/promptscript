@@ -95,19 +95,31 @@ function writtenSettings(targets: unknown): string[] {
   return files.filter((file) => SETTINGS_TARGETS[file]!.some((name) => names.includes(name)));
 }
 
+/** The output folder of one build, resolved against the project root like compile and diff. */
+function outputFolder(
+  projectRoot: string,
+  output: string | undefined,
+  profile: BuildProfileConfig | undefined,
+  config: PromptScriptConfig
+): string {
+  return resolve(projectRoot, output ?? profile?.output ?? config.output?.baseDir ?? '.');
+}
+
 /**
  * The settings files which another build of the config, or its top-level targets, can write into
  * the folder of this build. Hooks of PromptScript in such a file can be from there.
  *
  * @param output - The folder of `--output`, which every build writes into
+ * @param projectRoot - The project root (`--cwd`), which relative output folders resolve against
  */
 export function getSharedSettings(
   config: PromptScriptConfig,
   buildName: string | undefined,
-  output?: string
+  output?: string,
+  projectRoot: string = process.cwd()
 ): ReadonlySet<string> {
   const folderOf = (profile?: BuildProfileConfig): string =>
-    resolve(output ?? profile?.output ?? config.output?.baseDir ?? '.');
+    outputFolder(projectRoot, output, profile, config);
   const own = folderOf(getBuildProfile(config, buildName));
   const others: BuildProfileConfig[] = Object.entries(getBuildProfiles(config))
     .filter(([name]) => name !== buildName)
@@ -124,14 +136,18 @@ export function getSharedSettings(
  * Hook files which another build, or the top-level targets, can write into this
  * build's folder. A named build may take every legacy unscoped hook only when
  * this set does not contain that file.
+ *
+ * @param output - The folder of `--output`, which every build writes into
+ * @param projectRoot - The project root (`--cwd`), which relative output folders resolve against
  */
 export function getSharedHookFiles(
   config: PromptScriptConfig,
   buildName: string | undefined,
-  output?: string
+  output?: string,
+  projectRoot: string = process.cwd()
 ): ReadonlySet<string> {
   const folderOf = (profile?: BuildProfileConfig): string =>
-    resolve(output ?? profile?.output ?? config.output?.baseDir ?? '.');
+    outputFolder(projectRoot, output, profile, config);
   const own = folderOf(getBuildProfile(config, buildName));
   const others: BuildProfileConfig[] = Object.entries(getBuildProfiles(config))
     .filter(([name]) => name !== buildName)
@@ -141,6 +157,21 @@ export function getSharedHookFiles(
     others
       .filter((profile) => folderOf(profile) === own)
       .flatMap((profile) => writtenHookFiles(profile.targets ?? config.targets))
+  );
+}
+
+/**
+ * A named Factory build may take every legacy unscoped hook only when no other
+ * writer can write the migration source or the destination.
+ */
+export function isSoleFactoryHookWriter(
+  sharedHookFiles: ReadonlySet<string>,
+  buildName: string | undefined
+): boolean {
+  return (
+    buildName !== undefined &&
+    !sharedHookFiles.has('.factory/settings.json') &&
+    !sharedHookFiles.has('.factory/hooks.json')
   );
 }
 

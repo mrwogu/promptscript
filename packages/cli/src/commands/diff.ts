@@ -79,6 +79,7 @@ import {
   getOutputFolders,
   getSharedHookFiles,
   getSharedSettings,
+  isSoleFactoryHookWriter,
 } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
@@ -484,6 +485,10 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
       await prepareLegacyFactoryMigration(result.outputs, outputRoot, {
         hooksFile: getFactoryHooksFile(targets),
         buildName: options.build,
+        soleWriter: isSoleFactoryHookWriter(
+          getSharedHookFiles(config, options.build, undefined, projectRoot),
+          options.build
+        ),
       });
     }
     const finalized = await finalizeOutputPlan(result, {
@@ -606,7 +611,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         ...withKeptFiles(cleanupRecords(manifest, scope, keepsManifest), installedSkills.files),
         header: config.output?.header,
         buildName: options.build,
-        sharedHookFiles: getSharedHookFiles(config, options.build),
+        sharedHookFiles: getSharedHookFiles(config, options.build, undefined, projectRoot),
       });
       return [...cleanup.removed, ...staleFiles.map((path) => resolve(outputRoot, path))];
     };
@@ -661,8 +666,8 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         outputRoot
       ));
     const check = options.check === true;
-    const sharedSettings = getSharedSettings(config, options.build);
-    const sharedHookFiles = getSharedHookFiles(config, options.build);
+    const sharedSettings = getSharedSettings(config, options.build, undefined, projectRoot);
+    const sharedHookFiles = getSharedHookFiles(config, options.build, undefined, projectRoot);
     const markerDrift = new Set<string>();
     const buildReport = (): Promise<CompilationDiffReport> =>
       buildCompilationDiff({

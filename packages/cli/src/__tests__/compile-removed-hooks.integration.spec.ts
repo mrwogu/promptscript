@@ -495,4 +495,48 @@ describe('compile after @hooks was removed, with settings in the config', () => 
       expect(process.exitCode).toBeUndefined();
     });
   });
+
+  it('should keep another Factory build unscoped settings hook when the destinations differ', async () => {
+    const hook = (name: string): string =>
+      '@meta { id: "removed-hooks" syntax: "1.6.0" }\n@identity { """\n  Helper.\n""" }\n' +
+      `@hooks {\n  ${name}: { event: "post-tool-use" command: ["echo", "${name}"] }\n}\n`;
+    await writeFile(join(directory, '.promptscript', 'a.prs'), hook('hook-a'));
+    await writeFile(join(directory, '.promptscript', 'b.prs'), hook('hook-b'));
+    await writeFile(
+      join(directory, 'promptscript.yaml'),
+      JSON.stringify({
+        id: 'removed-hooks',
+        syntax: '1.6.0',
+        builds: {
+          a: {
+            entry: '.promptscript/a.prs',
+            targets: [{ factory: { hooksFile: 'settings.json' } }],
+          },
+          b: { entry: '.promptscript/b.prs', targets: ['factory'] },
+        },
+      })
+    );
+    await mkdir(join(directory, '.factory'), { recursive: true });
+    await writeFile(
+      join(directory, '.factory', 'settings.json'),
+      JSON.stringify({
+        hooks: {
+          PostToolUse: ['hook-a', 'hook-b'].map((name) => ({
+            matcher: 'Edit',
+            hooks: [{ type: 'command', command: `echo ${name} # promptscript-generated:${name}` }],
+          })),
+        },
+      })
+    );
+
+    await compileCommand({ cwd: directory, build: 'b' });
+    const settings = await readFile(join(directory, '.factory', 'settings.json'), 'utf8').catch(
+      () => ''
+    );
+    const hooks = await readFile(join(directory, '.factory', 'hooks.json'), 'utf8').catch(() => '');
+    const kept = `${settings}\n${hooks}`;
+    expect(kept).toMatch(/promptscript-generated:hook-a"/);
+    expect(kept).toContain('promptscript-generated:build:b:hook-b');
+    expect(process.exitCode).toBeUndefined();
+  });
 });

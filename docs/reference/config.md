@@ -980,8 +980,10 @@ Older `prs` versions wrote unscoped markers for named builds too, and they do no
 new build-scoped marker. Keep using one `prs` version for a project after the upgrade. A named
 build takes over an unscoped hook with the same name, so the upgrade does not write that hook
 twice. When no other build, and no top-level `targets`, can write the same file, the named build
-also removes every other unscoped hook in it. When another writer can write the file, the other
-unscoped hooks stay until that writer compiles.
+also removes every other unscoped hook in it. When another writer can write the file, an unscoped
+hook that another build still declares stays until that writer compiles. An unscoped hook that was
+already removed from `@hooks` before the upgrade stays in a shared file too. Remove that obsolete
+entry by hand, and leave any unscoped hook that a top-level compile still writes.
 
 Compile does not see a second config file, or another project, which writes the same settings file.
 Its hooks go too then. Use one config with `builds`, or give each config its own folder.
