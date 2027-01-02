@@ -3,7 +3,7 @@
  * Every reader of a checkout uses these rules, so they can not differ.
  */
 import { portableRealpathSync, ResolveError } from '@promptscript/core';
-import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs';
 import { readdir, readlink, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -85,6 +85,41 @@ export function isRepositoryTarget(target: string, root: string): boolean {
 export function isWithin(folder: string, path: string): boolean {
   const relation = relative(resolve(folder), resolve(path));
   return relation !== '..' && !relation.startsWith(`..${sep}`) && !isAbsolute(relation);
+}
+
+/**
+ * Rewrite `path` to start at `projectRoot` when it reaches the project through a symbolic
+ * link (for example `/tmp` vs `/private/tmp`). Links below `projectRoot` stay as written so
+ * that they are still checked.
+ */
+function isDirectoryPath(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+export function resolveEntryToProjectRoot(projectRoot: string, path: string): string {
+  const absolute = isAbsolute(path) ? path : resolve(projectRoot, path);
+  if (isWithin(projectRoot, absolute) || isEditorWork()) return absolute;
+
+  const ancestors = [absolute];
+  while (dirname(ancestors[0]!) !== ancestors[0]) ancestors.unshift(dirname(ancestors[0]!));
+  const root = realOf(projectRoot);
+  // Walk from the highest ancestor down so the most of the path stays as written.
+  // Only rewrite directory-prefix aliases so file symlinks keep their original extension/format.
+  for (const ancestor of ancestors) {
+    if (ancestor === absolute && !isDirectoryPath(absolute)) continue;
+    const real = realOf(ancestor);
+    if (isWithin(root, real)) {
+      const prefix = join(projectRoot, relative(root, real));
+      const suffix = absolute.slice(ancestor.length).replace(/^[\\/]+/, '');
+      if (!suffix) return prefix;
+      return prefix.endsWith(sep) ? `${prefix}${suffix}` : `${prefix}${sep}${suffix}`;
+    }
+  }
+  return absolute;
 }
 
 /**

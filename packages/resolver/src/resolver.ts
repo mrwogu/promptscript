@@ -173,6 +173,7 @@ import {
   LinkRefusedError,
   realOf,
   registryBoundOf,
+  resolveEntryToProjectRoot,
 } from './repository-files.js';
 import { findFallbackUrl, findRegistryEntry } from './alias-resolver.js';
 import {
@@ -1291,7 +1292,13 @@ export class Resolver {
     compositionContext?: CompositionResolutionContext,
     viaInherit = false
   ): Promise<ResolvedAST> {
-    const absPath = this.loader.toAbsolutePath(entryPath);
+    const rawAbsPath = this.loader.toAbsolutePath(entryPath);
+    // The entry file also adds skills found on disk, so it has its own cache entry.
+    // Rewrite a symlink-spelled entry to projectRoot once so all later path checks agree.
+    const isEntry = context.resolving.size === 0;
+    const absPath = isEntry
+      ? resolveEntryToProjectRoot(this.loader.getProjectRoot(), rawAbsPath)
+      : rawAbsPath;
 
     // Check for circular dependency
     if (context.resolving.has(absPath)) {
@@ -1299,8 +1306,6 @@ export class Resolver {
       throw new CircularDependencyError([...context.resolving, absPath]);
     }
 
-    // The entry file also adds skills found on disk, so it has its own cache entry.
-    const isEntry = context.resolving.size === 0;
     let cacheKey = absPath;
     if (isEntry) {
       cacheKey = `${ENTRY_CACHE_PREFIX}${absPath}`;
@@ -3818,9 +3823,12 @@ export class Resolver {
     if (changedPaths.length === 0) return;
     this.changes++;
 
-    const normalizedChanges = changedPaths.map((path) =>
-      isAbsolute(path) ? resolve(path) : resolve(this.loader.getProjectRoot(), path)
-    );
+    const projectRoot = this.loader.getProjectRoot();
+    const normalizedChanges = changedPaths.flatMap((path) => {
+      const original = resolve(projectRoot, path);
+      const rewritten = resolve(resolveEntryToProjectRoot(projectRoot, path));
+      return original === rewritten ? [original] : [original, rewritten];
+    });
     for (const [cacheKey, result] of this.cache) {
       const dependencies = result.dependencies ?? result.sources;
       if (dependencies.length === 0) {

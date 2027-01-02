@@ -17,6 +17,7 @@ import {
   isReachedInRepository,
   projectRefusal,
   registryBoundOf,
+  resolveEntryToProjectRoot,
 } from '../repository-files.js';
 
 describe('hasEntry', () => {
@@ -309,5 +310,56 @@ describe.skipIf(process.platform === 'win32')('assertWriteStaysInProject', () =>
 
     expect(check('src/a.prs', join(root, 'via'))).not.toThrow();
     expect(check('link/a.prs', join(root, 'via'))).toThrow('Link not allowed');
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('resolveEntryToProjectRoot', () => {
+  let root: string;
+  let realRoot: string;
+  let linkRoot: string;
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'prs-entry-root-')));
+    realRoot = join(root, 'real');
+    linkRoot = join(root, 'link');
+    mkdirSync(join(realRoot, 'a'), { recursive: true });
+    mkdirSync(join(realRoot, 'b', 'child'), { recursive: true });
+    symlinkSync(realRoot, linkRoot);
+    symlinkSync(join(realRoot, 'b', 'child'), join(realRoot, 'a', 'jump'));
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('should preserve an already-absolute path unchanged when no root rewrite is needed', () => {
+    const entry = `${realRoot}/a/jump/../entry.prs`;
+
+    expect(resolveEntryToProjectRoot(realRoot, entry)).toBe(entry);
+  });
+
+  it('should rewrite a symlinked root while preserving symlink-bearing suffixes', () => {
+    const entry = `${linkRoot}/a/jump/../entry.prs`;
+
+    expect(resolveEntryToProjectRoot(realRoot, entry)).toBe(`${realRoot}/a/jump/../entry.prs`);
+  });
+
+  it('should rewrite a symlinked root itself and leave outside paths unchanged', () => {
+    const outside = join(root, 'outside', 'entry.prs');
+
+    expect(resolveEntryToProjectRoot(realRoot, linkRoot)).toBe(realRoot);
+    expect(resolveEntryToProjectRoot(realRoot, './entry.prs')).toBe(join(realRoot, 'entry.prs'));
+    expect(resolveEntryToProjectRoot(realRoot, outside)).toBe(outside);
+  });
+
+  it('should preserve file symlinks so parser format selection keeps the original extension', () => {
+    const targetFile = join(realRoot, 'instructions.txt');
+    const outsideDir = join(root, 'outside');
+    const reviewLink = join(outsideDir, 'review.md');
+    mkdirSync(outsideDir, { recursive: true });
+    writeFileSync(targetFile, '# Review\n');
+    symlinkSync(targetFile, reviewLink);
+
+    expect(resolveEntryToProjectRoot(realRoot, reviewLink)).toBe(reviewLink);
   });
 });

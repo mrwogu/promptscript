@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import * as parser from '@promptscript/parser';
 import { CircularDependencyError, ParseError } from '@promptscript/core';
 import { Resolver, createResolver } from '../resolver.js';
@@ -354,6 +354,95 @@ describe('Resolver', () => {
         rmSync(root, { recursive: true, force: true });
       }
     });
+
+    it.skipIf(process.platform === 'win32')(
+      'should invalidate a symlinked entry using either its symlink or real spelling',
+      async () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'promptscript-resolver-symlink-')));
+        const realRoot = join(root, 'real');
+        const linkRoot = join(root, 'link');
+        const realEntryPath = join(realRoot, 'entry.prs');
+        const symlinkEntryPath = join(linkRoot, 'entry.prs');
+        mkdirSync(realRoot, { recursive: true });
+        symlinkSync(realRoot, linkRoot);
+        writeFileSync(realEntryPath, '@identity {\n  """\n  Initial content.\n  """\n}\n');
+
+        try {
+          const cachingResolver = new Resolver({
+            registryPath: realRoot,
+            localPath: realRoot,
+            projectRoot: realRoot,
+            cache: true,
+          });
+
+          const first = await cachingResolver.resolve(symlinkEntryPath);
+
+          writeFileSync(realEntryPath, '@identity {\n  """\n  Updated via symlink.\n  """\n}\n');
+          cachingResolver.invalidate([symlinkEntryPath]);
+
+          const second = await cachingResolver.resolve(symlinkEntryPath);
+          expect(second).not.toBe(first);
+          const secondIdentity = second.ast?.blocks.find((block) => block.name === 'identity');
+          expect(
+            secondIdentity?.content.type === 'TextContent' && secondIdentity.content.value
+          ).toContain('Updated via symlink');
+
+          writeFileSync(realEntryPath, '@identity {\n  """\n  Updated via real path.\n  """\n}\n');
+          cachingResolver.invalidate([realEntryPath]);
+
+          const third = await cachingResolver.resolve(symlinkEntryPath);
+          expect(third).not.toBe(second);
+          const thirdIdentity = third.ast?.blocks.find((block) => block.name === 'identity');
+          expect(
+            thirdIdentity?.content.type === 'TextContent' && thirdIdentity.content.value
+          ).toContain('Updated via real path');
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      }
+    );
+
+    it.skipIf(process.platform === 'win32')(
+      'should invalidate a real-path dependency when projectRoot uses a symlink spelling',
+      async () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'promptscript-resolver-dep-')));
+        const realRoot = join(root, 'real');
+        const linkRoot = join(root, 'link');
+        const realNsDir = join(realRoot, '@ns');
+        const realDepPath = join(realNsDir, 'dep.prs');
+        const linkEntryPath = join(linkRoot, 'entry.prs');
+        mkdirSync(realNsDir, { recursive: true });
+        symlinkSync(realRoot, linkRoot);
+        writeFileSync(linkEntryPath, '@use @ns/dep\n');
+        writeFileSync(realDepPath, '@identity {\n  """\n  Initial dep.\n  """\n}\n');
+
+        try {
+          const cachingResolver = new Resolver({
+            registryPath: realRoot,
+            localPath: linkRoot,
+            projectRoot: linkRoot,
+            cache: true,
+          });
+
+          const first = await cachingResolver.resolve(linkEntryPath);
+
+          writeFileSync(
+            realDepPath,
+            '@identity {\n  """\n  Updated dep via real path.\n  """\n}\n'
+          );
+          cachingResolver.invalidate([realDepPath]);
+
+          const second = await cachingResolver.resolve(linkEntryPath);
+          expect(second).not.toBe(first);
+          const secondIdentity = second.ast?.blocks.find((block) => block.name === 'identity');
+          expect(
+            secondIdentity?.content.type === 'TextContent' && secondIdentity.content.value
+          ).toContain('Updated dep via real path');
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      }
+    );
 
     it('should invalidate native skill resource dependencies', async () => {
       const root = mkdtempSync(join(tmpdir(), 'promptscript-resolver-skill-watch-'));
