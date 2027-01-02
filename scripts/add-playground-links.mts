@@ -829,8 +829,9 @@ async function insertPlaygroundLinks(
     }
     if (!candidate.expectsError && !compiles) continue;
     if (unboundNames.length > 0) {
+      const slots = unboundNames.map((name) => `{{${name}}}`).join(', ');
       problems.push(
-        `line ${candidate.line}: the result prints ${unboundNames.map((name) => `{{${name}}}`).join(', ')}. ` +
+        `line ${candidate.line}: the result prints ${slots}. ` +
           `Mark the file with \`<!-- playground-link-file: NAME.prs -->\` and show the file which gives the value, or use ${SKIP_LINK_MARKER}`
       );
     }
