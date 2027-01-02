@@ -626,6 +626,18 @@
   flex-wrap: wrap;
 }
 
+.sl-markdown-content .home-hero__switch {
+  margin: 0.875rem 0 0;
+  color: var(--home-muted);
+  font-size: 0.9rem;
+}
+
+.sl-markdown-content .home-hero__switch a,
+.sl-markdown-content .home-path-card p a {
+  color: var(--home-violet);
+  font-weight: 650;
+}
+
 .sl-markdown-content .home-button {
   display: inline-flex;
   align-items: center;
@@ -1301,6 +1313,7 @@
 }
 
 .sl-markdown-content .home-path-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 240px;
@@ -1353,6 +1366,23 @@
   margin-top: auto;
   color: var(--home-violet);
   font-size: 0.85rem;
+}
+
+/* The whole card opens the main link, the links in its text stay above it */
+.sl-markdown-content .home-path-card__main {
+  margin-top: auto;
+  text-decoration: none;
+}
+
+.home-path-card__main::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.sl-markdown-content .home-path-card p a {
+  position: relative;
+  z-index: 1;
 }
 
 .home-proof {
