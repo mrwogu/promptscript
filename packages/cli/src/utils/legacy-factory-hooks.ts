@@ -19,6 +19,8 @@ export interface LegacyFactoryMigrationResult {
 
 export interface LegacyFactoryMigrationOptions {
   preserveInstalledHooks?: boolean;
+  /** Leave out an installed hook if its event already runs the same action, for any matcher. */
+  skipInstalledActions?: boolean;
   rejectMixedOwnership?: boolean;
 }
 
@@ -389,7 +391,8 @@ function splitLegacyEntry(
   const object = getObject(entry);
   if (!object) return { ambiguous: true };
   const keepsInstalled = (handler: unknown): boolean =>
-    options.preserveInstalledHooks === true && !runsInstalledAction(canonicalEntries, handler);
+    options.preserveInstalledHooks === true &&
+    !(options.skipInstalledActions === true && runsInstalledAction(canonicalEntries, handler));
 
   const handlers = object['hooks'];
   if (!Array.isArray(handlers)) {

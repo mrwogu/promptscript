@@ -241,6 +241,22 @@ describe('migrateLegacyFactoryHooks', () => {
     expect(result.canonical).toEqual({ hooks: { PreToolUse: [installed] } });
   });
 
+  it('preserves an installed hook when @hooks runs its action for another matcher', () => {
+    const entry = (matcher: string) => ({
+      matcher,
+      hooks: [{ type: 'command', command: 'prs hook pre-edit' }],
+    });
+    const result = migrateLegacyFactoryHooks(
+      { hooks: { PreToolUse: [entry('Create|Edit')] } },
+      { hooks: { PreToolUse: [entry('Read')] } },
+      { preserveInstalledHooks: true, rejectMixedOwnership: true }
+    );
+
+    expect(result.canonical).toEqual({
+      hooks: { PreToolUse: [entry('Read'), entry('Create|Edit')] },
+    });
+  });
+
   it('preserves direct installed command entries for compile migration', () => {
     const installed = { type: 'command', command: 'prs hook pre-edit' };
     const result = migrateLegacyFactoryHooks(

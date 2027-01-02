@@ -88,7 +88,10 @@ async function migrateFactorySettings(cwd: string): Promise<void> {
 
   const canonical = wrapFactoryHooks(await readSettingsFile(canonicalPath));
   // Let the adapter check the action against the event before removing a command.
-  const migration = migrateLegacyFactoryHooks(legacy, canonical, { preserveInstalledHooks: true });
+  const migration = migrateLegacyFactoryHooks(legacy, canonical, {
+    preserveInstalledHooks: true,
+    skipInstalledActions: true,
+  });
   if (migration.ambiguous.length > 0) {
     throw new Error(
       `Cannot migrate legacy Factory hooks safely. Review these entries in ${legacyPath}: ` +
