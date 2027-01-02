@@ -513,6 +513,13 @@ apart from CRLF line endings: a file that differs only in them counts as up to
 date with every marker mode. A normal `prs compile` can still rewrite such a
 file.
 
+With `--check --all-builds`, there is an exception for a file that several builds
+share: the check accepts a different marker source or target (and, in timestamp
+mode, a different generation time) if the manifest records that those builds
+write the file and the file on disk matches the output of another selected build
+recorded there. The content of the file must otherwise be unchanged. This
+exception applies to `timestamp` and `static` marker modes.
+
 A skill resource listed in `scripts:` that lost or gained its executable bit is
 out of date too, and `prs compile` restores the source executable bit. Only the executable bit counts:
 a mode such as 775 instead of 755 comes from the umask and is accepted. Windows

@@ -25,7 +25,12 @@ import {
   isMainFileCollision,
 } from '@promptscript/core';
 import { codexConfigNote } from '../utils/codex-config-note.js';
-import { differsInLineEndingsOnly, isSameOutput, withLf } from '../utils/markers.js';
+import {
+  differsInLineEndingsOnly,
+  differsOnlyInMarkerProvenance,
+  isSameOutput,
+  withLf,
+} from '../utils/markers.js';
 import { isExecutableBitDrift } from '../utils/file-mode.js';
 
 import type { CompileResult, FormatterOutput } from '@promptscript/compiler';
@@ -999,12 +1004,23 @@ interface WriteOwnership {
   sharedSettings?: ReadonlySet<string>;
   /** Skill folders which are links, nothing is written there */
   linkedSkills?: LinkedSkills;
+  /** Shared by the builds of one --check --all-builds run */
+  sharedCheck?: SharedBuildCheck;
+  /** Manifest scope of this run */
+  scope?: ManifestScope;
   installedSkills?: InstalledSkills;
   /**
    * Copies which can be files of the user. Only --force and an answer which names the file
    * replace them, not `output.overwrite` and not "all".
    */
   recovered?: ReadonlySet<string>;
+}
+
+/** Collects the outputs of all builds, to verify files that several of them share. */
+interface SharedBuildCheck {
+  builds: ReadonlySet<string>;
+  outputs: Map<string, { build: string; output: FormatterOutput; content: string }[]>;
+  pending: { path: string; others: ReadonlySet<string> }[];
 }
 
 const NO_RECORD_NOTE = ` (no record of it in ${GENERATED_MANIFEST_FILE})`;
@@ -1500,12 +1516,45 @@ async function writeOutputs(
     const isSame =
       existingContent !== undefined && sameContent(output, existingContent, desiredContent);
     // Git can change the line endings of a committed file, which no compile can settle for --check
-    const contentMatches =
+    const normalMatches =
       isSame ||
       (options.check === true &&
         existingContent !== undefined &&
         !existingContent.includes('\0') &&
         sameContent(output, withLf(existingContent), withLf(desiredContent)));
+    const sharedCheck = ownership.sharedCheck;
+    const build = ownership.scope?.build;
+    let sharedMatches = false;
+    if (sharedCheck && build !== undefined) {
+      const list = sharedCheck.outputs.get(outputPath) ?? [];
+      list.push({ build, output, content: desiredContent });
+      sharedCheck.outputs.set(outputPath, list);
+      const entry = ownership.recorded?.files[output.path];
+      if (
+        !normalMatches &&
+        existingContent !== undefined &&
+        entry &&
+        !skillResources.has(output.path) &&
+        differsOnlyInMarkerProvenance(output, existingContent, desiredContent, ownership.markers)
+      ) {
+        const users = [entry, ...(entry.also ?? [])].filter(
+          (user) => user.project === ownership.scope?.project
+        );
+        const others = new Set(
+          users.flatMap((user) =>
+            user.build !== undefined && user.build !== build && sharedCheck.builds.has(user.build)
+              ? [user.build]
+              : []
+          )
+        );
+        if (users.some((user) => user.build === build) && others.size > 0) {
+          // Verified against the other builds once all of them have been checked.
+          sharedCheck.pending.push({ path: outputPath, others });
+          sharedMatches = true;
+        }
+      }
+    }
+    const contentMatches = normalMatches || (existingContent !== undefined && sharedMatches);
     const rawModeDrift = contentMatches && isExecutableBitDrift(output.mode, outputPath);
     if (rawModeDrift && output.modeAdvisory && (options.check || !((output.mode ?? 0) & 0o111))) {
       ConsoleOutput.warning(`Executable bit differs (advisory): ${outputPath}`);
@@ -1748,6 +1797,38 @@ function printWarnings(warnings: CompileResult['warnings']): void {
   }
 }
 
+/** Report shared files on disk that match none of the other recorded builds. */
+async function verifySharedBuildChecks(
+  sharedCheck: SharedBuildCheck,
+  markers: MarkerMode | undefined
+): Promise<boolean> {
+  const unverified = new Set<string>();
+  for (const { path, others } of sharedCheck.pending) {
+    const outputs = sharedCheck.outputs.get(path) ?? [];
+    const existing = await readFileOrUndefined(path);
+    const verified =
+      existing !== undefined &&
+      outputs.some(
+        ({ build, output, content }) =>
+          others.has(build) &&
+          (isSameOutput(output, existing, content, {
+            markers,
+            resource: false,
+          }) ||
+            (!existing.includes('\0') &&
+              isSameOutput(output, withLf(existing), withLf(content), {
+                markers,
+                resource: false,
+              })))
+      );
+    if (!verified) unverified.add(path);
+  }
+  for (const path of unverified) {
+    ConsoleOutput.error('Generated file does not match any shared build: ' + path);
+  }
+  return unverified.size === 0;
+}
+
 /**
  * Compile all named build profiles in deterministic key order.
  * Each profile is compiled independently with its own entry, output, and targets.
@@ -1772,6 +1853,10 @@ async function compileAllBuilds(options: CompileOptions, services: CliServices):
 
   // Kept skill files which had their warning in an earlier build
   const namedSkills = new Set<string>();
+  const sharedCheck: SharedBuildCheck | undefined =
+    options.check === true
+      ? { builds: new Set(buildNames), outputs: new Map(), pending: [] }
+      : undefined;
   for (const buildName of buildNames) {
     ConsoleOutput.info(`Compiling build profile: ${buildName}`);
     try {
@@ -1783,7 +1868,8 @@ async function compileAllBuilds(options: CompileOptions, services: CliServices):
           watch: false,
         },
         services,
-        namedSkills
+        namedSkills,
+        sharedCheck
       );
       if (successful) {
         succeeded++;
@@ -1795,6 +1881,10 @@ async function compileAllBuilds(options: CompileOptions, services: CliServices):
       failed++;
       ConsoleOutput.error(`Build profile "${buildName}" failed: ${messageWithCode(err)}`);
     }
+  }
+
+  if (sharedCheck && !(await verifySharedBuildChecks(sharedCheck, config.output?.markers))) {
+    failed++;
   }
 
   logger.verbose(`Compiled ${succeeded} build profile(s), ${failed} failed`);
@@ -1846,7 +1936,8 @@ function findStrictFailure(
 async function compileCommandWithResult(
   options: CompileOptions,
   services: CliServices,
-  namedSkills = new Set<string>()
+  namedSkills = new Set<string>(),
+  sharedCheck?: SharedBuildCheck
 ): Promise<boolean> {
   if (options.target && options.format && options.target !== options.format) {
     ConsoleOutput.error('Cannot use --target and --format with different values');
@@ -2289,6 +2380,7 @@ async function compileCommandWithResult(
           }
         : {}),
       markers: markerMode,
+      ...(sharedCheck && useManifest ? { sharedCheck, scope } : {}),
       keepsManifest: useManifest,
       appendedSources: skills.appended(),
       grokWithoutVersion: isGrokWithoutVersion(targets),

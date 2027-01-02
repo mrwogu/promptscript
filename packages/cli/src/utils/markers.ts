@@ -52,3 +52,58 @@ export function isSameOutput(
   const header = source && target ? { source, target } : undefined;
   return maskMarkerTimestamp(existing, header) === maskMarkerTimestamp(planned, header);
 }
+
+const HTML_HEADER = /^<!-- PromptScript (\S+) \| source: (.+) \| target: (.+) - do not edit -->$/;
+const YAML_HEADER = /^# promptscript-generated: (\S+) \| source: (.+) \| target: (.+)$/;
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+/** The index of the generation header, at one of the places where compile puts it. */
+function headerIndex(lines: readonly string[]): number {
+  if (lines[0] === '---' && YAML_HEADER.test(lines[1] ?? '')) return 1;
+  if (YAML_HEADER.test(lines[0] ?? '')) return 0;
+  const index = lines[0]?.startsWith('# ') && lines[1] === '' ? 2 : 0;
+  return HTML_HEADER.test(lines[index] ?? '') ? index : -1;
+}
+
+/**
+ * Whether two files differ only in the source or target of their generation header
+ * (and, in timestamp mode, its time). Builds which write the same file can leave
+ * different headers behind.
+ */
+export function differsOnlyInMarkerProvenance(
+  output: Pick<FormatterOutput, 'source' | 'target'>,
+  existing: string,
+  planned: string,
+  markers: MarkerMode = 'timestamp'
+): boolean {
+  if (markers === 'none' || !output.source || !output.target) return false;
+  if (existing.includes('\0') || planned.includes('\0')) return false;
+  const oldLines = withLf(existing).split('\n');
+  const newLines = withLf(planned).split('\n');
+  const index = headerIndex(newLines);
+  if (index < 0 || headerIndex(oldLines) !== index || oldLines.length !== newLines.length) {
+    return false;
+  }
+  const plannedHeader = newLines[index] ?? '';
+  const html = plannedHeader.startsWith('<!--');
+  const pattern = html ? HTML_HEADER : YAML_HEADER;
+  const before = pattern.exec(oldLines[index] ?? '');
+  const after = pattern.exec(plannedHeader);
+  if (!before || !after) return false;
+  const fields =
+    ' | source: ' +
+    output.source +
+    ' | target: ' +
+    output.target +
+    (html ? ' - do not edit -->' : '');
+  if (
+    plannedHeader !==
+    (html ? '<!-- PromptScript ' : '# promptscript-generated: ') + after[1] + fields
+  ) {
+    return false;
+  }
+  const validStamp = (stamp: string): boolean =>
+    markers === 'static' ? stamp === 'static' : TIMESTAMP.test(stamp);
+  if (!validStamp(before[1] ?? '') || !validStamp(after[1] ?? '')) return false;
+  return oldLines.every((line, i) => i === index || line === newLines[i]);
+}

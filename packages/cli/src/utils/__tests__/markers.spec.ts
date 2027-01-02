@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { stripMarkers } from '../markers.js';
+import { differsOnlyInMarkerProvenance, stripMarkers } from '../markers.js';
 
 describe('stripMarkers', () => {
   it('should remove HTML comment markers', () => {
@@ -36,5 +36,34 @@ describe('stripMarkers', () => {
   it('should not remove regular YAML comments', () => {
     const content = '# This is a regular YAML comment\nkey: value';
     expect(stripMarkers(content)).toBe(content);
+  });
+});
+
+describe('differsOnlyInMarkerProvenance', () => {
+  const output = { source: '.promptscript/a.prs', target: 'claude' };
+
+  it.each([
+    {
+      kind: 'HTML',
+      marker: (stamp: string, source: string, target: string) =>
+        `<!-- PromptScript ${stamp} | source: ${source} | target: ${target} - do not edit -->`,
+    },
+    {
+      kind: 'YAML',
+      marker: (stamp: string, source: string, target: string) =>
+        `---\n# promptscript-generated: ${stamp} | source: ${source} | target: ${target}`,
+    },
+  ])('requires the planned $kind header to belong to the output', ({ marker }) => {
+    const stamp = '2026-03-22T16:36:39.660Z';
+    const existing = marker(stamp, '.promptscript/b.prs', 'claude') + '\nBody\n';
+    const planned = marker(stamp, output.source, output.target) + '\nBody\n';
+    expect(differsOnlyInMarkerProvenance(output, existing, planned)).toBe(true);
+
+    for (const foreign of [
+      marker(stamp, '.promptscript/custom.prs', 'claude'),
+      marker(stamp, output.source, 'grok'),
+    ]) {
+      expect(differsOnlyInMarkerProvenance(output, existing, foreign + '\nBody\n')).toBe(false);
+    }
   });
 });
