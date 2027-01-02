@@ -7,6 +7,7 @@ const META = '@meta { id: "t" syntax: "1.7.0" }';
 describe('a finding in a composed skill', () => {
   it.each([
     ['ph.prs', 'c', `a: "x"\n  b: "${BAD}"`, 5],
+    ['ph.prs', 'c', `- "x\n  y\n  ${BAD}"`, 6],
     ['project.prs', BAD, 'a: "x"', 3],
   ])('should name the line in %s', async (file, content, fields, line) => {
     const project = {

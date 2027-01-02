@@ -39,6 +39,17 @@ function block(content: object, entries?: object[]): Block {
   };
 }
 
+/** A text made of parts, the first one in line 2, the next one in line 12 and so on. */
+const joined = (...parts: string[]): Value =>
+  ({
+    type: 'TextContent',
+    value: parts.join(''),
+    loc: {
+      ...at(2),
+      [TEXT_PARTS]: parts.map((part, index) => ({ text: part, loc: at(2 + index * 10) })),
+    },
+  }) as unknown as Value;
+
 /** Each part as its text and the line it names. */
 const places = (parts: readonly TextPart[]): [string, number][] =>
   parts.map((part) => [part.text, part.loc.line]);
@@ -165,6 +176,27 @@ describe('blockTextParts', () => {
     expect(places(blockTextParts(source))).toEqual(expected);
   });
 
+  it('should keep the parts of an entry and indent their lines', () => {
+    const entry = joined('x\n', 'y\r\nz\n');
+    const parts = blockTextParts(block({ type: 'ArrayContent', elements: [entry] }, [dash(1)]));
+
+    expect(places(parts)).toEqual([
+      ['-', 1],
+      ['x\n  ', 2],
+      ['y\r\n  z\n  ', 12],
+    ]);
+    expect(parts.slice(1).map(({ from }) => from?.part.text)).toEqual(['x\n', 'y\r\nz\n']);
+  });
+
+  it('should count no lines in an entry without a place', () => {
+    const source = block({ type: 'ArrayContent', elements: ['x\ny', text('x\ny', 7)] });
+    const [, unplaced, , placed] = blockTextParts(source);
+
+    expect(unplaced).toMatchObject({ loc: at(1), from: { part: { reshaped: true } } });
+    expect(placed?.loc).toEqual(at(7));
+    expect(placed?.from?.part.reshaped).toBeUndefined();
+  });
+
   const values: [string, Value][] = [
     ['a text', 'x'],
     ['a text with spaces around it', ' x '],
@@ -172,6 +204,10 @@ describe('blockTextParts', () => {
     ['a text of two lines', 'x\ny'],
     ['a text block of two lines', text('x\n  y\n', 2)],
     ['a text with \\r', 'x\ry'],
+    ['a text with \\r\\n', 'x\r\ny\r\n\r\nz'],
+    ['parts with a line break at the end', joined('x\n', 'y\n\n', 'x\ny\n')],
+    ['parts with a line break at the start', joined('x', '\ny', '\n\n  x')],
+    ['parts with \\r\\n between them', joined('x\r\n', 'y\r', '\nx')],
     ['an empty text', ''],
     ['null', null],
     ['a number', 0],

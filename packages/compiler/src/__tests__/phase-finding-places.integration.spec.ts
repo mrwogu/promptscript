@@ -40,6 +40,30 @@ const CASES: [string, Record<string, string>, string, number][] = [
     5,
   ],
   ...[
+    ['the second line of a quoted entry', `- "a\n  ${BAD}"`, 5],
+    ['the third line of a quoted entry', `- "a\n  b\n  ${BAD}\n  c"`, 6],
+    ['the second line of a text entry', `items: ["""\n  a\n  ${BAD}\n  """]`, 6],
+    ['the third line of a text entry', `items: ["""\n  a\n\n  ${BAD}\n  b\n  """]`, 7],
+    ['the third line of an entry in a list "items"', `items: ["x", "a\n  b\n  ${BAD}"]`, 6],
+    ['an entry with Windows line breaks', `- "a\r\n  b\r\n  ${BAD}"`, 6],
+    ['an entry with escaped line breaks', String.raw`- "a\n\n${BAD}"`, 4],
+    ['the entry after one of three lines', `- "a\n  b\n  c"\n  - "${BAD}"`, 7],
+  ].map(([name, entries, line]): [string, Record<string, string>, string, number] => [
+    String(name),
+    { 'ph.prs': `${META}${SKILL}@restrictions {\n  ${entries}\n}` },
+    'ph.prs',
+    Number(line),
+  ]),
+  [
+    'the line below a filled value of two lines',
+    {
+      'project.prs': PARENT.replace('./ph', String.raw`./ph(v: "x\ny")`),
+      'ph.prs': `@meta { id: "p" syntax: "1.7.0" params: { v: string } }\n${SKILL}@restrictions {\n  - "a {{v}}\n  ${BAD}"\n}`,
+    },
+    'ph.prs',
+    5,
+  ],
+  ...[
     ['null at the start of a list', '[null, "x"]'],
     ['null in a list', '["x", null, "y"]'],
     ['null at the end of a list', '["x", null]'],

@@ -18,7 +18,7 @@ import type {
 import { TEXT_PARTS } from './types/source.js';
 import { authoredFields, isNodeOfType } from './utils/content-nodes.js';
 import { entriesFirst, plainValue, valueText } from './utils/plain-value.js';
-import { textParts } from './utils/source-location.js';
+import { replacedText, textParts } from './utils/source-location.js';
 import { textField, textList } from './utils/text-field.js';
 import { skillTools } from './utils/tool-list.js';
 
@@ -228,11 +228,14 @@ function printedName(name: string): string {
   return LINE_BREAK.test(name) ? JSON.stringify(name) : name;
 }
 
+/** The next line of an entry. */
+const ENTRY_LINE = '\n  ';
+
 /** An entry of a list. The lines below the first one are indented, so they stay in the entry. */
 function printedEntry(value: Value): string {
   const plain = plainValue(value);
   if (plain === null || isEmpty(plain)) return '';
-  return typeof plain === 'string' ? plain.replaceAll('\n', '\n  ') : printedValue(value);
+  return typeof plain === 'string' ? plain.replaceAll('\n', ENTRY_LINE) : printedValue(value);
 }
 
 /** Whether a field is the dash entries of a block, which are printed without a name. */
@@ -309,6 +312,11 @@ function valueParts(
   });
 }
 
+/** A part with its lines indented as in `printedEntry`. A finding still names its own line. */
+function indentedPart(part: TextPart): TextPart {
+  return replacedText(part, /(\n)/g, () => ENTRY_LINE);
+}
+
 /** The parts of the entries of a list, each with its dash. One without a text has none. */
 function entryParts(
   values: readonly Value[],
@@ -317,10 +325,11 @@ function entryParts(
 ): readonly TextPart[] {
   return values.flatMap((value, index) => {
     const at = locs[index] ?? loc;
-    const text = printedEntry(value);
-    if (text.trim() === '') return [];
-    const parts = LINE_BREAK.test(text) ? [reshapedPart(text, at)] : valueParts(value, at);
-    return [reshapedPart('-', at), ...parts];
+    if (printedEntry(value).trim() === '') return [];
+    // The lines of a string can only be counted from its own place
+    const isUnplaced = typeof value === 'string' && !locs[index];
+    const parts = isUnplaced ? [reshapedPart(value, at)] : valueParts(value, at);
+    return [reshapedPart('-', at), ...parts.map(indentedPart)];
   });
 }
 
