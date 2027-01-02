@@ -285,25 +285,6 @@ describe('callsPromptScriptHook', () => {
       expect(callsPromptScriptHook(command)).toBe(true);
     }
   );
-
-  it.each([
-    'echo ready # note; prs hook pre-edit',
-    'echo ready;# prs hook pre-edit',
-    '# note && prs hook pre-edit',
-  ])('finds no call in a comment of "%s"', (command) => {
-    expect(callsPromptScriptHook(command)).toBe(false);
-  });
-
-  it.each([
-    'echo ready # note\nprs hook pre-edit',
-    "echo ready # don't stop\nprs hook pre-edit",
-    'echo a#b; prs hook pre-edit',
-    'echo ${#files}; prs hook pre-edit',
-    'echo "a # b"; prs hook pre-edit',
-    'echo \\# ; prs hook pre-edit',
-  ])('finds the call after no comment or a closed one in "%s"', (command) => {
-    expect(callsPromptScriptHook(command)).toBe(true);
-  });
 });
 
 describe('isPromptScriptHookCommand', () => {

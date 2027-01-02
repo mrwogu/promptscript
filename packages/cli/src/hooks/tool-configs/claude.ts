@@ -42,12 +42,10 @@ export function callsPromptScriptHook(command: string, action?: HookAction): boo
     const body = script[1] ?? script[2]!.replace(/\\(["\\$`])/g, '$1');
     return callsPromptScriptHook(body, action);
   };
-  // A quoted or escaped separator is part of an argument, not another command. A `#` which starts
-  // a word comments out the rest of its line.
+  // A quoted or escaped separator is part of an argument, not another command.
   let start = 0;
-  const tokens = /\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;|&()])#.*|[;|&\n]/g;
-  for (const token of command.matchAll(tokens)) {
-    if (!';|&\n'.includes(token[0])) continue;
+  for (const token of command.matchAll(/\\.|'[^']*'|"(?:\\.|[^"\\])*"|[;|&\n]/g)) {
+    if (token[0].length !== 1) continue;
     if (matches(command.slice(start, token.index))) return true;
     start = token.index + 1;
   }
