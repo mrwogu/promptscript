@@ -137,6 +137,7 @@ import {
   getBuildProfiles,
   getOutputFolders,
   getSharedSettings,
+  hasOtherFactorySettingsHooks,
 } from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { validatorTargets } from '../utils/validator-config.js';
@@ -2054,8 +2055,18 @@ async function compileCommandWithResult(
     // .factory/settings.json as a side effect of a full compile.
     const migrateFactoryHooks = options.migrateFactoryHooks !== false && resourceKinds.size === 0;
     const factoryHooksFile = getFactoryHooksFile(targets);
+    const otherFactoryWritesSettings =
+      hasFactoryTarget &&
+      migrateFactoryHooks &&
+      factoryHooksFile !== 'settings.json' &&
+      hasOtherFactorySettingsHooks(config, options.build, options.output, projectRoot);
+    if (otherFactoryWritesSettings) {
+      ConsoleOutput.warning(
+        'Skipped legacy Factory hook migration: another build writes Factory hooks to .factory/settings.json in this output folder.'
+      );
+    }
     const legacyMigration =
-      hasFactoryTarget && migrateFactoryHooks
+      hasFactoryTarget && migrateFactoryHooks && !otherFactoryWritesSettings
         ? await prepareLegacyFactoryMigration(result.outputs, effectiveOptions.output, {
             hooksFile: factoryHooksFile,
           })
@@ -2235,7 +2246,7 @@ async function compileCommandWithResult(
     const approvedSkillRemoval = useManifest
       ? await confirmPendingSkillRemoval(manifestRun())
       : undefined;
-    const sharedSettings = getSharedSettings(config, options.build, options.output);
+    const sharedSettings = getSharedSettings(config, options.build, options.output, projectRoot);
     const findRemovals = async (): Promise<string[]> => {
       if (resourceKinds.size > 0) return [];
       const cleanup = await cleanupManagedOutputs(new Map(finalized.outputs), {

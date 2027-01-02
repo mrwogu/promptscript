@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PromptScriptConfig } from '@promptscript/core';
-import { getSharedSettings } from '../build-profile.js';
+import { getSharedSettings, hasOtherFactorySettingsHooks } from '../build-profile.js';
 
 const CLAUDE = '.claude/settings.json';
 const FACTORY = '.factory/settings.json';
@@ -54,5 +54,52 @@ describe('getSharedSettings', () => {
     const config = { builds: { a: {}, b: { targets: ['claude'], output: 'b' } } };
 
     expect(shared(config, 'a', 'out')).toEqual([CLAUDE]);
+  });
+
+  it('should resolve relative and absolute profile outputs against projectRoot', () => {
+    const root = process.platform === 'win32' ? 'C:\\project' : '/project';
+    const absoluteOut = process.platform === 'win32' ? 'C:\\project\\out' : '/project/out';
+    const config: PromptScriptConfig = {
+      id: 'test',
+      syntax: '1.6.0',
+      builds: {
+        a: { targets: ['claude'], output: 'out' },
+        b: { targets: ['claude'], output: absoluteOut },
+      },
+    };
+
+    expect([...getSharedSettings(config, 'a', undefined, root)]).toEqual([CLAUDE]);
+  });
+
+  it('should detect sibling Factory builds using hooksFile settings.json', () => {
+    const root = process.platform === 'win32' ? 'C:\\project' : '/project';
+    const withShared: PromptScriptConfig = {
+      id: 'test',
+      syntax: '1.6.0',
+      builds: {
+        a: { targets: [{ factory: { hooksFile: 'settings.json' } }], output: 'out' },
+        b: { targets: ['factory'], output: 'out' },
+      },
+    };
+    const separate: PromptScriptConfig = {
+      id: 'test',
+      syntax: '1.6.0',
+      builds: {
+        a: { targets: [{ factory: { hooksFile: 'settings.json' } }], output: 'other' },
+        b: { targets: ['factory'], output: 'out' },
+      },
+    };
+    const defaultHooksFile: PromptScriptConfig = {
+      id: 'test',
+      syntax: '1.6.0',
+      builds: {
+        a: { targets: ['factory'], output: 'out' },
+        b: { targets: ['factory'], output: 'out' },
+      },
+    };
+
+    expect(hasOtherFactorySettingsHooks(withShared, 'b', undefined, root)).toBe(true);
+    expect(hasOtherFactorySettingsHooks(separate, 'b', undefined, root)).toBe(false);
+    expect(hasOtherFactorySettingsHooks(defaultHooksFile, 'b', undefined, root)).toBe(false);
   });
 });

@@ -583,7 +583,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     };
 
     // Compile leaves a linked skill folder as it is
-    const sharedSettings = getSharedSettings(config, options.build);
+    const sharedSettings = getSharedSettings(config, options.build, undefined, projectRoot);
     const findRemovals = async (): Promise<string[]> => {
       if (partial) return [];
       const cleanup = await cleanupManagedOutputs(new Map(finalized.outputs), {

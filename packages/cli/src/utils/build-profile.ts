@@ -62,28 +62,65 @@ function writtenSettings(targets: unknown): string[] {
 }
 
 /**
- * The settings files which another build of the config, or its top-level targets, can write into
- * the folder of this build. Hooks of PromptScript in such a file can be from there.
- *
- * @param output - The folder of `--output`, which every build writes into
+ * Other build profiles (and top-level targets when compiling a named build) that
+ * write into the same output folder as the selected build.
  */
-export function getSharedSettings(
+function getSharedFolderSiblings(
   config: PromptScriptConfig,
   buildName: string | undefined,
-  output?: string
-): ReadonlySet<string> {
+  output: string | undefined,
+  projectRoot: string
+): BuildProfileConfig[] {
   const folderOf = (profile?: BuildProfileConfig): string =>
-    resolve(output ?? profile?.output ?? config.output?.baseDir ?? '.');
+    resolve(projectRoot, output ?? profile?.output ?? config.output?.baseDir ?? '.');
   const own = folderOf(getBuildProfile(config, buildName));
   const others: BuildProfileConfig[] = Object.entries(getBuildProfiles(config))
     .filter(([name]) => name !== buildName)
     .map(([, profile]) => profile);
   if (buildName !== undefined) others.push({});
+  return others.filter((profile) => folderOf(profile) === own);
+}
+
+/**
+ * The settings files which another build of the config, or its top-level targets, can write into
+ * the folder of this build. Hooks of PromptScript in such a file can be from there.
+ *
+ * @param output - The folder of `--output`, which every build writes into
+ * @param projectRoot - The project root used to resolve relative output folders
+ */
+export function getSharedSettings(
+  config: PromptScriptConfig,
+  buildName: string | undefined,
+  output?: string,
+  projectRoot = '.'
+): ReadonlySet<string> {
   return new Set(
-    others
-      .filter((profile) => folderOf(profile) === own)
-      .flatMap((profile) => writtenSettings(profile.targets ?? config.targets))
+    getSharedFolderSiblings(config, buildName, output, projectRoot).flatMap((profile) =>
+      writtenSettings(profile.targets ?? config.targets)
+    )
   );
+}
+
+/**
+ * Whether another build writing into the same folder configures Factory with
+ * `hooksFile: 'settings.json'`, so legacy migration must leave `.factory/settings.json` alone.
+ */
+export function hasOtherFactorySettingsHooks(
+  config: PromptScriptConfig,
+  buildName: string | undefined,
+  output?: string,
+  projectRoot = '.'
+): boolean {
+  return getSharedFolderSiblings(config, buildName, output, projectRoot).some((profile) => {
+    try {
+      return parseTargetEntries(profile.targets ?? config.targets).some(
+        (entry) => entry.name === 'factory' && entry.config?.hooksFile === 'settings.json'
+      );
+    } catch {
+      // Conservative when another build's target configuration cannot be parsed.
+      return true;
+    }
+  });
 }
 
 /** The folders into which the builds and the top-level targets of the config write. */

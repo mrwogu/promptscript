@@ -2163,13 +2163,15 @@ function mergeHookEvents(
   generated: Record<string, unknown>,
   isShared = false
 ): Record<string, unknown> {
+  const namesToPrune = isShared ? collectHookNames(generated) : undefined;
   const merged: Record<string, unknown> = {};
   for (const [event, entries] of Object.entries(existing)) {
     if (!Array.isArray(entries)) {
       merged[event] = entries;
       continue;
     }
-    const kept = isShared ? entries : pruneOwnedHookEntries(entries).entries;
+    const keepInEvent = getSharedEventEntries(generated[event], isShared);
+    const kept = pruneOwnedHookEntries(entries, namesToPrune, keepInEvent).entries;
     if (kept.length > 0) merged[event] = kept;
   }
   for (const [event, entries] of Object.entries(generated)) {
@@ -2184,10 +2186,74 @@ function mergeHookEvents(
   return merged;
 }
 
+function getSharedEventEntries(
+  entries: unknown,
+  isShared: boolean
+): readonly unknown[] | undefined {
+  return isShared && Array.isArray(entries) ? entries : undefined;
+}
+
 function appendHookEntries(previous: unknown[], entries: unknown[], isShared: boolean): unknown[] {
   if (!isShared) return [...previous, ...entries];
   const added = entries.filter((entry) => !previous.some((kept) => isDeepStrictEqual(kept, entry)));
   return [...previous, ...added];
+}
+
+const HOOK_COMMAND_KEYS = [
+  'command',
+  'commandWindows',
+  'command_windows',
+  'bash',
+  'powershell',
+  'windows',
+] as const;
+const OWNED_HOOK_NAME_RE = /# promptscript-generated:([A-Za-z0-9._-]+)\s*$/;
+
+function collectHookNames(value: unknown, names: Set<string> = new Set()): Set<string> {
+  if (Array.isArray(value)) {
+    for (const item of value) collectHookNames(item, names);
+    return names;
+  }
+  const object = getJsonObject(value);
+  if (!object) return names;
+  if (Array.isArray(object['hooks'])) {
+    return collectHookNames(object['hooks'], names);
+  }
+  if (isOwnedHookEntry(object)) {
+    for (const field of HOOK_COMMAND_KEYS) {
+      const command = object[field];
+      const match = typeof command === 'string' ? OWNED_HOOK_NAME_RE.exec(command) : null;
+      if (match?.[1]) names.add(match[1]);
+    }
+    return names;
+  }
+  for (const nested of Object.values(object)) collectHookNames(nested, names);
+  return names;
+}
+
+function shouldPruneOwnedEntry(entry: unknown, namesToPrune?: ReadonlySet<string>): boolean {
+  if (!isOwnedHookEntry(entry)) return false;
+  if (!namesToPrune) return true;
+  const names = collectHookNames(entry);
+  return names.size > 0 && [...names].every((name) => namesToPrune.has(name));
+}
+
+function pruneGroupEntry(
+  object: Record<string, unknown>,
+  handlers: unknown[],
+  namesToPrune?: ReadonlySet<string>
+): { handled: boolean; removed: boolean; replacement?: Record<string, unknown> } {
+  const prunedHandlers = pruneOwnedHookEntries(handlers, namesToPrune);
+  if (!prunedHandlers.removed) return { handled: false, removed: false };
+  // A field which PromptScript does not write belongs to the user, so its group stays
+  if (prunedHandlers.entries.length > 0 || !hasOnlyGroupFields(object)) {
+    return {
+      handled: true,
+      removed: true,
+      replacement: { ...object, hooks: prunedHandlers.entries },
+    };
+  }
+  return { handled: true, removed: true };
 }
 
 function isOwnedHookEntry(value: unknown): boolean {
@@ -2200,26 +2266,31 @@ interface PrunedHookEntries {
   removed: boolean;
 }
 
-function pruneOwnedHookEntries(entries: unknown[]): PrunedHookEntries {
+function pruneOwnedHookEntries(
+  entries: unknown[],
+  namesToPrune?: ReadonlySet<string>,
+  keepInEvent?: readonly unknown[]
+): PrunedHookEntries {
   const remaining: unknown[] = [];
   let removed = false;
 
   for (const entry of entries) {
+    if (keepInEvent?.some((kept) => isDeepStrictEqual(kept, entry))) {
+      remaining.push(entry);
+      continue;
+    }
     const object = getJsonObject(entry);
     const handlers = object?.['hooks'];
-    if (Array.isArray(handlers)) {
-      const prunedHandlers = pruneOwnedHookEntries(handlers);
-      if (prunedHandlers.removed) {
+    if (object && Array.isArray(handlers)) {
+      const group = pruneGroupEntry(object, handlers, namesToPrune);
+      if (group.handled) {
         removed = true;
-        // A field which PromptScript does not write belongs to the user, so its group stays
-        if (prunedHandlers.entries.length > 0 || !hasOnlyGroupFields(object ?? {})) {
-          remaining.push({ ...object, hooks: prunedHandlers.entries });
-        }
+        if (group.replacement) remaining.push(group.replacement);
         continue;
       }
     }
 
-    if (isOwnedHookEntry(entry)) {
+    if (shouldPruneOwnedEntry(entry, namesToPrune)) {
       removed = true;
     } else {
       remaining.push(entry);
