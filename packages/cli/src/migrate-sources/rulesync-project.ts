@@ -237,7 +237,13 @@ async function readParts(
     oldFiles: [],
     sharedOutputs: [],
     notes,
-    nextSteps: await stepsAfter(hooks.length > 0, services),
+    steps: {
+      ownText: [],
+      beforeCompile: await stepsBefore(hooks.length > 0, services),
+      needsForce: true,
+      afterCompile: [],
+      sources: '.rulesync/ and rulesync.jsonc',
+    },
   };
 }
 
@@ -312,12 +318,8 @@ async function readPermissions(
   return claudePermissions(json, notes);
 }
 
-async function stepsAfter(hasHooks: boolean, services: CliServices): Promise<string[]> {
-  const steps = [
-    'Files of rulesync stay as they are. First import your own text from the files which rulesync ' +
-      'wrote, and move what you still need out of .rulesync/. Then run prs compile --force to replace them, and delete .rulesync/ and ' +
-      'rulesync.jsonc when the compiled files are right.',
-  ];
+async function stepsBefore(hasHooks: boolean, services: CliServices): Promise<string[]> {
+  const steps: string[] = [];
   if (hasHooks) {
     steps.push(
       'Remove the hooks which rulesync wrote, for example in .claude/settings.json and ' +

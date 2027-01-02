@@ -201,7 +201,16 @@ async function readParts(
     oldFiles: [],
     sharedOutputs: [],
     notes,
-    nextSteps: await nextStepsOf(services),
+    steps: {
+      ownText: [],
+      beforeCompile: [
+        'Run: ruler revert',
+        ...(await ignoreSteps('Ruler', IGNORE_MARKER, services)),
+      ],
+      needsForce: false,
+      afterCompile: [],
+      sources: '.ruler/',
+    },
   };
 }
 
@@ -711,14 +720,4 @@ async function noteNested(
     `These folders have their own .ruler and were not migrated: ${roots.join(', ')}. ` +
       `Run "prs migrate --static${flags}" in each of them, it makes a project of its own there.`
   );
-}
-
-async function nextStepsOf(services: CliServices): Promise<string[]> {
-  const steps = [
-    'Files of Ruler stay as they are. First import your own text from them, and move what you ' +
-      'still need out of .ruler/. Then run "ruler revert" before the first prs compile, so that no old output is left, and ' +
-      'delete .ruler/ when the compiled files are right.',
-  ];
-  steps.push(...(await ignoreSteps('Ruler', IGNORE_MARKER, services)));
-  return steps;
 }

@@ -80,8 +80,20 @@ export interface ForeignProject {
   sharedOutputs: SharedOutput[];
   /** What is changed or left out, for the user to read */
   notes: string[];
-  /** What to do after the first compile */
-  nextSteps: string[];
+  steps: ForeignSteps;
+}
+
+/** What to do after the migration, beside the checks and the first compile. */
+export interface ForeignSteps {
+  /** Files to look at before something replaces them */
+  ownText: string[];
+  /** What else has to happen before the first compile */
+  beforeCompile: string[];
+  /** Whether only a compile with `--force` replaces the files of the tool */
+  needsForce: boolean;
+  afterCompile: string[];
+  /** What to delete at the very end, none when nothing was read */
+  sources?: string;
 }
 
 export type SharedOutput = 'AGENTS.md' | '.agents/skills';
@@ -158,7 +170,7 @@ export function linkedProject(toolName: string, dir: string): ForeignSource {
         oldFiles: [],
         sharedOutputs: [],
         notes: [],
-        nextSteps: [],
+        steps: { ownText: [], beforeCompile: [], needsForce: false, afterCompile: [] },
       }),
   };
 }
@@ -469,7 +481,67 @@ export function printForeignNotes({ notes }: { notes: string[] }): void {
   printWarnings(notes);
 }
 
-export function printForeignSteps(project: ForeignProject): void {
-  ConsoleOutput.newline();
-  for (const step of project.nextSteps) ConsoleOutput.info(stripControlCharacters(step));
+/** An entry file and the path with which it imports the own text. */
+export interface ImportPlace {
+  use: string;
+  entry: string;
+}
+
+const DEFAULT_PLACE = { use: './<name>/imported', entry: '.promptscript/project.prs' };
+
+/** How to keep the own text of each file, also when there is more than one. */
+export function saveOwnText(places: readonly ImportPlace[] = []): string {
+  const [first = DEFAULT_PLACE, ...others] = places;
+  const lines = [first, ...others].map(({ use, entry }) => `"@use ${use}" to ${entry}`);
+  return (
+    'For each such file run: prs import <file> --output .promptscript/<name>. Use a different ' +
+    '<name> for each file, for example claude-md. Then add one line ' +
+    (others.length > 0
+      ? `for each <name> to each entry file which needs the text: ${lines.join(', and ')}.`
+      : `"@use ${first.use}" for each <name> to ${first.entry}.`)
+  );
+}
+
+export interface NextStepOptions {
+  /** What to run when all texts are there */
+  checks: readonly string[];
+  /** Whether files of the tool were found, which only a compile with `--force` may replace */
+  hasOldFiles: boolean;
+  /** The command which compiles the project */
+  compile?: string;
+  /** The lines for an import with their entry files */
+  places?: readonly ImportPlace[];
+}
+
+/**
+ * The steps from the migration to the first compile and after it. Own text comes first, because a
+ * check has to see it, and a revert or a compile can replace it. The sources go last.
+ */
+export function nextSteps(
+  project: ForeignProject | undefined,
+  { checks, hasOldFiles, compile = 'prs compile', places }: NextStepOptions
+): string[] {
+  if (!project?.steps.sources) return [...checks, `Run: ${compile}`];
+  const { toolName, folder, steps } = project;
+  return [
+    // Always, because nobody knows all files which the tool can write
+    `If you added your own text to a file that ${toolName} generated, save it now. ` +
+      `${saveOwnText(places)} Open each imported.prs and delete the rules of ${toolName}, so that ` +
+      `only your own text stays. The next steps can replace or delete the files of ${toolName}.`,
+    ...steps.ownText,
+    `Read the warnings above, if there are any. Move what you still need out of ${folder}/, for ` +
+      'example a secret or an MCP server which was left out.',
+    ...checks,
+    ...steps.beforeCompile,
+    // Without the flag a compile stops at a file which nobody has looked at
+    `Run: ${compile}${steps.needsForce && hasOldFiles ? ' --force' : ''}`,
+    ...steps.afterCompile,
+    `Check the compiled files. Then delete ${steps.sources}.`,
+  ];
+}
+
+export function printSteps(steps: readonly string[]): void {
+  for (const [index, step] of steps.entries()) {
+    ConsoleOutput.muted(`${index + 1}. ${stripControlCharacters(step)}`);
+  }
 }

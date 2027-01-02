@@ -1,6 +1,7 @@
-import { dirname, relative } from 'node:path';
+import { dirname, posix, relative } from 'node:path';
 import { fixSyntaxVersion } from '../commands/validate.js';
 import { readDeclaredSyntax } from '../utils/declared-syntax.js';
+import { isBelowLink } from '../utils/linked-skills.js';
 import { neededSyntax, raisedSyntax } from '../utils/needed-syntax.js';
 import { readImports, type UseImport } from '../utils/use-imports.js';
 import type { CliServices } from '../services.js';
@@ -12,7 +13,7 @@ import {
   type PlannedWrite,
 } from '../utils/write-plan.js';
 import { withBlocks, type ForeignBlock } from './foreign-blocks.js';
-import { listFiles } from './foreign-project.js';
+import { isOwnFile, listFiles } from './foreign-project.js';
 import { blockPath, MIGRATED_DIR } from './project-facts.js';
 
 /** The text of a migration with the comment that tells where it is from. */
@@ -158,15 +159,75 @@ export async function onCurrentFiles(
   return planned;
 }
 
+async function migratedFiles(services: CliServices): Promise<string[]> {
+  return services.fs.existsSync(MIGRATED_DIR)
+    ? (await listFiles(MIGRATED_DIR, services)).files
+    : [];
+}
+
+/** The programs which a file imports, and whether these are surely all. */
+async function importsOf(
+  from: string,
+  services: CliServices
+): Promise<{ files: string[]; isSure: boolean }> {
+  const files: string[] = [];
+  try {
+    if (isBelowLink(services.cwd, from) || !(await isOwnFile(from, services))) {
+      return { files, isSure: false };
+    }
+    const { valid, uses, inherit } = readImports(await services.fs.readFile(from, 'utf-8'), from);
+    let isSure = valid;
+    for (const { path } of inherit ? [...uses, inherit] : uses) {
+      if (path.endsWith('.md')) continue;
+      const file = posix.join(posix.dirname(from), `${path.replace(/\.prs$/, '')}.prs`);
+      // A registry can have anything, and nothing outside of the project is read
+      if (/^\.\.?\//.test(path) && !file.startsWith('../')) files.push(file);
+      else isSure = false;
+    }
+    return { files, isSure };
+  } catch {
+    return { files, isSure: false };
+  }
+}
+
+/** Say what an earlier migration wrote, when there is nothing new. Most of it is still in use. */
+export async function earlierNotes(
+  entryPaths: () => Promise<readonly string[]>,
+  services: CliServices
+): Promise<string[]> {
+  const files = await migratedFiles(services);
+  if (files.length === 0) return [];
+  const reached = new Set((await entryPaths()).map((path) => posix.normalize(path)));
+  let isSure = true;
+  for (const from of reached) {
+    const imports = await importsOf(from, services);
+    isSure &&= imports.isSure;
+    for (const file of imports.files) reached.add(file);
+  }
+  // Some file systems find a file also by a name with other capitals
+  const names = new Set([...reached].map((path) => path.toLowerCase()));
+  const used = files.filter((file) => names.has(file.toLowerCase()));
+  const unused = files.filter((file) => !names.has(file.toLowerCase()));
+  const advice = isSure
+    ? `and no entry file uses them: ${unused.join(', ')}. Delete them when you do not need them.`
+    : `and no import that could be followed uses them: ${unused.join(', ')}. Some imports could ` +
+      'not be followed, for example one from a registry. Search your .prs files for these names ' +
+      'before you delete a file.';
+  return [
+    ...(used.length > 0
+      ? [`An earlier migration wrote these files, and your project uses them: ${used.join(', ')}.`]
+      : []),
+    ...(unused.length > 0 ? [`An earlier migration wrote these files, ${advice}`] : []),
+  ];
+}
+
 /** Name the files in the folder of a migration which this run did not write. */
 export async function staleNotes(
   writes: readonly { path: string }[],
   services: CliServices
 ): Promise<string[]> {
-  if (!services.fs.existsSync(MIGRATED_DIR)) return [];
   const written = new Set(writes.map(({ path }) => path));
-  const { files } = await listFiles(MIGRATED_DIR, services);
-  const stale = files.filter((file) => !written.has(file));
+  const stale = (await migratedFiles(services)).filter((file) => !written.has(file));
   if (stale.length === 0) return [];
   return [
     `This run did not write these files, so they stay as they are: ${stale.join(', ')}. ` +

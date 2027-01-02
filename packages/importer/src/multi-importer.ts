@@ -1,7 +1,12 @@
 import { basename, resolve } from 'node:path';
 import type { ScoredSection } from './confidence.js';
 import { stripImportedReferences } from './file-references.js';
-import { importContent, readInstructionFile } from './importer.js';
+import {
+  importContent,
+  isLowConfidence,
+  readInstructionFile,
+  type LowConfidence,
+} from './importer.js';
 import { mergeSections, type SourcedSection } from './merger.js';
 import { emitModularFiles, type ModularEmitOptions } from './emitter.js';
 
@@ -21,6 +26,8 @@ export interface FileReport {
   pointsTo?: string[];
   /** Set when the file has frontmatter and no text, so there is nothing to import. */
   empty?: boolean;
+  /** The sections under 50%, each with its text in the warnings of the result. */
+  lowConfidence?: LowConfidence[];
 }
 
 export interface MultiImportResult {
@@ -117,6 +124,14 @@ function importSource(
       ? dropEmptied(result.sections, before)
       : { sections: result.sections, emptied: [] };
   const source = basename(filePath);
+  // Both lists have the sections in the same order
+  const low = result.sections.filter(isLowConfidence);
+  const isKept = (_low: LowConfidence, index: number): boolean => sections.includes(low[index]!);
+  const lowConfidence = result.lowConfidence.filter(isKept);
+  const warnings = [...result.warnings];
+  for (const { warning } of result.lowConfidence.filter((entry, i) => !isKept(entry, i))) {
+    warnings.splice(warnings.indexOf(warning), 1);
+  }
   return {
     sections: sections.map((section) => ({ ...section, source, path: filePath })),
     report: {
@@ -124,8 +139,9 @@ function importSource(
       sectionCount: sections.length,
       confidence: result.totalConfidence,
       ...(result.sections.length === 0 && { empty: true }),
+      ...(lowConfidence.length > 0 && { lowConfidence }),
     },
-    warnings: [...lostHeadingWarnings(filePath, emptied), ...result.warnings],
+    warnings: [...lostHeadingWarnings(filePath, emptied), ...warnings],
   };
 }
 

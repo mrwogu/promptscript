@@ -8,7 +8,7 @@
  */
 
 export { importFile } from './importer.js';
-export type { ImportOptions, ImportResult } from './importer.js';
+export type { ImportOptions, ImportResult, LowConfidence } from './importer.js';
 export type { DetectedFormat } from './detector.js';
 export { detectFormat, getParser } from './detector.js';
 export { classifyConfidence, ConfidenceLevel } from './confidence.js';

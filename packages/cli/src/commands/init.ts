@@ -1,5 +1,6 @@
 import { basename, resolve } from 'node:path';
 import {
+  DEFAULT_OUTPUT_PATHS,
   getLatestSyntaxVersion,
   hasMarkerHeader,
   type PromptScriptConfig,
@@ -13,7 +14,13 @@ import { PROMPTSCRIPT_SKILL_CONTENT } from '../generated/promptscript-skill.js';
 
 import { importMultipleFiles, type MultiImportResult } from '@promptscript/importer';
 import type { InitOptions } from '../types.js';
-import { createSpinner, ConsoleOutput, getContext, setContext } from '../output/console.js';
+import {
+  createSpinner,
+  ConsoleOutput,
+  getContext,
+  isVerbose,
+  setContext,
+} from '../output/console.js';
 import { detectProject, type ProjectInfo } from '../utils/project-detector.js';
 import {
   detectAITools,
@@ -28,6 +35,7 @@ import {
 } from '../utils/ai-tools-detector.js';
 import { copyToClipboard } from '../utils/clipboard.js';
 import { assertCompleteImport } from '../utils/import-result.js';
+import { counted, otherWarnings, printTextSections } from '../utils/import-report.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { scopedRuleWarning, withRuleVersions, type ScopedRule } from '../utils/scoped-rules.js';
 import { isGitRepo, createBackup } from '../utils/backup.js';
@@ -41,7 +49,8 @@ import {
 } from '../utils/write-plan.js';
 import {
   printForeignNotes,
-  printForeignSteps,
+  nextSteps,
+  printSteps,
   printWarnings,
   printWarningsWithLines,
   printRulesOnly,
@@ -55,7 +64,13 @@ import {
 import { TARGET_LIST_SYNTAX } from '../utils/needed-syntax.js';
 import { migratedProject, onCurrentFiles, staleNotes } from '../migrate-sources/entry-file.js';
 import { filesOfBlocks } from '../migrate-sources/foreign-blocks.js';
-import { folderMentions, oldFileSteps, rulesInMainFile } from '../migrate-sources/old-files.js';
+import {
+  addOldFileSteps,
+  folderMentions,
+  hasOldFiles,
+  rulesInMainFile,
+} from '../migrate-sources/old-files.js';
+import { MIGRATED_DIR } from '../migrate-sources/project-facts.js';
 import {
   folderNotes,
   agentLimitNotes,
@@ -79,6 +94,17 @@ import { getToolConfig } from '../hooks/tool-configs/index.js';
 const TARGET_TO_HOOK_NAME: Record<string, string> = {
   github: 'copilot',
 };
+
+function hookNameOf(target: string): string {
+  return TARGET_TO_HOOK_NAME[target] ?? target;
+}
+
+/** Cline has its rules in a file with the name of the folder which its hooks need. */
+function hasRoomForHooks(target: string): boolean {
+  const hooks = getToolConfig(hookNameOf(target));
+  return hooks !== undefined && !hooks.settingsPath.startsWith(`${DEFAULT_OUTPUT_PATHS[target]}/`);
+}
+
 import {
   loadManifest,
   loadManifestFromUrl,
@@ -295,12 +321,10 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
           imported.scopedRules,
           services.cwd
         );
-        project.nextSteps.push(
-          ...oldFileSteps(
-            project,
-            parseTargetEntries(withForeignSettings(config.targets, project)),
-            rules
-          )
+        addOldFileSteps(
+          project,
+          parseTargetEntries(withForeignSettings(config.targets, project)),
+          rules
         );
       }
       for (const fileName of importedFiles.keys()) {
@@ -396,7 +420,7 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
     const installedHookTargets: AIToolTarget[] = [];
     if (options.hooks !== false) {
       for (const target of config.targets) {
-        const hookName = TARGET_TO_HOOK_NAME[target] ?? target;
+        const hookName = hookNameOf(target);
         if (!getToolConfig(hookName)) {
           // No hook config registered for this target — silently skip
           continue;
@@ -488,11 +512,13 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       ConsoleOutput.info('4. Review the generated files, then run: prs validate --strict');
       ConsoleOutput.info('5. Run: prs compile');
     } else if (migrationMode === 'static') {
-      ConsoleOutput.muted('1. Review imported .promptscript/ files');
-      ConsoleOutput.muted('2. Run: prs validate --strict');
-      // These come before a compile, which replaces files
-      if (project) printForeignSteps(project);
-      ConsoleOutput.muted('3. Run: prs compile');
+      printSteps([
+        'Review imported .promptscript/ files',
+        ...nextSteps(project, {
+          checks: ['Run: prs validate --strict'],
+          hasOldFiles: hasOldFiles(project, aiToolsDetection.outputs, services),
+        }),
+      ]);
     } else {
       ConsoleOutput.muted('1. Edit .promptscript/project.prs to customize your AI instructions');
       ConsoleOutput.muted('2. Run: prs compile');
@@ -516,6 +542,18 @@ async function runInitCommand(options: InitOptions, services: CliServices): Prom
       }
     }
 
+    if (options._forceMigrate) {
+      // Nobody typed the flag, `migrate` never installs hooks
+      const names = config.targets.filter(hasRoomForHooks).map(hookNameOf);
+      if (names.length === 0) return;
+      const commands = [...new Set(names)].map((name) => `"prs hooks install ${name}"`);
+      ConsoleOutput.newline();
+      ConsoleOutput.muted(
+        `Optional: run ${commands.join(' and ')} once. Then your AI tool runs prs compile by itself ` +
+          'after it changes a .prs file.'
+      );
+      return;
+    }
     ConsoleOutput.newline();
     if (installedHookTargets.length > 0) {
       ConsoleOutput.info(`Auto-compile hooks installed for: ${installedHookTargets.join(', ')}`);
@@ -621,7 +659,8 @@ async function importProject(
       config,
       options,
       services,
-      onlyFor
+      onlyFor,
+      detection.foreign ? MIGRATED_DIR : '.promptscript'
     );
     const sources = new Set(result.perFileReports.map(({ file }) => file));
     return { ...result, hasRules: true, sources };
@@ -643,7 +682,8 @@ async function handleStaticMigration(
   config: ResolvedConfig,
   options: InitOptions,
   services: CliServices,
-  onlyFor: RulePlan['onlyFor']
+  onlyFor: RulePlan['onlyFor'],
+  folder: string
 ): Promise<Awaited<ReturnType<typeof importMultipleFiles>>> {
   // If specific files were requested (prs migrate --files), filter candidates
   const effectiveCandidates =
@@ -685,7 +725,7 @@ async function handleStaticMigration(
     throw error;
   }
 
-  spinner.succeed(`Imported ${result.perFileReports.length} files`);
+  spinner.succeed(`Imported ${counted(result.perFileReports.length, 'file')}`);
 
   ConsoleOutput.newline();
   ConsoleOutput.stats('Import Summary:');
@@ -701,14 +741,20 @@ async function handleStaticMigration(
       ConsoleOutput.muted(`  ${name} -> no text, skipped`);
       continue;
     }
-    const pct = Math.round(report.confidence * 100);
-    ConsoleOutput.muted(`  ${name} -> ${report.sectionCount} sections (${pct}%)`);
+    const pct = isVerbose() ? ` (${Math.round(report.confidence * 100)}%)` : '';
+    ConsoleOutput.muted(`  ${name} -> ${counted(report.sectionCount, 'section')}${pct}`);
   }
-  ConsoleOutput.muted(`  Overall confidence: ${Math.round(result.overallConfidence * 100)}%`);
+  if (isVerbose()) {
+    ConsoleOutput.muted(`  Overall confidence: ${Math.round(result.overallConfidence * 100)}%`);
+  }
   if (result.deduplicatedCount > 0) {
     ConsoleOutput.muted(`  Deduplicated: ${result.deduplicatedCount} lines`);
   }
-  printWarnings(result.warnings);
+  printWarnings(otherWarnings(result.warnings, result.perFileReports));
+  printTextSections(result.perFileReports, {
+    block: 'context',
+    ...(options.dryRun ? {} : { path: `${folder}/context.prs` }),
+  });
 
   return result;
 }

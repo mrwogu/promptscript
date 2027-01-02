@@ -8,6 +8,7 @@ import { importCommand } from '../commands/import.js';
 import { initCommand } from '../commands/init.js';
 import { migrateCommand } from '../commands/migrate.js';
 import { validateCommand } from '../commands/validate.js';
+import { LogLevel, setContext } from '../output/console.js';
 
 vi.mock('ora', () => ({
   default: vi.fn().mockReturnValue({
@@ -251,6 +252,48 @@ describe('fresh import', () => {
     expect(imported).toContain('Use REST. } @x {');
     expect(imported).toContain('No frontmatter.');
     expect(imported).toContain('applyTo: ["**"]');
+  });
+
+  it.each([false, true])(
+    'counts the sections with an unknown heading, verbose: %s',
+    async (all) => {
+      await writeFile(
+        'CLAUDE.md',
+        "You are a dev.\n\n## Style\n\nUse tabs.\n\n## Don'ts\n\n- Never push\n"
+      );
+      const printed: string[] = [];
+      vi.spyOn(console, 'log').mockImplementation((...args) => printed.push(args.join(' ')));
+      if (all) setContext({ logLevel: LogLevel.Verbose });
+
+      await importCommand('CLAUDE.md', { output: 'out/base' });
+      setContext({ logLevel: LogLevel.Normal });
+
+      const text = printed.join('\n');
+      expect(text).toContain(
+        'CLAUDE.md: 1 of 3 sections does not fit a block of PromptScript. Its text is ' +
+          'kept in the @context block of out/base/imported.prs.'
+      );
+      expect(text).not.toContain('Low confidence');
+      expect(text.includes('Overall confidence')).toBe(all);
+      expect(printed.map((line) => line.trim()).includes('Style')).toBe(all);
+    }
+  );
+
+  it('names no file with the text when it writes none', async () => {
+    await writeFile('CLAUDE.md', '## Style\n\nUse tabs.\n');
+    await writeFile('imported.prs', 'mine');
+    const printed: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...args) => printed.push(args.join(' ')));
+    vi.spyOn(console, 'error').mockImplementation((...args) => printed.push(args.join(' ')));
+
+    await importCommand('CLAUDE.md', { output: 'new', dryRun: true });
+    await importCommand('CLAUDE.md', { output: '.' });
+
+    const text = printed.join('\n');
+    expect(text.match(/not fit a block/g)).toHaveLength(1);
+    expect(text).not.toContain('@context block of');
+    expect(process.exitCode).toBe(2);
+    process.exitCode = undefined;
   });
 
   it('warns about dropped frontmatter keys on a directory import', async () => {
