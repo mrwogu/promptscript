@@ -10,7 +10,8 @@
  * An example which needs a second file of the same page takes it from the fence
  * marked with `<!-- playground-link-file: base.prs -->`, and also the marked files
  * which that file imports. A marked file with `params` gets no badge, because only
- * the file which uses it has the values.
+ * the file which uses it has the values. Neither does one in a folder with a
+ * relative import, because a badge opens its example without the folder.
  *
  * Usage:
  *   pnpm playground:links          # Add links to all docs
@@ -29,10 +30,12 @@ import {
 import { splitImportVersion } from '../packages/core/src/index.js';
 import { BUNDLED_REGISTRY, compile } from '../packages/browser-compiler/src/index.js';
 import {
+  PLAYGROUND_ENTRY,
   exampleFileName,
   fileForImport,
   findUnboundNames,
   isTemplateFile,
+  needsItsFolder,
   readExampleFiles,
   unusedTemplates,
   withNestedFiles,
@@ -48,9 +51,6 @@ const EXCLUDED_DOC_DIRS = new Set(['design', 'plans', 'superpowers']);
 
 // Use production playground by default
 const PLAYGROUND_URL = PLAYGROUND_BASE_URL;
-
-// Virtual file name the playground state uses for the single encoded example.
-const PLAYGROUND_ENTRY = 'example.prs';
 
 // Marker to identify auto-generated playground links
 const LINK_MARKER_START = '<!-- playground-link-start -->';
@@ -433,8 +433,7 @@ function prepareCodeForPlayground(
   const supplied = supplyUnresolvedImports(code, pageFiles);
   const files = new Map<string, string>([[PLAYGROUND_ENTRY, withPlaygroundMeta(supplied.code)]]);
   for (const [path, content] of withNestedFiles(supplied.stubs, pageFiles)) {
-    // A marked file with the name of the entry must not take its place
-    if (!files.has(path)) files.set(path, content);
+    files.set(path, content);
   }
   return {
     files,
@@ -776,9 +775,10 @@ function collectLinkCandidates(
   CODE_BLOCK_REGEX.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = CODE_BLOCK_REGEX.exec(content)) !== null) {
-    const isTemplate =
-      exampleFileName(content, match.index) !== undefined && isTemplateFile(match[2]!);
-    const linkableCode = isTemplate
+    const name = exampleFileName(content, match.index);
+    const opensOnlyWithOthers =
+      name !== undefined && (isTemplateFile(match[2]!) || needsItsFolder(name, match[2]!));
+    const linkableCode = opensOnlyWithOthers
       ? null
       : extractLinkableCode(content, match[2]!, match.index, unlinkableFences);
     const expectsError = expectsPlaygroundError(content, match.index);

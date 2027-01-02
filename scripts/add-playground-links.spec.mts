@@ -21,15 +21,22 @@ function file(id: string, rest: string): string {
   return `@meta { id: "${id}" syntax: "1.0.0" }\n\n${rest}`;
 }
 
-function run(pages: Record<string, string>): { status: number | null; output: string } {
+function run(
+  pages: Record<string, string>,
+  ...args: string[]
+): { status: number | null; output: string } {
   for (const [name, content] of Object.entries(pages)) {
     writeFileSync(join(root, 'docs', name), content);
   }
-  const { status, stdout, stderr } = spawnSync(process.execPath, ['--import', LOADER, SCRIPT], {
-    cwd: root,
-    encoding: 'utf-8',
-    env: { ...process.env, SWC_NODE_PROJECT: resolve(__dirname, '../tsconfig.base.json') },
-  });
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    ['--import', LOADER, SCRIPT, ...args],
+    {
+      cwd: root,
+      encoding: 'utf-8',
+      env: { ...process.env, SWC_NODE_PROJECT: resolve(__dirname, '../tsconfig.base.json') },
+    }
+  );
   return { status, output: stdout + stderr };
 }
 
@@ -91,6 +98,43 @@ describe('playground links', () => {
       expect(output).toContain('a-broken.md');
       expect(output).not.toContain('No changes needed');
       expect(badgeFiles('b-good.md')).toEqual([['example.prs']]);
+    },
+    TIMEOUT
+  );
+
+  it(
+    'end with an error for a marked file with the name of the example',
+    () => {
+      const page =
+        fence(file('app', '@inherit ./base\n\n@identity { """App""" }')) +
+        fence(file('base', '@identity { """Base""" }'), 'example.prs');
+
+      const { status, output } = run({ 'page.md': page }, '--check');
+
+      expect(status).toBe(1);
+      expect(output).toContain('page.md');
+      expect(output).toContain('choose another one');
+    },
+    TIMEOUT
+  );
+
+  it(
+    'leave out the own badge of a file which needs its folder',
+    () => {
+      const page =
+        fence(file('app', '@inherit ./phases/a\n\n@identity { """App""" }')) +
+        fence(file('a', '@inherit ./b\n\n@identity { """A""" }'), 'phases/a.prs') +
+        fence(file('b', '@identity { """In the folder""" }'), 'phases/b.prs') +
+        fence(file('root', '@identity { """Another file""" }'), 'b.prs');
+
+      const { status } = run({ 'page.md': page });
+
+      expect(status).toBe(0);
+      expect(badgeFiles('page.md')).toEqual([
+        ['example.prs', 'phases/a.prs', 'phases/b.prs'],
+        ['example.prs'],
+        ['example.prs'],
+      ]);
     },
     TIMEOUT
   );

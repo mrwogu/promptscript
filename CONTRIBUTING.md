@@ -330,7 +330,8 @@ pnpm docs:build   # full build, fails on broken internal links
   `<!-- playground-link-file: base.prs -->` before the fence of the second one.
   The badge of the snippet which imports it then opens both files, and also the
   marked files which that file imports. A marked file with `params` gets no badge,
-  because only the other file has the values.
+  because only the other file has the values. A marked file in a folder with a
+  relative import gets none too. The name `example.prs` is taken by the badge.
 - `pnpm docs:validate:check` and `pnpm playground:links --check` fail when an
   example prints a `{{name}}` without a value. An example which shows it on
   purpose goes to `UNBOUND_ON_PURPOSE` in `scripts/validate-docs-examples.mts`,

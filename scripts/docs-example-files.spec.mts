@@ -4,6 +4,7 @@ import {
   fileForImport,
   findUnboundNames,
   isTemplateFile,
+  needsItsFolder,
   readExampleFiles,
   unusedTemplates,
   withNestedFiles,
@@ -33,6 +34,21 @@ describe('readExampleFiles', () => {
     const page = named('base.prs', 'a') + named('base.prs', 'b');
 
     expect(() => readExampleFiles(page)).toThrow('base.prs');
+  });
+
+  it('rejects the name of the example itself', () => {
+    expect(() => readExampleFiles(named('example.prs', 'a'))).toThrow('choose another one');
+  });
+});
+
+describe('needsItsFolder', () => {
+  const relative = `${META}}\n@use ./b`;
+
+  it('is true only for a relative import of a file in a folder', () => {
+    expect(needsItsFolder('phases/a.prs', relative)).toBe(true);
+    expect(needsItsFolder('a.prs', relative)).toBe(false);
+    expect(needsItsFolder('phases/a.prs', `${META}}\n@use @stacks/app`)).toBe(false);
+    expect(needsItsFolder('phases/a.prs', '@meta {')).toBe(false);
   });
 });
 

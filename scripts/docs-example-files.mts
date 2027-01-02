@@ -1,7 +1,13 @@
 // Examples which need a second file, shared by the playground links and the docs check.
 
 import { posix } from 'node:path';
-import { getInlineUses, splitImportVersion } from '../packages/core/src/index.js';
+import {
+  getInlineUses,
+  splitImportVersion,
+  type InheritDeclaration,
+  type InlineUseDeclaration,
+  type UseDeclaration,
+} from '../packages/core/src/index.js';
 import { parse } from '../packages/parser/src/index.js';
 import { CODE_BLOCK_REGEX } from './docs-fences.mjs';
 
@@ -10,6 +16,9 @@ import { CODE_BLOCK_REGEX } from './docs-fences.mjs';
  * of the page, for example `<!-- playground-link-file: base.prs -->`.
  */
 const FILE_MARKER_REGEX = /<!-- playground-link-file: (\S+) -->$/;
+
+/** File name of the example which a badge opens, so no marked file can have it. */
+export const PLAYGROUND_ENTRY = 'example.prs';
 
 /** A `{{name}}` which got no value. A dotted name is a runtime slot and stays. */
 const UNBOUND_NAME_REGEX = /(?<!\\)\{\{([A-Za-z_]\w*)\}\}/g;
@@ -27,6 +36,11 @@ export function readExampleFiles(content: string): Map<string, string> {
     if (name === undefined) continue;
     if (files.has(name)) {
       throw new Error(`Two examples of one page are marked as the file ${name}`);
+    }
+    if (name === PLAYGROUND_ENTRY) {
+      throw new Error(
+        `The badge needs the name ${name} itself, choose another one for the marked file`
+      );
     }
     files.set(name, match[2]!.trim());
   }
@@ -59,16 +73,30 @@ interface FileImport {
   givesValues: boolean;
 }
 
-/** The files which a file imports. A relative path starts at the folder of the file. */
-function importsOf(name: string, code: string): FileImport[] {
+/** The `@inherit` and all `@use` lines of a file. */
+function importLinesOf(
+  code: string
+): Array<InheritDeclaration | UseDeclaration | InlineUseDeclaration> {
   const ast = parse(code).ast;
   if (!ast) return [];
-  const declarations = [
+  return [
     ...(ast.inherit ? [ast.inherit] : []),
     ...ast.uses,
     ...ast.blocks.flatMap((block) => getInlineUses(block)),
   ];
-  return declarations.map(({ path, params }) => {
+}
+
+/**
+ * True for a file in a folder with a relative import. Its own badge would open it without
+ * the folder, and the import could find another file.
+ */
+export function needsItsFolder(name: string, code: string): boolean {
+  return name.includes('/') && importLinesOf(code).some(({ path }) => path.isRelative);
+}
+
+/** The files which a file imports. A relative path starts at the folder of the file. */
+function importsOf(name: string, code: string): FileImport[] {
+  return importLinesOf(code).map(({ path, params }) => {
     const target = path.isRelative
       ? posix.join(posix.dirname(name), path.raw)
       : splitImportVersion(path.raw).path;
