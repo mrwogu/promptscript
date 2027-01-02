@@ -972,10 +972,14 @@ The hooks which PromptScript wrote into a settings file (their command ends with
 stay. Compile names the hooks which it takes out of a file: `Removed hooks from <file>: <names>`.
 
 When another build of the config, or its top-level `targets`, can write the same settings file, the
-hooks in it can be from there. So a build with `settings` and without `@hooks` keeps them. Remove
-an old one by hand when no build has it any more. Two cases still lose the hooks of the other
-build: a build which has other `@hooks` replaces them, and a build which writes no settings file
-at all removes them.
+hooks in it can be from there. So every build keeps hooks with other names: a build with `settings`,
+a build with other `@hooks` (which replaces only entries matching a hook name it generates across
+events, keeping other names and preserving order when unchanged), and a build which writes no
+settings file at all. Give each build distinct hook names when they share a settings file, because
+two builds defining the same hook name differently will let the build that runs last win for that
+name. Legacy Factory migration into `.factory/hooks.json` is skipped with a warning when another
+build in the same output folder uses `hooksFile: settings.json`. Remove an old hook by hand when no
+build has it any more.
 
 Compile does not see a second config file, or another project, which writes the same settings file.
 Its hooks go too then. Use one config with `builds`, or give each config its own folder.

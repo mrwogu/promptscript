@@ -74,7 +74,12 @@ import {
   parseResourceSelection,
   unknownResourceKindsMessage,
 } from '../utils/resource-filter.js';
-import { getBuildProfile, getOutputFolders, getSharedSettings } from '../utils/build-profile.js';
+import {
+  getBuildProfile,
+  getOutputFolders,
+  getSharedSettings,
+  hasOtherFactorySettingsHooks,
+} from '../utils/build-profile.js';
 import { parseTargetEntries } from '../utils/target-config.js';
 import { createProjectCompiler } from '../utils/project-compiler.js';
 import chalk from 'chalk';
@@ -468,16 +473,23 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     const resourceKinds = new Set(resourceSelection.kinds);
     const partial = resourceKinds.size > 0;
     const hasFactoryTarget = targets.some((target) => target.name === 'factory');
-    if (hasFactoryTarget && !partial) {
+    const factoryHooksFile = getFactoryHooksFile(targets);
+    const otherFactoryWritesSettings =
+      hasFactoryTarget &&
+      !partial &&
+      factoryHooksFile !== 'settings.json' &&
+      hasOtherFactorySettingsHooks(config, options.build, undefined, projectRoot);
+    if (hasFactoryTarget && !partial && !otherFactoryWritesSettings) {
       await prepareLegacyFactoryMigration(result.outputs, outputRoot, {
-        hooksFile: getFactoryHooksFile(targets),
+        hooksFile: factoryHooksFile,
       });
     }
     const finalized = await finalizeOutputPlan(result, {
       header: config.output?.header,
       projectRoot,
       logger,
-      additionalOutputPaths: hasFactoryTarget ? ['.factory/hooks.json'] : [],
+      additionalOutputPaths:
+        hasFactoryTarget && !otherFactoryWritesSettings ? ['.factory/hooks.json'] : [],
       postFormat: config.formatting?.postFormat,
     });
     const compileWarnings = replaceOverlongWarnings(
@@ -583,6 +595,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
     };
 
     // Compile leaves a linked skill folder as it is
+    const sharedSettings = getSharedSettings(config, options.build, undefined, projectRoot);
     const findRemovals = async (): Promise<string[]> => {
       if (partial) return [];
       const cleanup = await cleanupManagedOutputs(new Map(finalized.outputs), {
@@ -591,6 +604,7 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         omittedDirectories: result.outputPlan?.omittedManagedDirectories,
         recorded: manifest?.files,
         ...withKeptFiles(cleanupRecords(manifest, scope, keepsManifest), installedSkills.files),
+        sharedSettings,
         header: config.output?.header,
       });
       return [...cleanup.removed, ...staleFiles.map((path) => resolve(outputRoot, path))];
@@ -646,7 +660,6 @@ export async function diffCommand(options: DiffOptions): Promise<void> {
         outputRoot
       ));
     const check = options.check === true;
-    const sharedSettings = getSharedSettings(config, options.build);
     const markerDrift = new Set<string>();
     const buildReport = (): Promise<CompilationDiffReport> =>
       buildCompilationDiff({

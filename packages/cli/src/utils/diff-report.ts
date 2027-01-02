@@ -624,6 +624,7 @@ export async function buildCompilationDiff(
         cleanupRecords(manifest, options.scope ?? {}, options.keepsManifest),
         options.keptFiles ?? []
       ),
+      sharedSettings: options.sharedSettings,
       header: options.header,
     });
     for (const removedPath of cleanup.removed) {

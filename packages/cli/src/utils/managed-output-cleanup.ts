@@ -274,6 +274,8 @@ export interface ManagedOutputCleanupOptions {
   recordedElsewhere?: readonly string[];
   /** Hashes of the files which this run may remove, by path. An edited one stays. */
   recordedHashes?: Readonly<Record<string, string>>;
+  /** Settings files which another build of the config can write into the same folder. */
+  sharedSettings?: ReadonlySet<string>;
   /** The configured header, which older versions also wrote into JSON hook files */
   header?: string;
 }
@@ -375,17 +377,14 @@ export async function cleanupManagedOutputs(
     }
   }
 
-  for (const file of managedFiles) {
-    if (desiredFiles.has(file)) continue;
-    await removeManagedFile(
-      file,
-      outputRoot,
-      options.dryRun === true,
-      { removed, rewritten, removedHooks },
-      reportUnresolvedWorker,
-      options.header
-    );
-  }
+  await removeObsoleteManagedFiles(
+    managedFiles,
+    desiredFiles,
+    outputRoot,
+    options,
+    { removed, rewritten, removedHooks },
+    reportUnresolvedWorker
+  );
 
   removed.push(
     ...(await removeRetiredFiles(outputs, desiredFiles, outputRoot, {
@@ -771,6 +770,28 @@ interface ManagedFileChanges {
   removed: string[];
   rewritten: string[];
   removedHooks: RemovedHooks[];
+}
+
+async function removeObsoleteManagedFiles(
+  managedFiles: readonly string[],
+  desiredFiles: ReadonlySet<string>,
+  outputRoot: string,
+  options: ManagedOutputCleanupOptions,
+  changes: ManagedFileChanges,
+  onUnresolvedWorker: () => void
+): Promise<void> {
+  for (const file of managedFiles) {
+    if (desiredFiles.has(file)) continue;
+    if (isSharedSettingsFile(file, outputRoot, options.sharedSettings)) continue;
+    await removeManagedFile(
+      file,
+      outputRoot,
+      options.dryRun === true,
+      changes,
+      onUnresolvedWorker,
+      options.header
+    );
+  }
 }
 
 async function removeManagedFile(
@@ -1495,7 +1516,18 @@ export function replacesHookOutput(
   isShared = false
 ): boolean {
   if (!isPromptScriptOwnedHookOutput(output.path, existingContent)) return false;
-  return !isShared || parseHookOutputObject(output.path, output.content)?.['hooks'] != null;
+  return !isShared;
+}
+
+/** Whether `file` is a settings file that another build of the config can write too. */
+export function isSharedSettingsFile(
+  file: string,
+  outputRoot: string,
+  sharedSettings: ReadonlySet<string> | undefined
+): boolean {
+  if (!sharedSettings || sharedSettings.size === 0) return false;
+  const relativePath = relative(resolve(outputRoot), resolve(file)).replaceAll('\\', '/');
+  return sharedSettings.has(relativePath);
 }
 
 export function isHookOutputPath(path: string): boolean {
@@ -1660,7 +1692,7 @@ export function mergePromptScriptHookOutput(
     JSON.stringify(
       toHookOutputShape(path, {
         ...mergeGeneratedSettings(path, existing, generated),
-        hooks: mergeHookEvents(path, existingHooks ?? {}, generatedHooks),
+        hooks: mergeHookEvents(path, existingHooks ?? {}, generatedHooks, isShared),
       }),
       null,
       2
@@ -2128,16 +2160,19 @@ export function removePromptScriptOwnedHooks(
 function mergeHookEvents(
   path: string,
   existing: Record<string, unknown>,
-  generated: Record<string, unknown>
+  generated: Record<string, unknown>,
+  isShared = false
 ): Record<string, unknown> {
+  const namesToPrune = isShared ? collectHookNames(generated) : undefined;
   const merged: Record<string, unknown> = {};
   for (const [event, entries] of Object.entries(existing)) {
     if (!Array.isArray(entries)) {
       merged[event] = entries;
       continue;
     }
-    const unowned = pruneOwnedHookEntries(entries).entries;
-    if (unowned.length > 0) merged[event] = unowned;
+    const keepInEvent = getSharedEventEntries(generated[event], isShared);
+    const kept = pruneOwnedHookEntries(entries, namesToPrune, keepInEvent).entries;
+    if (kept.length > 0) merged[event] = kept;
   }
   for (const [event, entries] of Object.entries(generated)) {
     if (!Array.isArray(entries)) {
@@ -2146,9 +2181,79 @@ function mergeHookEvents(
     }
     const previous = merged[event] ?? [];
     if (!Array.isArray(previous)) throw unmergeable(path, `"hooks.${event}" is not a list`);
-    merged[event] = [...previous, ...entries];
+    merged[event] = appendHookEntries(previous, entries, isShared);
   }
   return merged;
+}
+
+function getSharedEventEntries(
+  entries: unknown,
+  isShared: boolean
+): readonly unknown[] | undefined {
+  return isShared && Array.isArray(entries) ? entries : undefined;
+}
+
+function appendHookEntries(previous: unknown[], entries: unknown[], isShared: boolean): unknown[] {
+  if (!isShared) return [...previous, ...entries];
+  const added = entries.filter((entry) => !previous.some((kept) => isDeepStrictEqual(kept, entry)));
+  return [...previous, ...added];
+}
+
+const HOOK_COMMAND_KEYS = [
+  'command',
+  'commandWindows',
+  'command_windows',
+  'bash',
+  'powershell',
+  'windows',
+] as const;
+const OWNED_HOOK_NAME_RE = /# promptscript-generated:([A-Za-z0-9._-]+)\s*$/;
+
+function collectHookNames(value: unknown, names: Set<string> = new Set()): Set<string> {
+  if (Array.isArray(value)) {
+    for (const item of value) collectHookNames(item, names);
+    return names;
+  }
+  const object = getJsonObject(value);
+  if (!object) return names;
+  if (Array.isArray(object['hooks'])) {
+    return collectHookNames(object['hooks'], names);
+  }
+  if (isOwnedHookEntry(object)) {
+    for (const field of HOOK_COMMAND_KEYS) {
+      const command = object[field];
+      const match = typeof command === 'string' ? OWNED_HOOK_NAME_RE.exec(command) : null;
+      if (match?.[1]) names.add(match[1]);
+    }
+    return names;
+  }
+  for (const nested of Object.values(object)) collectHookNames(nested, names);
+  return names;
+}
+
+function shouldPruneOwnedEntry(entry: unknown, namesToPrune?: ReadonlySet<string>): boolean {
+  if (!isOwnedHookEntry(entry)) return false;
+  if (!namesToPrune) return true;
+  const names = collectHookNames(entry);
+  return names.size > 0 && [...names].every((name) => namesToPrune.has(name));
+}
+
+function pruneGroupEntry(
+  object: Record<string, unknown>,
+  handlers: unknown[],
+  namesToPrune?: ReadonlySet<string>
+): { handled: boolean; removed: boolean; replacement?: Record<string, unknown> } {
+  const prunedHandlers = pruneOwnedHookEntries(handlers, namesToPrune);
+  if (!prunedHandlers.removed) return { handled: false, removed: false };
+  // A field which PromptScript does not write belongs to the user, so its group stays
+  if (prunedHandlers.entries.length > 0 || !hasOnlyGroupFields(object)) {
+    return {
+      handled: true,
+      removed: true,
+      replacement: { ...object, hooks: prunedHandlers.entries },
+    };
+  }
+  return { handled: true, removed: true };
 }
 
 function isOwnedHookEntry(value: unknown): boolean {
@@ -2161,33 +2266,42 @@ interface PrunedHookEntries {
   removed: boolean;
 }
 
-function pruneOwnedHookEntries(entries: unknown[]): PrunedHookEntries {
+function pruneOwnedHookEntries(
+  entries: unknown[],
+  namesToPrune?: ReadonlySet<string>,
+  keepInEvent?: readonly unknown[]
+): PrunedHookEntries {
   const remaining: unknown[] = [];
   let removed = false;
 
   for (const entry of entries) {
-    const object = getJsonObject(entry);
-    const handlers = object?.['hooks'];
-    if (Array.isArray(handlers)) {
-      const prunedHandlers = pruneOwnedHookEntries(handlers);
-      if (prunedHandlers.removed) {
-        removed = true;
-        // A field which PromptScript does not write belongs to the user, so its group stays
-        if (prunedHandlers.entries.length > 0 || !hasOnlyGroupFields(object ?? {})) {
-          remaining.push({ ...object, hooks: prunedHandlers.entries });
-        }
-        continue;
-      }
-    }
-
-    if (isOwnedHookEntry(entry)) {
-      removed = true;
-    } else {
-      remaining.push(entry);
-    }
+    const step = pruneOneHookEntry(entry, namesToPrune, keepInEvent);
+    if (step.removed) removed = true;
+    if (step.kept !== undefined) remaining.push(step.kept);
   }
 
   return { entries: remaining, removed };
+}
+
+function pruneOneHookEntry(
+  entry: unknown,
+  namesToPrune?: ReadonlySet<string>,
+  keepInEvent?: readonly unknown[]
+): { removed: boolean; kept?: unknown } {
+  if (keepInEvent?.some((kept) => isDeepStrictEqual(kept, entry))) {
+    return { removed: false, kept: entry };
+  }
+  const object = getJsonObject(entry);
+  const handlers = object?.['hooks'];
+  if (object && Array.isArray(handlers)) {
+    const group = pruneGroupEntry(object, handlers, namesToPrune);
+    if (group.handled) {
+      return { removed: true, kept: group.replacement };
+    }
+  }
+  return shouldPruneOwnedEntry(entry, namesToPrune)
+    ? { removed: true }
+    : { removed: false, kept: entry };
 }
 
 /**

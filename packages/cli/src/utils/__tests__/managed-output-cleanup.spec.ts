@@ -11,6 +11,7 @@ import {
   hasOnlyOwnedHookCommands,
   isHookOutputPath,
   isPromptScriptOwnedHookOutput,
+  isSharedSettingsFile,
   mergePromptScriptCodexConfig,
   mergePromptScriptHookOutput,
   migrateCodexConfig,
@@ -20,6 +21,7 @@ import {
   removeHookOutputIfUnchanged,
   removeIfUnchanged,
   removeStaleGeneratedFiles,
+  replacesHookOutput,
   rewriteHookOutputIfUnchanged,
 } from '../managed-output-cleanup.js';
 import { spawn } from 'node:child_process';
@@ -496,6 +498,88 @@ describe('cleanupManagedOutputs', () => {
     );
 
     expect(JSON.parse(merged!)).toEqual({ model: 'claude-sonnet-4-5', hooks: { Stop: [] } });
+  });
+
+  it('should keep existing owned hooks without duplicating them when sharing a settings file', () => {
+    const hookA = {
+      matcher: 'Edit',
+      hooks: [{ type: 'command', command: 'echo a # promptscript-generated:a' }],
+    };
+    const hookB = {
+      matcher: 'Write',
+      hooks: [{ type: 'command', command: 'echo b # promptscript-generated:b' }],
+    };
+    const existing = JSON.stringify({ hooks: { PostToolUse: [hookA] } });
+    const generated = JSON.stringify({ hooks: { PostToolUse: [hookB] } });
+
+    expect(
+      replacesHookOutput({ path: '.claude/settings.json', content: generated }, existing, true)
+    ).toBe(false);
+    expect(
+      replacesHookOutput({ path: '.claude/settings.json', content: generated }, existing, false)
+    ).toBe(true);
+
+    const merged = mergePromptScriptHookOutput('.claude/settings.json', existing, generated, true)!;
+    expect(JSON.parse(merged)).toEqual({ hooks: { PostToolUse: [hookA, hookB] } });
+    expect(mergePromptScriptHookOutput('.claude/settings.json', merged, generated, true)).toBe(
+      merged
+    );
+    expect(mergePromptScriptHookOutput('.claude/settings.json', merged, existing, true)).toBe(
+      merged
+    );
+    expect(
+      isSharedSettingsFile(
+        join('/repo', '.claude', 'settings.json'),
+        '/repo',
+        new Set(['.claude/settings.json'])
+      )
+    ).toBe(true);
+    expect(
+      isSharedSettingsFile(
+        join('/repo', '.claude', 'settings.json'),
+        '/repo',
+        new Set(['.factory/settings.json'])
+      )
+    ).toBe(false);
+    expect(
+      isSharedSettingsFile(join('/repo', '.claude', 'settings.json'), '/repo', undefined)
+    ).toBe(false);
+  });
+
+  it('should replace an edited hook by name across events while keeping other builds hooks', () => {
+    const hookA1 = {
+      matcher: 'Edit',
+      hooks: [{ type: 'command', command: 'echo v1 # promptscript-generated:a' }],
+    };
+    const hookA2 = {
+      matcher: 'Edit',
+      hooks: [{ type: 'command', command: 'echo v2 # promptscript-generated:a' }],
+    };
+    const hookB = {
+      matcher: 'Write',
+      hooks: [{ type: 'command', command: 'echo b # promptscript-generated:b' }],
+    };
+    const existing = JSON.stringify({
+      hooks: { PreToolUse: [hookA1], PostToolUse: [hookB] },
+    });
+    const editedSameEvent = JSON.stringify({
+      hooks: { PreToolUse: [hookA2] },
+    });
+    const movedEvent = JSON.stringify({
+      hooks: { PostToolUse: [hookA2] },
+    });
+
+    const updated = JSON.parse(
+      mergePromptScriptHookOutput('.claude/settings.json', existing, editedSameEvent, true)!
+    ) as { hooks: Record<string, unknown[]> };
+    expect(updated.hooks['PreToolUse']).toEqual([hookA2]);
+    expect(updated.hooks['PostToolUse']).toEqual([hookB]);
+
+    const moved = JSON.parse(
+      mergePromptScriptHookOutput('.claude/settings.json', existing, movedEvent, true)!
+    ) as { hooks: Record<string, unknown[]> };
+    expect(moved.hooks['PreToolUse']).toBeUndefined();
+    expect(moved.hooks['PostToolUse']).toEqual([hookB, hookA2]);
   });
 
   describe('Factory hooks.json shape (#752)', () => {
