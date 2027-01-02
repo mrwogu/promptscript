@@ -68,6 +68,17 @@ describe('a template in a context block of a phase', () => {
     expect(errors.map(({ message }) => message).join()).toContain('Nothing fills {{l}}');
   });
 
+  it('should keep the indent of the first line of an entry', async () => {
+    const entry = 'items: ["""\n      code\n  {{l}}\n  """, "b"]';
+    const files = composed('@use ./ph(l: "py")', `@knowledge {\n  ${entry}\n}`);
+    const { errors, outputs } = await compile(files, 'project.prs', { formatters: ['claude'] });
+
+    expect(errors).toEqual([]);
+    expect([...outputs.values()].map(({ content }) => content).join()).toContain(
+      '-     code\n  py\n- b'
+    );
+  });
+
   it('should take the argument of the @use', async () => {
     const files = composed('@use ./ph(l: "py")', '@knowledge { """TXT""" a: {{l}} }');
     const { errors, outputs } = await compile(files, 'project.prs', { formatters: ['claude'] });

@@ -94,6 +94,21 @@ describe('blockContentText', () => {
       '- T\n  U\n- V',
     ],
     [
+      'an entry with an indented first line',
+      block({ type: 'ObjectContent', properties: { items: [text('    T\nU'), '    V\nW'] } }),
+      '-     T\n  U\n-     V\n  W',
+    ],
+    [
+      'an indented first line in a list block',
+      block({ type: 'ArrayContent', elements: [text('    T\nU'), 'V'] }),
+      '-     T\n  U\n- V',
+    ],
+    [
+      'the end of an entry as it is written',
+      block({ type: 'ArrayContent', elements: [text('T \n'), 'U \n', 'V'] }),
+      '- T \n  \n- U \n  \n- V',
+    ],
+    [
       'a list with a text of two lines',
       block({ type: 'ObjectContent', properties: { a: ['T\nU', 'V'], b: { c: 'T\nU' } } }),
       '- a: ["T\\nU","V"]\n- b: {"c":"T\\nU"}',

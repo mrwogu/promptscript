@@ -233,7 +233,8 @@ const ENTRY_LINE = '\n  ';
 
 /** An entry of a list. The lines below the first one are indented, so they stay in the entry. */
 function printedEntry(value: Value): string {
-  const plain = plainValue(value);
+  // The indent of the first line can make a code block, and `plainValue` trims a text block
+  const plain = ownText(value) ?? plainValue(value);
   if (plain === null || isEmpty(plain)) return '';
   return typeof plain === 'string' ? plain.replaceAll('\n', ENTRY_LINE) : printedValue(value);
 }

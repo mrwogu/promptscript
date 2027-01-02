@@ -188,6 +188,17 @@ describe('blockTextParts', () => {
     expect(parts.slice(1).map(({ from }) => from?.part.text)).toEqual(['x\n', 'y\r\nz\n']);
   });
 
+  it.each([
+    ['a text block', text('    x\n  y\nz\n', 2)],
+    ['a string', '    x\n  y\nz\n'],
+    ['a text of two parts', joined('    x\n', '  y\n')],
+  ])('should give the white space of an entry as it is printed: %s', (_name, value) => {
+    const source = block({ type: 'ArrayContent', elements: [value] }, [dash(1)]);
+    const [, ...parts] = blockTextParts(source);
+
+    expect(blockContentText(source.content)).toBe(`- ${parts.map((part) => part.text).join('')}`);
+  });
+
   it('should count no lines in an entry without a place', () => {
     const source = block({ type: 'ArrayContent', elements: ['x\ny', text('x\ny', 7)] });
     const [, unplaced, , placed] = blockTextParts(source);
@@ -203,6 +214,7 @@ describe('blockTextParts', () => {
     ['a text block', text('x\n', 2)],
     ['a text of two lines', 'x\ny'],
     ['a text block of two lines', text('x\n  y\n', 2)],
+    ['a text block with an indented first line', text('    x\ny', 2)],
     ['a text with \\r', 'x\ry'],
     ['a text with \\r\\n', 'x\r\ny\r\n\r\nz'],
     ['parts with a line break at the end', joined('x\n', 'y\n\n', 'x\ny\n')],
