@@ -326,6 +326,13 @@ pnpm docs:build   # full build, fails on broken internal links
   outside the generated markers.
 - Snippets with a "Try in Playground" badge (`pnpm playground:links`) also get
   a "Compile here" button that compiles them in the browser.
+- When a snippet needs a second file, show both files on the page and put
+  `<!-- playground-link-file: base.prs -->` before the fence of the second one.
+  The badge of the snippet which imports it then opens both files. A marked file
+  with `params` gets no badge, because only the other file has the values.
+- `pnpm docs:validate:check` and `pnpm playground:links --check` fail when an
+  example prints a `{{name}}` without a value. An example which shows it on
+  purpose goes to `UNBOUND_ON_PURPOSE` in `scripts/validate-docs-examples.mts`.
 
 ## Updating the Model Catalog
 

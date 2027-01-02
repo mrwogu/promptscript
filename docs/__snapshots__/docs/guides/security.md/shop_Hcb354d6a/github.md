@@ -2,4 +2,4 @@
 
 ## project
 
-Working on {{projectName}}
+Working on Shop; rm -rf /
