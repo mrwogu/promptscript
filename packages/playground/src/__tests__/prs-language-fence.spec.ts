@@ -27,16 +27,21 @@ function guardedAction(action: Guarded | string, group?: string, parameter?: str
   return typeof chosen === 'string' ? { token: chosen } : chosen;
 }
 
+/** Put the parameters of a state in place of `$S2` and `$S3`. */
+function withParameters(text: string, parameters: string[]): string {
+  return text.replace(/\$S(\d)/g, (_, index: string) => parameters[Number(index) - 2] ?? '');
+}
+
 /** Change the stack as the `next` or `switchTo` of a rule says. */
 function move(stack: string[], next: string, match: RegExpExecArray, switching: boolean): void {
-  const parameter = stack.at(-1)!.split('.')[1];
+  const parameters = stack.at(-1)!.split('.').slice(1);
   if (next === '@pop') stack.pop();
   else if (next === '@popall') stack.length = 1;
   else if (next.startsWith('@')) {
-    const state = next
-      .slice(1)
-      .replace('$S2', parameter ?? '')
-      .replace(/\$(\d)/, (_, group: string) => match[Number(group)]!);
+    const state = withParameters(next.slice(1), parameters).replace(
+      /\$(\d)/,
+      (_, group: string) => match[Number(group)]!
+    );
     if (switching) stack.pop();
     stack.push(state);
   }
@@ -45,16 +50,16 @@ function move(stack: string[], next: string, match: RegExpExecArray, switching: 
 /** Apply the first rule of the current state that matches; returns the length consumed. */
 function step(stack: string[], line: string, position: number): number {
   const escapes = (prsLanguageDefinition['escapes'] as RegExp).source;
-  const [name, parameter] = stack.at(-1)!.split('.');
+  const [name, ...parameters] = stack.at(-1)!.split('.');
   for (const [pattern, action, shorthand] of rulesOf(name!)) {
     if (pattern.source.startsWith('^') && position > 0) continue;
-    const source = pattern.source
-      .replace(/^\^/, '')
-      .replace('@escapes', escapes)
-      .replace('$S2', parameter ?? '');
+    const source = withParameters(
+      pattern.source.replace(/^\^/, '').replace('@escapes', escapes),
+      parameters
+    );
     const match = new RegExp(`^(?:${source})`).exec(line.slice(position));
     if (!match) continue;
-    const chosen = guardedAction(action, match[1], parameter);
+    const chosen = guardedAction(action, match[1], parameters[0]);
     const next = chosen.next ?? chosen.switchTo ?? shorthand;
     // Monarch takes an empty match only when it changes the state.
     if (!match[0] && !next) continue;
@@ -110,8 +115,8 @@ describe('long text fence in the Monaco tokenizer', () => {
 
     expect(statesAfter(lines)).toEqual([
       inside,
-      `fencedCode.${fence}.ts`,
-      `fencedCode.${fence}.ts`,
+      `fencedCode.${fence}.\`\`\``,
+      `fencedCode.${fence}.\`\`\``,
       inside,
       inside,
       'root',
